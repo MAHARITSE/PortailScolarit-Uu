@@ -26,7 +26,16 @@ Le site est déployé par **Cloudflare Workers Builds** (assets statiques) et no
 Points importants :
 
 - **Node.js** : Vite 8 exige Node `^20.19.0 || >=22.12.0`. Le fichier `.node-version` (`22.12.0`) est lu automatiquement par le builder — ne pas le supprimer.
-- **Gestionnaire de paquets** : le projet utilise **npm** (`package-lock.json`). Ne pas ajouter de `bun.lock` / `yarn.lock` / `pnpm-lock.yaml` dans le dépôt.
-- **SPA fallback** : déjà géré par la config des assets wrangler (`not_found_handling: single-page-application`, auto-configurée au premier `wrangler deploy`). **Ne pas ajouter de `public/_redirects` avec `/* /index.html 200`** : l'API Workers Assets le rejette (`Infinite loop detected`, code `100324`) et fait échouer le déploiement.
+- **Gestionnaire de paquets** : le projet utilise **npm** en local (`package-lock.json`) et **bun** sur Cloudflare Workers Builds, qui exécute `bun install --frozen-lockfile` à partir de `bun.lock`. Les deux lockfiles sont donc **versionnés** et doivent rester synchronisés avec `package.json` (un test le vérifie).
+
+  > **Après toute modification de `package.json`**, régénérer le lockfile bun, sinon le déploiement échoue avec `error: lockfile had changes, but lockfile is frozen` :
+  >
+  > ```bash
+  > npx bun@1.4.4 install --lockfile-only   # met à jour bun.lock
+  > npx bun@1.4.4 install --frozen-lockfile # vérifie comme le builder
+  > ```
+
+- **Configuration wrangler** : `wrangler.jsonc` est **versionné** (nom du Worker, `assets.directory: ./dist`, repli SPA `not_found_handling: single-page-application`). Il est indispensable : sans lui, `wrangler deploy` tente une auto-configuration **interactive** et échoue dans un environnement de CI (message « If there is code to deploy, you can either… »).
+- **SPA fallback** : géré par `wrangler.jsonc`. **Ne pas ajouter de `public/_redirects` avec `/* /index.html 200`** : l'API Workers Assets le rejette (`Infinite loop detected`, code `100324`) et fait échouer le déploiement.
 - **Variables d'environnement** : aucune n'est requise. `GEMINI_API_KEY` (voir `.env.example`) n'est pas utilisée par le code.
 - Les assets statiques sont référencés en chemins absolus (`/assets/...`) : le site doit être servi à la racine du domaine, pas dans un sous-dossier.
