@@ -15,3 +15,5 @@ coverage/
 # Le lockfile de référence du projet est package-lock.json (npm).
 bun.lock
 bun.lockb
+# Artefacts d'outils (médias temporaires, captures) : ne jamais versionner.
+.aistudio/
