@@ -1604,3 +1604,47 @@ describe("Photo d'identité de l'étudiant", () => {
   });
 });
 
+
+describe('Cohérence des dépendances et du lockfile bun', () => {
+  const root = process.cwd();
+  const pkg = JSON.parse(
+    fs.readFileSync(path.join(root, 'package.json'), 'utf8')
+  ) as {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  const bunLockPath = path.join(root, 'bun.lock');
+
+  it('versionne bun.lock (le builder Cloudflare installe avec bun)', () => {
+    // Le builder Cloudflare Workers Builds exécute
+    // `bun install --frozen-lockfile` : sans bun.lock versionné, il réutilise
+    // un cache obsolète et le déploiement échoue.
+    assert.ok(fs.existsSync(bunLockPath), 'bun.lock doit être versionné');
+  });
+
+  it('garde bun.lock synchronisé avec package.json', () => {
+    // bun.lock est un JSONC (virgules terminales autorisées) : on les retire
+    // avant de parser.
+    const rawLock = fs
+      .readFileSync(bunLockPath, 'utf8')
+      .replace(/,(\s*[}\]])/g, '$1');
+    const lock = JSON.parse(rawLock) as {
+      workspaces?: Record<
+        string,
+        { dependencies?: Record<string, string>; devDependencies?: Record<string, string> }
+      >;
+    };
+    const workspace = lock.workspaces?.[''];
+    assert.ok(workspace, 'bun.lock doit décrire le workspace racine');
+    assert.deepEqual(
+      workspace?.dependencies ?? {},
+      pkg.dependencies ?? {},
+      'dependencies de package.json et bun.lock doivent être identiques'
+    );
+    assert.deepEqual(
+      workspace?.devDependencies ?? {},
+      pkg.devDependencies ?? {},
+      'devDependencies de package.json et bun.lock doivent être identiques'
+    );
+  });
+});
