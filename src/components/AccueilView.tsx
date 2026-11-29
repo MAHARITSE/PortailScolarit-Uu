@@ -1036,13 +1036,22 @@ export function AccueilView({
                           <button
                             type="button"
                             onClick={() => setDetailStudentId(row.idEtudiant)}
-                            className="text-left min-w-0"
+                            className="text-left min-w-0 flex items-center gap-2"
                           >
-                            <span className="font-semibold text-sm text-slate-900 break-words">
-                              {row.nom}
-                            </span>{' '}
-                            <span className="text-sm text-slate-700 break-words">
-                              {row.prenom}
+                            {row.photo && (
+                              <img
+                                src={row.photo}
+                                alt={`Photo de ${row.nom}`}
+                                className="w-8 h-8 rounded-full object-cover object-top border border-slate-200 shrink-0"
+                              />
+                            )}
+                            <span className="min-w-0">
+                              <span className="font-semibold text-sm text-slate-900 break-words">
+                                {row.nom}
+                              </span>{' '}
+                              <span className="text-sm text-slate-700 break-words">
+                                {row.prenom}
+                              </span>
                             </span>
                           </button>
                           <span
@@ -1326,9 +1335,16 @@ export function AccueilView({
                           <button
                             type="button"
                             onClick={() => setDetailStudentId(row.idEtudiant)}
-                            className="text-left hover:text-blue-700 hover:underline"
+                            className="text-left hover:text-blue-700 hover:underline inline-flex items-center gap-2"
                           >
-                            {row.nom}
+                            {row.photo && (
+                              <img
+                                src={row.photo}
+                                alt={`Photo de ${row.nom}`}
+                                className="w-6 h-6 rounded-full object-cover object-top border border-slate-200 shrink-0"
+                              />
+                            )}
+                            <span>{row.nom}</span>
                           </button>
                         </td>
                         <td className="px-3 py-2 text-slate-700 whitespace-nowrap">

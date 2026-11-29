@@ -10,6 +10,12 @@ import {
   computeCertificatePrintLayout,
 } from '../src/services/certificatePrintLayout';
 import {
+  STUDENT_PHOTO_MAX_FILE_BYTES,
+  STUDENT_PHOTO_MAX_SIDE_PX,
+  computePhotoTargetDimensions,
+  validateStudentPhotoFileMeta,
+} from '../src/services/studentPhoto';
+import {
   DEFAULT_DOCUMENT_TEMPLATES,
   auditDatabase,
   batchReinscribe,
@@ -63,6 +69,7 @@ import {
   sortAnneesDesc,
   suggestNextAnneeLabel,
   syncHeaderLegacyFields,
+  updateStudentPhoto,
   verifyCertificateQuery,
 } from '../src/services/database';
 
@@ -1385,3 +1392,75 @@ describe('Importation Excel multi-feuilles & Vérification QR', () => {
     assert.equal(second.records.length, allIds.length);
   });
 });
+
+describe("Photo d'identité de l'étudiant", () => {
+  it('valide le type MIME, le repli par extension mobile et la limite de taille', () => {
+    assert.equal(
+      validateStudentPhotoFileMeta({ type: 'image/jpeg', name: 'id.jpg', size: 120_000 }),
+      null
+    );
+    // Certains navigateurs mobiles laissent file.type vide pour les photos caméra
+    assert.equal(
+      validateStudentPhotoFileMeta({ type: '', name: 'IMG_20261129.JPG', size: 500_000 }),
+      null
+    );
+    assert.ok(
+      validateStudentPhotoFileMeta({ type: 'application/pdf', name: 'doc.pdf', size: 50_000 })
+    );
+    assert.ok(
+      validateStudentPhotoFileMeta({
+        type: 'image/png',
+        name: 'huge.png',
+        size: STUDENT_PHOTO_MAX_FILE_BYTES + 1,
+      })
+    );
+  });
+
+  it('calcule les dimensions cibles sans déformer ni agrandir une petite image', () => {
+    assert.deepEqual(computePhotoTargetDimensions(1200, 1600), {
+      width: Math.round((1200 / 1600) * STUDENT_PHOTO_MAX_SIDE_PX),
+      height: STUDENT_PHOTO_MAX_SIDE_PX,
+    });
+    assert.deepEqual(computePhotoTargetDimensions(1600, 800), {
+      width: STUDENT_PHOTO_MAX_SIDE_PX,
+      height: Math.round((800 / 1600) * STUDENT_PHOTO_MAX_SIDE_PX),
+    });
+    assert.deepEqual(computePhotoTargetDimensions(200, 260), {
+      width: 200,
+      height: 260,
+    });
+  });
+
+  it('ajoute, modifie et supprime la photo d’un étudiant et la conserve lors d’une fusion', () => {
+    const db = getSeedDatabase();
+    const first = db.etudiants[0];
+    const second = db.etudiants[1];
+    const samplePhoto = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+
+    // Ajout
+    const withPhoto = updateStudentPhoto(db, first.id, samplePhoto);
+    assert.equal(
+      withPhoto.etudiants.find((e) => e.id === first.id)?.photo,
+      samplePhoto
+    );
+    const enriched = enrichInscriptions(withPhoto).find(
+      (r) => r.idEtudiant === first.id
+    );
+    assert.equal(enriched?.photo, samplePhoto);
+
+    // Fusion : si la fiche conservée n'a pas de photo, elle récupère celle du doublon
+    const merged = mergeDuplicateStudents(withPhoto, second.id, first.id);
+    assert.equal(
+      merged.etudiants.find((e) => e.id === second.id)?.photo,
+      samplePhoto
+    );
+
+    // Suppression
+    const cleared = updateStudentPhoto(merged, second.id, '');
+    assert.equal(
+      cleared.etudiants.find((e) => e.id === second.id)?.photo,
+      undefined
+    );
+  });
+});
+
