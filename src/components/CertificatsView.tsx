@@ -37,6 +37,7 @@ import {
 import { CertificateDocument } from './CertificateDocument';
 import { CertificatePrintSheets } from './CertificatePrintSheets';
 import { LoadingWaitModal, nextAnimationFrame } from './LoadingWaitModal';
+import { ResponsiveDocumentFrame } from './ResponsiveDocumentFrame';
 import { StudentInscriptionModal } from './StudentInscriptionModal';
 
 interface CertificatsViewProps {
@@ -325,17 +326,17 @@ export function CertificatsView({
   const chunkCount = Math.ceil(filtered.length / CHUNK_SIZE);
 
   return (
-    <div className="space-y-6">
-      <div className="no-print space-y-6">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
+      <div className="no-print space-y-4 sm:space-y-6 min-w-0">
         {/* Controls Header */}
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-blue-50 text-blue-700">
+        <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="p-2 rounded-lg bg-blue-50 text-blue-700 shrink-0">
                 <FileBadge className="w-5 h-5" />
               </div>
-              <div>
-                <h2 className="text-base font-semibold text-slate-900 font-display">
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-semibold text-slate-900 font-display">
                   Édition de Certificats de Scolarité
                 </h2>
                 <p className="text-xs text-slate-500">
@@ -344,48 +345,48 @@ export function CertificatsView({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setShowVerifier(true)}
-                className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
+                className="px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
               >
                 <QrCode className="w-4 h-4 text-blue-600" />
-                Vérifier un certificat
+                Vérifier
               </button>
 
               {onOpenTemplates && (
                 <button
                   type="button"
                   onClick={onOpenTemplates}
-                  className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
+                  className="px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
                 >
                   <LayoutTemplate className="w-4 h-4 text-blue-600" />
-                  Modèles de documents
+                  Modèles
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={() => setShowSettings((s) => !s)}
-                className={`px-3 py-2 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 ${
+                className={`px-2.5 sm:px-3 py-2 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 ${
                   showSettings
                     ? 'bg-blue-50 text-blue-800 border-blue-200'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                 }`}
               >
                 <Settings2 className="w-4 h-4" />
-                Options d&apos;édition
+                Options
               </button>
 
               {selectedRows.length > 0 && (
                 <button
                   type="button"
                   onClick={() => triggerPrint(selectedRows)}
-                  className="px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-md hover:bg-emerald-700 inline-flex items-center gap-1.5"
+                  className="px-3 sm:px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-md hover:bg-emerald-700 inline-flex items-center gap-1.5"
                 >
                   <Printer className="w-4 h-4" />
-                  Imprimer sélection ({selectedRows.length})
+                  Sélection ({selectedRows.length})
                 </button>
               )}
 
@@ -393,7 +394,7 @@ export function CertificatsView({
                 type="button"
                 disabled={filtered.length === 0}
                 onClick={() => triggerPrint(filtered)}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 inline-flex items-center gap-1.5"
+                className="flex-1 sm:flex-none justify-center px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Printer className="w-4 h-4" />
                 Tout imprimer ({filtered.length})
@@ -469,22 +470,22 @@ export function CertificatsView({
           )}
 
           {/* Filters */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="lg:col-span-2 relative">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            <div className="sm:col-span-2 relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Rechercher nom, prénom, N° inscription, réf..."
-                className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="w-full pl-9 pr-3 py-2 sm:py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               />
             </div>
 
             <select
               value={mention}
               onChange={(e) => setMention(e.target.value)}
-              className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+              className="w-full min-w-0 px-3 py-2 sm:py-1.5 text-xs border border-slate-300 rounded-md bg-white"
             >
               <option value="ALL">Toutes les mentions</option>
               {mentionOptions.map((option) => (
@@ -497,7 +498,7 @@ export function CertificatsView({
             <select
               value={niveau}
               onChange={(e) => setNiveau(e.target.value)}
-              className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+              className="w-full min-w-0 px-3 py-2 sm:py-1.5 text-xs border border-slate-300 rounded-md bg-white"
             >
               <option value="ALL">Tous les niveaux</option>
               {niveauOptions.map((option) => (
@@ -535,13 +536,26 @@ export function CertificatsView({
           )}
         </div>
 
-        {/* Table */}
+        {/* Table / Cartes mobiles */}
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 text-xs text-slate-600">
-            <div className="flex items-center gap-3">
+          <div className="px-3.5 sm:px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+              <button
+                type="button"
+                onClick={toggleSelectPage}
+                className="md:hidden inline-flex items-center gap-1.5 font-medium text-slate-700"
+              >
+                {pagedItems.length > 0 &&
+                pagedItems.every((r) => selectedIds.has(r.idInscription)) ? (
+                  <CheckSquare className="w-4 h-4 text-blue-600" />
+                ) : (
+                  <Square className="w-4 h-4 text-slate-400" />
+                )}
+                <span>Page</span>
+              </button>
               <span>
                 <strong className="text-slate-900">{filtered.length}</strong>{' '}
-                certificat(s) disponible(s)
+                certificat(s)
               </span>
               {selectedRows.length > 0 && (
                 <button
@@ -549,16 +563,95 @@ export function CertificatsView({
                   onClick={() => setSelectedIds(new Set())}
                   className="text-blue-700 hover:underline font-medium"
                 >
-                  Effacer sélection ({selectedRows.length})
+                  Effacer ({selectedRows.length})
                 </button>
               )}
             </div>
-            <span>
+            <span className="font-mono">
               Page {safePage} / {totalPages}
             </span>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Card List (< md) */}
+          <div className="md:hidden divide-y divide-slate-200">
+            {pagedItems.length === 0 ? (
+              <div className="py-10 px-4 text-center text-xs text-slate-400">
+                Aucun étudiant trouvé avec ces critères.
+              </div>
+            ) : (
+              pagedItems.map((item) => {
+                const isChecked = selectedIds.has(item.idInscription);
+                return (
+                  <div
+                    key={item.idInscription}
+                    className={`p-3.5 space-y-2.5 ${
+                      isChecked ? 'bg-blue-50/40' : 'bg-white'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleRow(item.idInscription)}
+                        className="mt-0.5 text-slate-400 hover:text-blue-600 shrink-0"
+                        aria-label={`Sélectionner ${item.nom} ${item.prenom}`}
+                      >
+                        {isChecked ? (
+                          <CheckSquare className="w-4 h-4 text-blue-600" />
+                        ) : (
+                          <Square className="w-4 h-4" />
+                        )}
+                      </button>
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <p className="font-semibold text-sm text-slate-900 break-words">
+                          {item.nom} {item.prenom}
+                        </p>
+                        <p className="text-xs text-slate-700">
+                          <span className="font-semibold text-blue-700">
+                            {item.niveau}
+                          </span>{' '}
+                          · {item.mention} ·{' '}
+                          <span className="tabular-nums text-slate-500">
+                            {item.annee}
+                          </span>
+                        </p>
+                        <p className="text-[11px] font-mono text-slate-500">
+                          N° {item.numInscription || '—'} · Réf.{' '}
+                          {item.reference || '—'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => setEditingItem(item)}
+                        className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md inline-flex items-center gap-1"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Modifier
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openPreview(item)}
+                        className="px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-md"
+                      >
+                        Aperçu
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => triggerPrint([item])}
+                        className="px-2.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md inline-flex items-center gap-1"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        Imprimer
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -709,20 +802,21 @@ export function CertificatsView({
 
       {/* Single Certificate Preview Modal */}
       {previewItem && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 overflow-y-auto p-4 print:static print:bg-transparent print:p-0">
-          <div className="max-w-4xl mx-auto my-4 space-y-3">
-            <div className="no-print bg-white border border-slate-200 rounded-lg px-5 py-3 flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-800">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 overflow-y-auto p-2 sm:p-4 print:static print:bg-transparent print:p-0">
+          <div className="max-w-4xl mx-auto my-1 sm:my-4 space-y-3">
+            <div className="no-print bg-white border border-slate-200 rounded-lg px-3.5 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 sticky top-2 z-10 shadow-md">
+              <span className="text-xs sm:text-sm font-semibold text-slate-800 truncate max-w-full">
                 Certificat — {previewItem.nom} {previewItem.prenom}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingItem(previewItem)}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 inline-flex items-center gap-1.5"
+                  className="px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 inline-flex items-center gap-1.5"
                 >
                   <Pencil className="w-3.5 h-3.5" />
-                  Modifier les infos
+                  <span className="hidden sm:inline">Modifier les infos</span>
+                  <span className="sm:hidden">Modifier</span>
                 </button>
                 <button
                   type="button"
@@ -744,7 +838,7 @@ export function CertificatsView({
                     setPreviewItem(null);
                     setTimeout(() => window.print(), 80);
                   }}
-                  className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded hover:bg-blue-700 inline-flex items-center gap-1.5"
+                  className="px-3 sm:px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded hover:bg-blue-700 inline-flex items-center gap-1.5"
                 >
                   <Printer className="w-4 h-4" />
                   Imprimer
@@ -753,17 +847,20 @@ export function CertificatsView({
                   type="button"
                   onClick={() => setPreviewItem(null)}
                   className="p-1.5 text-slate-500 hover:bg-slate-100 rounded"
+                  aria-label="Fermer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
-            <CertificateDocument
-              record={previewItem}
-              settings={settings}
-              template={template}
-              token={previewItem.certificateToken}
-            />
+            <ResponsiveDocumentFrame naturalWidth={794}>
+              <CertificateDocument
+                record={previewItem}
+                settings={settings}
+                template={template}
+                token={previewItem.certificateToken}
+              />
+            </ResponsiveDocumentFrame>
           </div>
         </div>
       )}

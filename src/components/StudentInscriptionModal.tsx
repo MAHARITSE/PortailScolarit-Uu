@@ -915,15 +915,15 @@ export function StudentInscriptionModal({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto"
+      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="bg-white border border-slate-200 rounded-lg shadow-xl w-full max-w-3xl max-h-[92vh] flex flex-col"
+        className="bg-white border border-slate-200 rounded-t-xl sm:rounded-lg shadow-xl w-full max-w-3xl h-[96dvh] sm:h-auto sm:max-h-[92vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 gap-4 shrink-0">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div
               className={`p-2 rounded-md shrink-0 ${
@@ -976,7 +976,7 @@ export function StudentInscriptionModal({
 
         <form
           onSubmit={handleSubmit}
-          className="overflow-y-auto px-6 py-5 space-y-6 flex-1 min-h-0"
+          className="overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 pb-safe space-y-5 sm:space-y-6 flex-1 min-h-0"
         >
           {errorMsg && (
             <div className="px-3.5 py-2.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md">
@@ -1207,7 +1207,7 @@ export function StudentInscriptionModal({
 
           {/* Section État Civil avec Saisie Assistée sur le Nom */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 gap-2">
+            <div className="flex flex-wrap items-center justify-between border-b border-slate-100 pb-1.5 gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Identité de l&apos;étudiant
               </h3>
@@ -1263,7 +1263,7 @@ export function StudentInscriptionModal({
                   <div
                     role="listbox"
                     aria-label="Suggestions d'anciens étudiants"
-                    className="absolute left-0 right-0 sm:w-[540px] mt-1 z-30 bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden"
+                    className="absolute left-0 right-0 sm:w-[540px] max-w-[calc(100vw-2rem)] mt-1 z-30 bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden"
                   >
                     <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-[10.5px] text-slate-500">
                       <span className="font-semibold text-slate-700">
@@ -1775,8 +1775,8 @@ export function StudentInscriptionModal({
 
             {/* Inline Quick-Add Box */}
             {quickAddType && (
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md flex flex-wrap items-end gap-3">
-                <div className="flex-1 min-w-[200px]">
+              <div className="p-3 sm:p-3.5 bg-slate-50 border border-slate-200 rounded-md flex flex-wrap items-end gap-2.5 sm:gap-3">
+                <div className="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[180px]">
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Nouveau ({quickAddType})
                   </label>
@@ -1955,11 +1955,11 @@ export function StudentInscriptionModal({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-4 border-t border-slate-200">
+          <div className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-white/95 backdrop-blur flex flex-wrap items-center justify-end gap-2 border-t border-slate-200">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap"
+              className="px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap"
             >
               Annuler
             </button>
@@ -1967,7 +1967,7 @@ export function StudentInscriptionModal({
               <button
                 type="button"
                 onClick={() => persistInscription(true)}
-                className="px-4 py-2 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 Valider &amp; suivant
@@ -1975,7 +1975,7 @@ export function StudentInscriptionModal({
             )}
             <button
               type="submit"
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Check className="w-4 h-4" />
               Valider

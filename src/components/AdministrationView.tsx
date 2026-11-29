@@ -1,4 +1,4 @@
-import { ChangeEvent, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkPlus,
   CreditCard,
@@ -10,6 +10,7 @@ import {
   Printer,
   Redo2,
   RotateCcw,
+  SlidersHorizontal,
   Trash2,
   Undo2,
   Upload,
@@ -132,6 +133,8 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileName, setProfileName] = useState('');
   const [activeProfileId, setActiveProfileId] = useState<string>('');
+  const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('preview');
+  const [canvasWidth, setCanvasWidth] = useState<number>(0);
 
   // Pile Annuler / Rétablir par type de document
   const [undoStack, setUndoStack] = useState<
@@ -142,6 +145,23 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   >({ certificat: [], carte: [] });
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const previewCanvasRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = previewCanvasRef.current;
+    if (!el) return;
+    const update = () => {
+      setCanvasWidth((prev) => (prev === el.clientWidth ? prev : el.clientWidth));
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [mobilePane]);
 
   const template = templates[kind];
 
@@ -992,11 +1012,30 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
 
   const kindProfiles = profiles.filter((p) => p.kind === kind);
 
+  const previewBaseWidth =
+    kind === 'certificat'
+      ? showPrintSheets
+        ? 794
+        : 794
+      : showPrintSheets
+        ? 794
+        : showBack
+          ? 700
+          : 340;
+  const availableCanvasInner = Math.max(0, canvasWidth - 24);
+  const autoFitZoom =
+    availableCanvasInner > 0 && availableCanvasInner < previewBaseWidth
+      ? Math.max(0.32, availableCanvasInner / previewBaseWidth)
+      : 1;
+  const effectivePreviewZoom = showPrintSheets
+    ? Math.min(zoom * (kind === 'carte' ? 0.34 : 0.48), autoFitZoom)
+    : Math.min(zoom, autoFitZoom);
+
   return (
-    <div className="space-y-4">
-      <div className="no-print space-y-4">
+    <div className="space-y-4 min-w-0">
+      <div className="no-print space-y-4 min-w-0">
         {/* Barre supérieure du Studio */}
-        <div className="bg-white border border-slate-200 rounded-lg px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+        <div className="bg-white border border-slate-200 rounded-lg px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="p-2 rounded-lg bg-blue-50 text-blue-700 shrink-0">
               <LayoutTemplate className="w-5 h-5" />
@@ -1071,8 +1110,8 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
         </div>
 
         {/* Sélecteur de document + bibliothèque de variantes */}
-        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+        <div className="bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-full sm:w-auto overflow-x-auto no-scrollbar">
             {(
               [
                 {
@@ -1105,7 +1144,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                     );
                     setActiveProfileId('');
                   }}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                  className={`flex-1 sm:flex-none justify-center px-3 py-1.5 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
@@ -1122,15 +1161,15 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <span className="text-[11px] font-medium text-slate-500">
-              Variantes enregistrées :
+              Variantes :
             </span>
             <select
               value={activeProfileId}
               onChange={(e) => handleLoadProfile(e.target.value)}
               aria-label="Charger une variante enregistrée"
-              className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white min-w-[180px]"
+              className="flex-1 sm:flex-none min-w-0 sm:min-w-[180px] max-w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
             >
               <option value="">
                 Modèle actif ({kindProfiles.length} variante{kindProfiles.length > 1 ? 's' : ''})
@@ -1147,14 +1186,14 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 type="button"
                 onClick={() => handleDeleteProfile(activeProfileId)}
                 title="Supprimer cette variante"
-                className="p-1.5 text-red-600 border border-red-200 rounded-md hover:bg-red-50"
+                className="p-1.5 text-red-600 border border-red-200 rounded-md hover:bg-red-50 shrink-0"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             )}
 
             {savingProfile ? (
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                 <input
                   type="text"
                   value={profileName}
@@ -1165,7 +1204,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                   }}
                   placeholder="Nom de la variante..."
                   autoFocus
-                  className="px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white w-44"
+                  className="flex-1 min-w-0 sm:w-44 px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white"
                 />
                 <button
                   type="button"
@@ -1196,13 +1235,41 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           </div>
         </div>
 
+        {/* Sélecteur mobile / tablette : bascule fluide entre Réglages et Aperçu */}
+        <div className="xl:hidden grid grid-cols-2 gap-1 p-1 bg-slate-200/80 rounded-lg border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setMobilePane('preview')}
+            className={`px-3 py-2 rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              mobilePane === 'preview'
+                ? 'bg-white text-blue-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Eye className="w-3.5 h-3.5" />
+            Aperçu en direct
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane('editor')}
+            className={`px-3 py-2 rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              mobilePane === 'editor'
+                ? 'bg-white text-blue-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Réglages du modèle
+          </button>
+        </div>
+
         {importMessage && (
-          <div className="px-4 py-2 text-xs bg-blue-50 border border-blue-200 rounded-md text-blue-900 flex items-center justify-between">
-            <span>{importMessage}</span>
+          <div className="px-4 py-2 text-xs bg-blue-50 border border-blue-200 rounded-md text-blue-900 flex items-center justify-between gap-2">
+            <span className="min-w-0 break-words">{importMessage}</span>
             <button
               type="button"
               onClick={() => setImportMessage('')}
-              className="text-blue-700 hover:underline text-[11px]"
+              className="text-blue-700 hover:underline text-[11px] shrink-0"
             >
               Fermer
             </button>
@@ -1212,7 +1279,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
         {/* Espace principal : Inspecteur 440px + Aperçu interactif */}
         <div className="grid grid-cols-1 xl:grid-cols-[440px_minmax(0,1fr)] gap-5 items-start">
           {/* Panneau de réglages */}
-          <div>
+          <div className={`${mobilePane === 'editor' ? 'block' : 'hidden xl:block'} min-w-0`}>
             <CertificateTemplateEditor
               kind={kind}
               tab={inspectorTab}
@@ -1231,10 +1298,14 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           </div>
 
           {/* Aperçu interactif en direct */}
-          <div className="xl:sticky xl:top-4 space-y-3">
+          <div
+            className={`${
+              mobilePane === 'preview' ? 'block' : 'hidden xl:block'
+            } xl:sticky xl:top-4 space-y-3 min-w-0`}
+          >
             <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
               {/* Barre d'outils aperçu */}
-              <div className="px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="px-3 sm:px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                   <Eye className="w-4 h-4 text-blue-600 shrink-0" />
                   <span>Aperçu en direct</span>
@@ -1315,10 +1386,10 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
               </div>
 
               {/* Sélecteur d'étudiant de test */}
-              <div className="px-4 py-2 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="px-3 sm:px-4 py-2 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
                   <UserCheck className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  <span className="text-[11px] font-medium text-slate-600 shrink-0">
+                  <span className="text-[11px] font-medium text-slate-600 shrink-0 hidden sm:inline">
                     Données d’essai :
                   </span>
                   <select
@@ -1329,7 +1400,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       )
                     }
                     aria-label="Étudiant affiché dans l'aperçu"
-                    className="px-2 py-1 text-[11px] border border-slate-300 rounded bg-white max-w-[240px]"
+                    className="flex-1 sm:flex-none min-w-0 max-w-full sm:max-w-[240px] px-2 py-1 text-[11px] border border-slate-300 rounded bg-white"
                   >
                     <option value="auto">
                       Par défaut ({defaultSample.nom} {defaultSample.prenom})
@@ -1387,7 +1458,8 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
 
               {/* Canevas du document */}
               <div
-                className="p-5 bg-slate-100/80 overflow-auto max-h-[75vh] space-y-3"
+                ref={previewCanvasRef}
+                className="p-3 sm:p-5 bg-slate-100/80 overflow-auto max-h-[75vh] space-y-3"
                 onClick={() => {
                   setActiveZone(null);
                   setPageSelection(null);
@@ -1404,9 +1476,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
 
                 <div
                   style={{
-                    zoom: showPrintSheets
-                      ? zoom * (kind === 'carte' ? 0.34 : 0.48)
-                      : zoom,
+                    zoom: effectivePreviewZoom,
                   }}
                   className="mx-auto w-fit"
                 >

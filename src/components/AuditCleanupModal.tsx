@@ -189,7 +189,7 @@ export function AuditCleanupModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/60 flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="audit-modal-title"
@@ -197,9 +197,9 @@ export function AuditCleanupModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white w-full max-w-5xl rounded-xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh]">
+      <div className="bg-white w-full max-w-5xl rounded-t-xl sm:rounded-xl shadow-2xl border border-slate-200 flex flex-col max-h-[95dvh] sm:max-h-[92vh]">
         {/* En-tête */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-4">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 flex items-start justify-between gap-3 sm:gap-4">
           <div className="flex items-start gap-3 min-w-0">
             <div
               className={`p-2 rounded-lg shrink-0 ${
@@ -227,14 +227,16 @@ export function AuditCleanupModal({
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => exportAuditReportToCsv(audit, anneeActive)}
-              className="hidden sm:inline-flex px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 items-center gap-1.5"
+              title="Exporter le rapport d'audit en CSV"
+              className="inline-flex px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 items-center gap-1.5"
             >
               <Download className="w-3.5 h-3.5" />
-              Exporter (CSV)
+              <span className="hidden sm:inline">Exporter (CSV)</span>
+              <span className="sm:hidden">CSV</span>
             </button>
             <button
               type="button"
@@ -447,7 +449,7 @@ export function AuditCleanupModal({
                         .map((e) => (
                           <div
                             key={e.id}
-                            className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-slate-50"
+                            className="px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs hover:bg-slate-50"
                           >
                             <div className="min-w-0">
                               <p className="font-semibold text-slate-900 truncate">
@@ -489,7 +491,7 @@ export function AuditCleanupModal({
                         .map(({ etudiant, reason }) => (
                           <div
                             key={etudiant.id}
-                            className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-slate-50"
+                            className="px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs hover:bg-slate-50"
                           >
                             <div className="min-w-0">
                               <p className="font-semibold text-slate-900 truncate">
@@ -613,7 +615,7 @@ export function AuditCleanupModal({
                       {grp.etudiants.map((e) => (
                         <div
                           key={e.id}
-                          className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                          className="px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs"
                         >
                           <label className="flex items-start gap-2 min-w-0 cursor-pointer">
                             <input

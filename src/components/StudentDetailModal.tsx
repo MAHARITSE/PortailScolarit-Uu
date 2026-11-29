@@ -117,18 +117,18 @@ export function StudentDetailModal({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto"
+      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="bg-white border border-slate-200 rounded-lg shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col"
+        className="bg-white border border-slate-200 rounded-t-xl sm:rounded-lg shadow-xl w-full max-w-3xl max-h-[94dvh] sm:max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 flex items-start justify-between gap-2.5 sm:gap-4 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
             <div
-              className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 font-bold text-sm ${
+              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shrink-0 font-bold text-sm ${
                 sexNorm === 'F'
                   ? 'bg-pink-50 text-pink-700 border border-pink-200'
                   : 'bg-blue-50 text-blue-700 border border-blue-200'
@@ -137,12 +137,12 @@ export function StudentDetailModal({
               {etudiant.nom.slice(0, 2).toUpperCase()}
             </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base font-bold text-slate-900 truncate font-display">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h2 className="text-sm sm:text-base font-bold text-slate-900 break-words font-display">
                   {etudiant.nom} {etudiant.prenom}
                 </h2>
                 <span
-                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-full ${
+                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-full shrink-0 ${
                     sexNorm === 'F'
                       ? 'bg-pink-50 text-pink-700 border border-pink-200'
                       : sexNorm === 'M'
@@ -159,7 +159,7 @@ export function StudentDetailModal({
                 <span className="font-mono text-[11px] text-slate-400">#{etudiant.id}</span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                {history.length} inscription(s) universitaire(s) enregistrée(s)
+                {history.length} inscription(s) universitaire(s)
               </p>
             </div>
           </div>
@@ -167,11 +167,14 @@ export function StudentDetailModal({
           <div className="flex items-center gap-1.5 shrink-0">
             {onUpdateDb && (
               <label
-                className="px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-2 sm:px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
                 title="Téléverser la photo d'identité (carte étudiant)"
               >
-                <ImagePlus className="w-3.5 h-3.5 text-blue-600" />
-                {etudiant.photo ? 'Changer la photo' : 'Ajouter une photo'}
+                <ImagePlus className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span className="hidden sm:inline">
+                  {etudiant.photo ? 'Changer la photo' : 'Ajouter une photo'}
+                </span>
+                <span className="sm:hidden">Photo</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -192,13 +195,13 @@ export function StudentDetailModal({
         </div>
 
         {photoError && (
-          <div className="px-6 py-2 text-[11px] text-red-700 bg-red-50 border-b border-red-200">
+          <div className="px-4 sm:px-6 py-2 text-[11px] text-red-700 bg-red-50 border-b border-red-200">
             {photoError}
           </div>
         )}
 
         {/* Body */}
-        <div className="overflow-y-auto px-6 py-5 space-y-6">
+        <div className="overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 pb-safe space-y-5 sm:space-y-6">
           {/* Anomalies alert if any */}
           {(dobWarning || !etudiant.numeroCin.trim() || (etudiant.sexe !== 'M' && etudiant.sexe !== 'F')) && (
             <div className="bg-amber-50 border border-amber-200 rounded-md p-3.5 text-xs text-amber-900 space-y-1">
@@ -299,9 +302,9 @@ export function StudentDetailModal({
 
           {/* Academic Enrollment History */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <GraduationCap className="w-4 h-4" />
+                <GraduationCap className="w-4 h-4 shrink-0" />
                 Parcours &amp; Inscriptions ({history.length})
               </h3>
               <button
@@ -309,8 +312,8 @@ export function StudentDetailModal({
                 onClick={() => onReinscribe(etudiant.id)}
                 className="px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 inline-flex items-center gap-1.5"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Réinscrire pour une nouvelle année
+                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                Réinscrire
               </button>
             </div>
 
@@ -350,7 +353,7 @@ export function StudentDetailModal({
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                       <button
                         type="button"
                         onClick={() => onPrintCertificate(ins)}

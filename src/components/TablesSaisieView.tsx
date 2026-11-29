@@ -511,17 +511,66 @@ export function TablesSaisieView({
     return db.parcours.filter((p) => p.idMention === mid);
   }, [activeTable, editingRecord, db.parcours]);
 
+  const formatTableRowSummary = (row: Record<string, unknown>) => {
+    const id = Number(row.id);
+    let primary = '';
+    let detail = '';
+
+    switch (activeTable) {
+      case 'annees': {
+        const insCount = anneeInscriptionCounts.get(id) ?? 0;
+        primary = String(row.annee ?? '');
+        detail = `Année universitaire · ${insCount} inscription(s)`;
+        break;
+      }
+      case 'facultes':
+        primary = String(row.faculte ?? '');
+        detail = row.logo
+          ? 'Établissement / Faculté (logo configuré)'
+          : 'Établissement / Faculté';
+        break;
+      case 'domaines':
+        primary = String(row.domaine ?? '');
+        detail = `Faculté : ${faculteById.get(Number(row.idFaculte)) ?? `#${row.idFaculte}`}`;
+        break;
+      case 'mentions':
+        primary = String(row.mention ?? '');
+        detail = `Domaine : ${domaineById.get(Number(row.idDomaine)) ?? `#${row.idDomaine}`}`;
+        break;
+      case 'niveaux':
+        primary = String(row.niveau ?? '');
+        detail = `Grade : ${row.grade ?? ''}`;
+        break;
+      case 'parcours':
+        primary = String(row.parcours ?? '');
+        detail = `Mention : ${mentionById.get(Number(row.idMention)) ?? `#${row.idMention}`} · Niveau : ${niveauById.get(Number(row.idNiveau)) ?? `#${row.idNiveau}`}`;
+        break;
+      case 'etudiants':
+        primary = `${row.nom ?? ''} ${row.prenom ?? ''}`.trim();
+        detail = `${row.sexe ?? ''} · Né(e) ${formatDateFR(String(row.dateNaissance ?? '')) || '—'} · CIN ${row.numeroCin || '—'} · Tél ${row.telephone || '—'}${row.email ? ` · ${row.email}` : ''}`;
+        break;
+      case 'inscriptions': {
+        const st = etudiantById.get(Number(row.idEtudiant));
+        primary = `${row.numInscription || row.reference || 'Sans N°'} — ${st ? `${st.nom} ${st.prenom}` : `Étudiant #${row.idEtudiant}`}`;
+        detail = `${anneeById.get(Number(row.idAnnee)) ?? ''} · ${niveauById.get(Number(row.idNiveau)) ?? ''} ${mentionById.get(Number(row.idMention)) ?? ''} · Réf: ${row.reference || '—'}${row.numInscriptionPedagogique ? ` · Péd: ${row.numInscriptionPedagogique}` : ''}`;
+        break;
+      }
+    }
+
+    return { id, primary, detail };
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
       {/* Header & Tabs */}
-      <div className="no-print bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-blue-50 text-blue-700">
+      <div className="no-print bg-white border border-slate-200 rounded-lg p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 rounded-lg bg-blue-50 text-blue-700 shrink-0">
               <Database className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-semibold text-slate-900 font-display">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-semibold text-slate-900 font-display">
                 Tables de Référence &amp; Saisie Directe
               </h2>
               <p className="text-xs text-slate-500">
@@ -530,19 +579,19 @@ export function TablesSaisieView({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => window.print()}
-              className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
+              className="flex-1 sm:flex-none justify-center px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Printer className="w-4 h-4" />
-              Imprimer la table
+              Imprimer
             </button>
             <button
               type="button"
               onClick={openCreate}
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5"
+              className="flex-1 sm:flex-none justify-center px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               Ajouter
@@ -550,8 +599,8 @@ export function TablesSaisieView({
           </div>
         </div>
 
-        {/* Table Selector Pills */}
-        <div className="flex flex-wrap gap-2">
+        {/* Table Selector Pills — défilement tactile horizontal sur téléphone */}
+        <div className="flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto no-scrollbar pb-0.5">
           {TABLE_TABS.map((t) => {
             const active = activeTable === t.key;
             return (
@@ -559,7 +608,7 @@ export function TablesSaisieView({
                 key={t.key}
                 type="button"
                 onClick={() => setActiveTable(t.key)}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-2 border transition-colors ${
+                className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-2 border transition-colors ${
                   active
                     ? 'bg-slate-900 text-white border-slate-900'
                     : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -588,24 +637,89 @@ export function TablesSaisieView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={`Filtrer dans ${activeTable}...`}
-            className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+            className="w-full pl-9 pr-3 py-2 sm:py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
           />
         </div>
       </div>
 
       {/* Table Data */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-2.5 border-b border-slate-200 flex items-center justify-between text-xs text-slate-500 bg-slate-50/70">
-          <span>
+        <div className="px-3.5 sm:px-5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2 text-xs text-slate-500 bg-slate-50/70">
+          <span className="truncate">
             Table <strong className="text-slate-900">{activeTable}</strong> —{' '}
             {currentItems.length} enregistrement(s)
           </span>
-          <span>
+          <span className="shrink-0 font-mono">
             Page {safePage} / {totalPages}
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card List (< md) */}
+        <div className="md:hidden divide-y divide-slate-200">
+          {pagedItems.length === 0 ? (
+            <div className="py-10 px-4 text-center text-xs text-slate-400">
+              Aucun enregistrement trouvé.
+            </div>
+          ) : (
+            pagedItems.map((row) => {
+              const { id, primary, detail } = formatTableRowSummary(row);
+              return (
+                <div key={id} className="p-3.5 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {activeTable === 'facultes' &&
+                        (row.logo ? (
+                          <img
+                            src={String(row.logo)}
+                            alt={`Logo ${primary}`}
+                            className="h-10 w-10 rounded border border-slate-200 bg-white object-contain p-0.5 shrink-0"
+                          />
+                        ) : (
+                          <span className="h-10 w-10 rounded border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-slate-400 shrink-0">
+                            <ImagePlus className="w-4 h-4" />
+                          </span>
+                        ))}
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm text-slate-900 break-words">
+                          {primary}
+                        </p>
+                        <p className="text-[11px] font-mono text-slate-400">
+                          #{id}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="no-print flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(row)}
+                        className="p-2 text-slate-600 bg-slate-50 border border-slate-200 hover:text-amber-700 hover:bg-amber-50 rounded-md"
+                        title="Modifier"
+                        aria-label={`Modifier ${primary}`}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => requestDelete(row)}
+                        className="p-2 text-red-600 bg-red-50/70 border border-red-200 hover:bg-red-100 rounded-md"
+                        title="Supprimer"
+                        aria-label={`Supprimer ${primary}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-slate-600 leading-relaxed break-words">
+                    {detail}
+                  </p>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -627,50 +741,7 @@ export function TablesSaisieView({
                 </tr>
               ) : (
                 pagedItems.map((row) => {
-                  const id = Number(row.id);
-                  let primary = '';
-                  let detail = '';
-
-                  switch (activeTable) {
-                    case 'annees': {
-                      const insCount = anneeInscriptionCounts.get(id) ?? 0;
-                      primary = String(row.annee ?? '');
-                      detail = `Année universitaire · ${insCount} inscription(s)`;
-                      break;
-                    }
-                    case 'facultes':
-                      primary = String(row.faculte ?? '');
-                      detail = row.logo
-                        ? 'Établissement / Faculté (logo configuré)'
-                        : 'Établissement / Faculté';
-                      break;
-                    case 'domaines':
-                      primary = String(row.domaine ?? '');
-                      detail = `Faculté : ${faculteById.get(Number(row.idFaculte)) ?? `#${row.idFaculte}`}`;
-                      break;
-                    case 'mentions':
-                      primary = String(row.mention ?? '');
-                      detail = `Domaine : ${domaineById.get(Number(row.idDomaine)) ?? `#${row.idDomaine}`}`;
-                      break;
-                    case 'niveaux':
-                      primary = String(row.niveau ?? '');
-                      detail = `Grade : ${row.grade ?? ''}`;
-                      break;
-                    case 'parcours':
-                      primary = String(row.parcours ?? '');
-                      detail = `Mention : ${mentionById.get(Number(row.idMention)) ?? `#${row.idMention}`} · Niveau : ${niveauById.get(Number(row.idNiveau)) ?? `#${row.idNiveau}`}`;
-                      break;
-                    case 'etudiants':
-                      primary = `${row.nom ?? ''} ${row.prenom ?? ''}`.trim();
-                      detail = `${row.sexe ?? ''} · Né(e) ${formatDateFR(String(row.dateNaissance ?? '')) || '—'} · CIN ${row.numeroCin || '—'} · Tél ${row.telephone || '—'}${row.email ? ` · ${row.email}` : ''}`;
-                      break;
-                    case 'inscriptions': {
-                      const st = etudiantById.get(Number(row.idEtudiant));
-                      primary = `${row.numInscription || row.reference || 'Sans N°'} — ${st ? `${st.nom} ${st.prenom}` : `Étudiant #${row.idEtudiant}`}`;
-                      detail = `${anneeById.get(Number(row.idAnnee)) ?? ''} · ${niveauById.get(Number(row.idNiveau)) ?? ''} ${mentionById.get(Number(row.idMention)) ?? ''} · Réf: ${row.reference || '—'}${row.numInscriptionPedagogique ? ` · Péd: ${row.numInscriptionPedagogique}` : ''}`;
-                      break;
-                    }
-                  }
+                  const { id, primary, detail } = formatTableRowSummary(row);
 
                   return (
                     <tr key={id} className="hover:bg-slate-50/70">
@@ -760,17 +831,17 @@ export function TablesSaisieView({
 
       {/* Add / Edit Record Modal */}
       {editingRecord && (
-        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h3 className="text-sm font-semibold text-slate-900">
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-xl sm:rounded-lg shadow-xl max-w-2xl w-full border border-slate-200 overflow-hidden max-h-[92dvh] flex flex-col">
+            <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <h3 className="text-sm font-semibold text-slate-900 truncate">
                 {isCreating ? 'Nouvel enregistrement' : 'Modifier'} —{' '}
                 <span className="text-blue-700">{activeTable}</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingRecord(null)}
-                className="p-1 rounded hover:bg-slate-100 text-slate-500"
+                className="p-1.5 rounded hover:bg-slate-100 text-slate-500 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -778,7 +849,7 @@ export function TablesSaisieView({
 
             <form
               onSubmit={handleSave}
-              className="p-6 space-y-4 overflow-y-auto text-xs"
+              className="p-4 sm:p-6 pb-safe space-y-4 overflow-y-auto text-xs"
             >
               {activeTable === 'annees' && (
                 <div>

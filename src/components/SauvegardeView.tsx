@@ -112,16 +112,16 @@ export function SauvegardeView({ db, onUpdateDb }: SauvegardeViewProps) {
         : 'bg-blue-600';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
       {/* Storage Quota & Summary Card */}
-      <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-blue-50 text-blue-700">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 rounded-lg bg-blue-50 text-blue-700 shrink-0">
               <HardDrive className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-semibold text-slate-900 font-display">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-semibold text-slate-900 font-display">
                 Sauvegarde, Restauration &amp; Stockage Local
               </h2>
               <p className="text-xs text-slate-500">
@@ -130,7 +130,7 @@ export function SauvegardeView({ db, onUpdateDb }: SauvegardeViewProps) {
             </div>
           </div>
 
-          <div className="text-right text-xs">
+          <div className="text-left sm:text-right text-xs">
             <span className="font-mono font-semibold text-slate-900 tabular-nums">
               {storageKB.toLocaleString('fr-FR')} Ko
             </span>

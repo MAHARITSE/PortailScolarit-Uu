@@ -96,7 +96,7 @@ export function PageElementToolbar({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="no-print bg-white border border-slate-200 rounded-2xl shadow-sm px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
+      className="no-print bg-white border border-slate-200 rounded-xl sm:rounded-2xl shadow-sm px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
     >
       <div className="min-w-0">
         <p className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase leading-none">
@@ -107,14 +107,14 @@ export function PageElementToolbar({
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5 max-w-full">
         {value && onUpdate && (
           <>
             <select
               value={value.fontFamily || 'Arial'}
               onChange={(e) => onUpdate({ fontFamily: e.target.value })}
               aria-label="Police de l'élément"
-              className="h-8 px-2.5 text-xs border border-slate-200 rounded-xl bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400"
+              className="h-8 max-w-full px-2 sm:px-2.5 text-xs border border-slate-200 rounded-xl bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400"
             >
               {HEADER_FONT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>

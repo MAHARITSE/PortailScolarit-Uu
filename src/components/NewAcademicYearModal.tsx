@@ -85,11 +85,11 @@ export function NewAcademicYearModal({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="bg-white border border-slate-200 rounded-lg shadow-xl max-w-md w-full overflow-hidden"
+        className="bg-white border border-slate-200 rounded-t-xl sm:rounded-lg shadow-xl max-w-md w-full max-h-[92dvh] overflow-y-auto pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

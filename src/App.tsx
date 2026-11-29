@@ -120,24 +120,43 @@ export default function App() {
   const currentNav =
     NAV_ITEMS.find((item) => item.key === activeView) ?? NAV_ITEMS[0];
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileMenuOpen]);
+
+  const isDrawerOnlyView =
+    activeView === 'dashboard' ||
+    activeView === 'administration' ||
+    activeView === 'sauvegarde';
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 flex">
       {/* Mobile Drawer Backdrop */}
       {mobileMenuOpen && (
         <div
-          className="no-print fixed inset-0 z-40 bg-slate-900/50 lg:hidden"
+          className="no-print fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-[1px] lg:hidden"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
 
-      {/* Sidebar (256px) */}
+      {/* Sidebar (256px desktop / drawer mobile) */}
       <aside
-        className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 lg:translate-x-0 ${
+        className={`no-print fixed lg:sticky top-0 left-0 z-50 lg:z-40 h-[100dvh] lg:h-screen w-72 max-w-[85vw] lg:w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 lg:translate-x-0 shadow-xl lg:shadow-none ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         {/* Brand Block */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/assets/logo-uu.jpg"
@@ -157,7 +176,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1 text-slate-400 hover:text-slate-700"
+            className="lg:hidden p-2 -mr-1 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-md"
             aria-label="Fermer le menu"
           >
             <X className="w-5 h-5" />
@@ -202,7 +221,7 @@ export default function App() {
         </nav>
 
         {/* Institutional Footer */}
-        <div className="px-4 py-3.5 border-t border-slate-200 flex items-center gap-2.5 text-xs text-slate-500">
+        <div className="px-4 py-3.5 pb-safe border-t border-slate-200 flex items-center gap-2.5 text-xs text-slate-500">
           <img
             src="/assets/phoenix-logo.png"
             alt="Phoenix"
@@ -221,14 +240,14 @@ export default function App() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 max-w-full flex flex-col">
         {/* Top Bar */}
-        <header className="no-print sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-1.5 text-slate-600 hover:bg-slate-100 rounded-md"
+              className="lg:hidden p-2 -ml-1 text-slate-600 hover:bg-slate-100 rounded-md shrink-0"
               aria-label="Ouvrir le menu"
             >
               <Menu className="w-5 h-5" />
@@ -238,14 +257,14 @@ export default function App() {
                 Portail Scolarité Uu
               </span>
               <span className="text-slate-300 hidden sm:inline">/</span>
-              <h1 className="font-semibold text-slate-900 truncate font-display">
+              <h1 className="font-semibold text-slate-900 truncate font-display text-[13px] sm:text-sm">
                 {currentNav.label}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md">
               <CalendarRange className="w-3.5 h-3.5 text-blue-600 shrink-0" />
               <label
                 htmlFor="annee-active"
@@ -258,7 +277,7 @@ export default function App() {
                 value={anneeActive}
                 onChange={(e) => handleAnneeChange(e.target.value)}
                 title="Année universitaire de travail"
-                className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer max-w-[110px] sm:max-w-none"
+                className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer max-w-[92px] sm:max-w-none"
               >
                 {anneeOptions.map((a) => (
                   <option key={a.id} value={a.annee}>
@@ -270,7 +289,8 @@ export default function App() {
                 type="button"
                 onClick={() => setNewYearModalOpen(true)}
                 title="Créer une nouvelle année universitaire"
-                className="ml-0.5 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700 bg-blue-100/80 hover:bg-blue-200/80 rounded inline-flex items-center gap-1 transition-colors"
+                aria-label="Créer une nouvelle année universitaire"
+                className="ml-0.5 p-1 sm:px-1.5 sm:py-0.5 text-[11px] font-semibold text-blue-700 bg-blue-100/80 hover:bg-blue-200/80 rounded inline-flex items-center gap-1 transition-colors"
               >
                 <Plus className="w-3 h-3" />
                 <span className="hidden md:inline">Nouvelle</span>
@@ -280,7 +300,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveView('dashboard')}
-                className="hidden sm:inline-flex px-2.5 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100 items-center gap-1.5"
+                className="hidden sm:inline-flex px-2.5 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100 items-center gap-1.5 whitespace-nowrap"
               >
                 <span>{anomalyCount} anomalies qualité</span>
               </button>
@@ -289,17 +309,19 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveView('certificats')}
-                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5 whitespace-nowrap"
+                title="Éditer Certificats"
+                aria-label="Éditer Certificats"
+                className="p-2 sm:px-3.5 sm:py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Printer className="w-3.5 h-3.5" />
-                Éditer Certificats
+                <span className="hidden sm:inline">Éditer Certificats</span>
               </button>
             )}
           </div>
         </header>
 
         {/* Viewport */}
-        <main className="flex-1 p-4 sm:p-6 w-full">
+        <main className="flex-1 p-3 sm:p-6 pb-20 lg:pb-6 w-full max-w-full min-w-0">
           {activeView === 'accueil' && (
             <AccueilView
               db={db}
@@ -347,6 +369,68 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Navigation rapide mobile"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 pb-safe"
+      >
+        <div className="grid grid-cols-5 h-14">
+          {(
+            [
+              { key: 'accueil' as NavigationView, label: 'Accueil', icon: Home },
+              {
+                key: 'certificats' as NavigationView,
+                label: 'Certificats',
+                icon: FileCheck2,
+              },
+              {
+                key: 'importation' as NavigationView,
+                label: 'Import',
+                icon: FileSpreadsheet,
+              },
+              { key: 'tables' as NavigationView, label: 'Tables', icon: Table2 },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = activeView === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => {
+                  setActiveView(item.key);
+                  setMobileMenuOpen(false);
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors min-w-0 px-1 ${
+                  active ? 'text-blue-600' : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate max-w-full">{item.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors min-w-0 px-1 ${
+              isDrawerOnlyView || mobileMenuOpen
+                ? 'text-blue-600'
+                : 'text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <Menu className="w-4 h-4 shrink-0" />
+            <span className="truncate max-w-full">Plus</span>
+            {anomalyCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute top-2 right-[calc(50%-12px)] w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white"
+              />
+            )}
+          </button>
+        </div>
+      </nav>
 
       {newYearModalOpen && (
         <NewAcademicYearModal
