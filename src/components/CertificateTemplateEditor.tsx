@@ -55,6 +55,7 @@ import {
 import {
   CARD_PER_SHEET_OPTIONS,
   clampCardPerSheet,
+  computeCardPrintMetrics,
 } from '../services/cardPrintLayout';
 import { BodyTypographyControls } from './BodyTypographyControls';
 import {
@@ -2088,11 +2089,19 @@ export function CertificateTemplateEditor({
                       disabled={template.card.sheetLayout === 'pair'}
                       className={`${inputClass} disabled:opacity-50`}
                     >
-                      {CARD_PER_SHEET_OPTIONS.map((count) => (
-                        <option key={count} value={count}>
-                          {count} cartes
-                        </option>
-                      ))}
+                      {CARD_PER_SHEET_OPTIONS.map((count) => {
+                        const effective = computeCardPrintMetrics(
+                          { ...template, card: { ...template.card, perSheet: count } },
+                          count
+                        ).perSheet;
+                        return (
+                          <option key={count} value={count}>
+                            {effective === count
+                              ? `${count} cartes`
+                              : `${count} cartes (${effective} max tenant sur l’A4)`}
+                          </option>
+                        );
+                      })}
                     </select>
                   </Field>
                 </div>

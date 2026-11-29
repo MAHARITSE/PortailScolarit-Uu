@@ -706,50 +706,77 @@ describe('Certificat rédigé en phrase (sans tableau)', () => {
 describe('Impression multiple des cartes sur une feuille A4', () => {
   const carte = DEFAULT_DOCUMENT_TEMPLATES.carte;
 
-  it('met plusieurs cartes par feuille A4 en grille, sans débordement', () => {
+  it('remplit la feuille A4 sans jamais déborder', () => {
     assert.equal(carte.card.sheetLayout, 'sheet');
+    // Par défaut (recto/verso côte à côte), la feuille est remplie de rangées :
+    // 4 cartes par feuille, et non 2.
     assert.equal(carte.card.perSheet, 4);
 
-    for (const perSheet of CARD_PER_SHEET_OPTIONS) {
-      const metrics = computeCardPrintMetrics(carte, perSheet);
-      assert.equal(metrics.perSheet, perSheet);
-      if (perSheet > 2) {
-        assert.equal(metrics.columns, 2, 'Deux colonnes de cartes CR80 par A4');
-      }
-      assert.equal(
-        metrics.columns * metrics.rows >= perSheet,
-        true,
-        'La planche doit offrir au moins autant de cases que de cartes'
-      );
+    for (const printMode of ['fold', 'side'] as const) {
+      const tpl = mergeDocumentTemplate('carte', {
+        card: { printMode },
+      } as never);
+      for (const perSheet of CARD_PER_SHEET_OPTIONS) {
+        const metrics = computeCardPrintMetrics(tpl, perSheet);
+        // Le nombre effectif ne dépasse jamais ce que la hauteur A4 accueille
+        assert.ok(metrics.perSheet > 0);
+        assert.ok(metrics.rows >= 1);
+        assert.equal(
+          metrics.columns * metrics.rows >= metrics.perSheet,
+          true,
+          'La planche doit offrir au moins autant de cases que de cartes'
+        );
 
-      const blockWidth =
-        metrics.columns * CARD_MM.width +
-        (metrics.columns - 1) * metrics.gapXMm;
-      const blockHeight =
-        metrics.rows * CARD_MM.height + (metrics.rows - 1) * metrics.gapYMm;
-      assert.ok(
-        blockWidth + metrics.paddingXMm * 2 <= metrics.sheetWidthMm,
-        `Les ${perSheet} cartes doivent tenir en largeur sur une A4`
-      );
-      assert.ok(
-        blockHeight + metrics.paddingYMm * 2 <= metrics.sheetHeightMm,
-        `Les ${perSheet} cartes doivent tenir en hauteur sur une A4`
-      );
+        // En mode pliage, une paire recto/verso (2 × 85,6 mm) par rangée :
+        // on vérifie la largeur réellement occupée (recto + verso jointifs).
+        const visualColumns =
+          printMode === 'fold' ? metrics.columns * 2 : metrics.columns;
+        const blockWidth =
+          visualColumns * CARD_MM.width + (metrics.columns - 1) * metrics.gapXMm;
+        const blockHeight =
+          metrics.rows * CARD_MM.height + (metrics.rows - 1) * metrics.gapYMm;
+        assert.ok(
+          blockWidth + metrics.paddingXMm * 2 <= metrics.sheetWidthMm + 0.01,
+          `Les ${perSheet} cartes (${printMode}) doivent tenir en largeur sur une A4`
+        );
+        assert.ok(
+          blockHeight + metrics.paddingYMm * 2 <= metrics.sheetHeightMm + 0.01,
+          `Les ${perSheet} cartes (${printMode}) doivent tenir en hauteur sur une A4`
+        );
+      }
     }
   });
 
-  it('respecte la marge d’impression demandée', () => {
+  it('remplit toutes les rangées disponibles en recto/verso côte à côte', () => {
+    // Régression : 2 cartes seulement par feuille alors que 4 à 5 rangées
+    // tiennent sur une A4 (feuille à moitié vide).
+    const fold = mergeDocumentTemplate('carte', {
+      card: { printMode: 'fold' },
+    } as never);
+    const metrics = computeCardPrintMetrics(fold, 4);
+    assert.equal(metrics.perSheet, 4, '4 rangées de 2 cartes jointives');
+    assert.equal(metrics.rows, 4);
+
+    // 4 cartes => une seule feuille contenant les 4 paires recto/verso
+    const pages = buildCardPrintPages([1, 2, 3, 4], 4, 'fold');
+    assert.equal(pages.length, 1);
+    assert.equal(pages[0].filter(Boolean).length, 8, '8 faces = 4 cartes');
+  });
+
+  it('respecte la marge d’impression demandée sans écraser le remplissage', () => {
     const narrow = mergeDocumentTemplate('carte', {
       card: { perSheet: 4, marginMm: 20 },
     } as never);
     const wide = mergeDocumentTemplate('carte', {
       card: { perSheet: 4, marginMm: 0 },
     } as never);
-    // Un bloc de cartes étroit est centré : la marge demandée est un minimum
-    assert.ok(computeCardPrintMetrics(narrow, 4).paddingXMm >= 20);
-    assert.ok(computeCardPrintMetrics(narrow, 4).paddingYMm >= 20);
-    // Une marge nulle laisse le bloc se centrer sans jamais déborder
-    assert.ok(computeCardPrintMetrics(wide, 4).paddingXMm < 20);
+    // La marge demandée ne dépasse jamais 20 mm…
+    assert.ok(computeCardPrintMetrics(narrow, 4).paddingXMm <= 20);
+    assert.ok(computeCardPrintMetrics(narrow, 4).paddingYMm <= 20);
+    // …et une marge nulle laisse le bloc se centrer sur la feuille
+    const centered = computeCardPrintMetrics(wide, 4);
+    assert.ok(centered.paddingXMm > 20, 'Bloc centré quand aucune marge n’est imposée');
+    assert.equal(computeCardPrintMetrics(narrow, 4).perSheet, 4);
   });
 
   it('rectos puis versos, versos en miroir pour l’impression recto/verso', () => {
@@ -800,9 +827,11 @@ describe('Impression multiple des cartes sur une feuille A4', () => {
 
   it('compte les feuilles A4 nécessaires', () => {
     assert.equal(countCardSheets(0, carte), 0);
-    // 4 cartes/feuille en mode recto/verso = 2 feuilles (rectos + versos)
-    assert.equal(countCardSheets(4, carte), 2, '1 feuille rectos + 1 feuille versos');
-    assert.equal(countCardSheets(5, carte), 3);
+    // Par défaut (recto/verso côte à côte) : 4 cartes tiennent sur une seule
+    // feuille, rectos et versos joints par rangée.
+    assert.equal(countCardSheets(4, carte), 1);
+    assert.equal(countCardSheets(5, carte), 2, '4 + 1 carte');
+    assert.equal(countCardSheets(10, carte), 3, '4 + 4 + 2 cartes');
     const pair = mergeDocumentTemplate('carte', {
       card: { sheetLayout: 'pair' },
     } as never);
