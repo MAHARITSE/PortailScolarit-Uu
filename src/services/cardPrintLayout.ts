@@ -42,16 +42,41 @@ export function clampCardPerSheet(value: unknown): CardPerSheetCount {
 }
 
 /**
+ * Nombre maximal de rangées de cartes tenables sur une feuille A4, même avec
+ * un écart réduit au minimum (les cartes CR80 mesurent 54 mm de haut).
+ */
+const SHEET_HEIGHT_MM = A4_MM.height - SHEET_HEIGHT_BUFFER_MM;
+const MIN_GAP_Y_MM = 2;
+const MAX_CARD_ROWS = Math.max(
+  1,
+  Math.floor((SHEET_HEIGHT_MM + MIN_GAP_Y_MM) / (CARD_MM.height + MIN_GAP_Y_MM))
+);
+
+/**
  * Grille utilisée pour une planche : les cartes CR80 (85,6 mm) permettent au
  * maximum 2 colonnes sur une A4 portrait (2 × 85,6 + 5 = 176,2 mm).
+ *
+ * - `fold` : chaque carte occupe 2 colonnes jointives (recto | verso côte à
+ *   côte), soit 1 carte par rangée en pleine largeur — 2 cartes par rangée
+ *   sur les planches de 4 cartes et plus (2 paires recto/verso) ;
+ * - `side` : les cartes sont réparties en 2 colonnes (1 colonne pour 2 cartes).
  */
-export function computeCardSheetGrid(perSheet: number): CardSheetGrid {
+export function computeCardSheetGrid(
+  perSheet: number,
+  printMode: CardPrintMode = 'side'
+): CardSheetGrid {
   const safe = clampCardPerSheet(perSheet);
+  if (printMode === 'fold') {
+    // Une seule paire recto/verso (2 × 85,6 mm = 171,2 mm) tient en largeur
+    // A4 : les cartes s'empilent donc en rangées, jusqu'à 5 par feuille.
+    return { columns: 1, rows: Math.min(safe, MAX_CARD_ROWS) };
+  }
   // 2 cartes = une seule colonne (les versos se retournent à l'horizontale) ;
   // au-delà, 2 colonnes de cartes CR80 tiennent sur une A4 portrait.
-  const columns = safe === 2 ? 1 : 2;
-  return { columns, rows: Math.ceil(safe / columns) };
+  const columns = safe <= 2 ? 1 : 2;
+  return { columns, rows: Math.min(Math.ceil(safe / columns), MAX_CARD_ROWS) };
 }
+
 
 /** Écart vertical nécessaire pour tenir `rows` rangées sur la feuille A4. */
 function verticalGapMm(
@@ -77,8 +102,12 @@ export function computeCardPrintMetrics(
   perSheet?: number
 ): CardSheetMetrics {
   const card = template.card;
+  const printMode: CardPrintMode = card.printMode ?? 'fold';
   const count = clampCardPerSheet(perSheet ?? card.perSheet);
-  const grid = computeCardSheetGrid(count);
+  const grid = computeCardSheetGrid(count, printMode);
+  // Nombre réel de cartes tenables sur une feuille (les rangées sont limitées
+  // à ce que la hauteur A4 peut accueillir).
+  const effectivePerSheet = (grid.rows * grid.columns) as CardPerSheetCount;
 
   // Le verso est mis en miroir : la grille doit rester symétrique.
   const sheetWidthMm = A4_MM.width;
@@ -108,7 +137,7 @@ export function computeCardPrintMetrics(
 
   return {
     sheetLayout: card.sheetLayout === 'pair' ? 'pair' : 'sheet',
-    perSheet: count,
+    perSheet: effectivePerSheet,
     columns: grid.columns,
     rows: grid.rows,
     gapXMm: CARD_GAP_X_MM,
@@ -119,9 +148,10 @@ export function computeCardPrintMetrics(
       maxMargin,
       Math.max(minMargin, (sheetWidthMm - blockWidthFullMm) / 2)
     ),
-    // La marge verticale est plafonnée pour que la planche tienne toujours sur
-    // une seule feuille, même avec 10 cartes (5 rangées) : elle est réduite
-    // lorsque l'espace libre ne suffit pas.
+    // Le bloc de cartes est centré verticalement sur la feuille. La marge
+    // demandée est un plafond : elle est réduite (jusqu'à 0) lorsque les
+    // rangées occupent toute la hauteur, pour que la feuille soit remplie
+    // sans jamais déborder sur une page suivante.
     paddingYMm: Math.max(
       0,
       Math.min(maxMargin, (sheetHeightMm - blockHeightMm) / 2)
@@ -188,13 +218,12 @@ export function buildCardPrintPages<T>(
   printMode: CardPrintMode
 ): (CardPrintSlot<T> | null)[][] {
   if (records.length === 0) return [];
-  const grid = computeCardSheetGrid(perSheet);
+  const grid = computeCardSheetGrid(perSheet, printMode);
   const perPage = grid.columns * grid.rows;
 
   if (printMode === 'fold') {
-    // Pliage : chaque carte occupe 2 cases (recto | verso) côte à côte.
-    const cardsPerRow = Math.max(1, Math.floor(grid.columns / 2));
-    const cardsPerPage = cardsPerRow * grid.rows;
+    // Pliage : une paire recto/verso par rangée (2 cartes jointifs).
+    const cardsPerPage = grid.rows * grid.columns;
     return chunk(records, cardsPerPage).map((group) =>
       group.flatMap((record) => [
         { record, side: 'front' as const },

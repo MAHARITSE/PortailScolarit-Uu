@@ -125,7 +125,11 @@ export function StudentCardPrintSheets({
                   ? undefined
                   : {
                       gridTemplateColumns: `repeat(${columns}, ${CARD_MM.width}mm)`,
-                      columnGap: `${metrics.gapXMm}mm`,
+                      // Recto et verso d'une même carte sont jointifs (pliure),
+                      // les rangées sont séparées par un écart net.
+                      columnGap: `${
+                        printMode === 'fold' ? 0 : metrics.gapXMm
+                      }mm`,
                       rowGap: `${metrics.gapYMm}mm`,
                     }
               }
