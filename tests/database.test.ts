@@ -1669,7 +1669,7 @@ describe("Photo d'identité de l'étudiant", () => {
 });
 
 
-describe('Cohérence des dépendances et du lockfile bun', () => {
+describe('Cohérence des dépendances et du lockfile', () => {
   const root = process.cwd();
   const pkg = JSON.parse(
     fs.readFileSync(path.join(root, 'package.json'), 'utf8')
@@ -1677,38 +1677,54 @@ describe('Cohérence des dépendances et du lockfile bun', () => {
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
   };
-  const bunLockPath = path.join(root, 'bun.lock');
 
-  it('versionne bun.lock (le builder Cloudflare installe avec bun)', () => {
-    // Le builder Cloudflare Workers Builds exécute
-    // `bun install --frozen-lockfile` : sans bun.lock versionné, il réutilise
-    // un cache obsolète et le déploiement échoue.
-    assert.ok(fs.existsSync(bunLockPath), 'bun.lock doit être versionné');
+  it('ne versionne aucun bun.lock (builder Cloudflare)', () => {
+    // Cloudflare Workers Builds installe avec `bun install --frozen-lockfile`.
+    // Un bun.lock versionné, même synchronisé, casse le déploiement dès que le
+    // builder en restaure une version obsolète (cache de dépendances ou
+    // branche de fonctionnalité) : « lockfile had changes, but lockfile is
+    // frozen ». Sans bun.lock, bun résout les dépendances normalement.
+    assert.equal(
+      fs.existsSync(path.join(root, 'bun.lock')),
+      false,
+      'bun.lock ne doit pas être présent dans le dépôt'
+    );
+    assert.equal(
+      fs.existsSync(path.join(root, 'bun.lockb')),
+      false,
+      'bun.lockb ne doit pas être présent dans le dépôt'
+    );
+    const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+    assert.match(
+      gitignore,
+      /^bun\.lockb?$/m,
+      'bun.lock doit être ignoré par git pour ne pas être recommité'
+    );
   });
 
-  it('garde bun.lock synchronisé avec package.json', () => {
-    // bun.lock est un JSONC (virgules terminales autorisées) : on les retire
-    // avant de parser.
-    const rawLock = fs
-      .readFileSync(bunLockPath, 'utf8')
-      .replace(/,(\s*[}\]])/g, '$1');
-    const lock = JSON.parse(rawLock) as {
-      workspaces?: Record<
+  it('conserve package-lock.json synchronisé avec package.json', () => {
+    const lock = JSON.parse(
+      fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')
+    ) as {
+      packages?: Record<
         string,
-        { dependencies?: Record<string, string>; devDependencies?: Record<string, string> }
+        {
+          dependencies?: Record<string, string>;
+          devDependencies?: Record<string, string>;
+        }
       >;
     };
-    const workspace = lock.workspaces?.[''];
-    assert.ok(workspace, 'bun.lock doit décrire le workspace racine');
+    const workspace = lock.packages?.[''];
+    assert.ok(workspace, 'package-lock.json doit décrire le workspace racine');
     assert.deepEqual(
       workspace?.dependencies ?? {},
       pkg.dependencies ?? {},
-      'dependencies de package.json et bun.lock doivent être identiques'
+      'dependencies de package.json et package-lock.json doivent être identiques'
     );
     assert.deepEqual(
       workspace?.devDependencies ?? {},
       pkg.devDependencies ?? {},
-      'devDependencies de package.json et bun.lock doivent être identiques'
+      'devDependencies de package.json et package-lock.json doivent être identiques'
     );
   });
 });
