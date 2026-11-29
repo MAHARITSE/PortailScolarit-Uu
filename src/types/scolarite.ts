@@ -269,6 +269,13 @@ export type CertificateBodyMode = 'phrase' | 'table';
 /** Impression de la carte étudiant : pliage recto/verso ou deux pages. */
 export type CardPrintMode = 'fold' | 'side';
 
+/**
+ * Disposition des cartes sur la feuille A4 :
+ * - `sheet` : plusieurs cartes par feuille A4, en grille (impression multiple)
+ * - `pair`  : une seule carte (recto + verso côte à côte) par feuille A4
+ */
+export type CardSheetLayout = 'sheet' | 'pair';
+
 /* --------------------------- Typographie du corps --------------------------- */
 
 export type BodyFontFamily = 'sans' | 'serif' | 'display' | 'mono';
@@ -404,6 +411,15 @@ export type CardPhotoPosition = 'left' | 'right';
 export type CardPhotoShape = 'rect' | 'rounded' | 'circle';
 export type CardQrPlacement = 'front' | 'back' | 'both' | 'none';
 export type CardHeaderStyle = 'solid' | 'gradient' | 'minimal';
+
+/** Nombre de cartes imprimées par feuille A4 en mode grille. */
+export type CardPerSheetCount = 2 | 4 | 6 | 8 | 10;
+
+/** Colonnes et lignes d'une planche de cartes sur une feuille A4. */
+export interface CardSheetGrid {
+  columns: number;
+  rows: number;
+}
 
 export interface DocumentFreeZone {
   id: string;
@@ -564,6 +580,14 @@ export interface DocumentTemplate {
   card: {
     /** `fold` : recto et verso côte à côte sur une A4 à plier en 2 · `side` : 2 pages */
     printMode: CardPrintMode;
+    /** Impression multiple : plusieurs cartes en grille sur une même feuille A4 */
+    sheetLayout: CardSheetLayout;
+    /** Nombre de cartes (recto ou verso) par feuille A4 en mode grille */
+    perSheet: CardPerSheetCount;
+    /** Ligne de coupe pointillée autour de chaque carte */
+    cutLine: boolean;
+    /** Marges d'impression de la feuille (mm) */
+    marginMm: number;
     showPhoto: boolean;
     photoHint: string;
     photoPosition: CardPhotoPosition;

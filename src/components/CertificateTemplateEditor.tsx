@@ -52,6 +52,10 @@ import {
   QrPosition,
   QrSize,
 } from '../types/scolarite';
+import {
+  CARD_PER_SHEET_OPTIONS,
+  clampCardPerSheet,
+} from '../services/cardPrintLayout';
 import { BodyTypographyControls } from './BodyTypographyControls';
 import {
   FreeZonesManager,
@@ -2004,7 +2008,19 @@ export function CertificateTemplateEditor({
             {kind === 'certificat' ? (
               <>
                 <p className="text-[11px] text-blue-900 bg-blue-50 border border-blue-200 rounded-md px-3 py-2 inline-flex items-center gap-2">
-                  <span className="font-semibold">Automatique :</span> 1 destinataire = 1 certificat par page A4 · plusieurs destinataires = 2 par page A4
+                  {template.print.duplicateSame ? (
+                    <>
+                      <span className="font-semibold">Impression multiple :</span>{' '}
+                      2 exemplaires identiques par certificat, sur la même
+                      feuille A4
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold">Automatique :</span> 1
+                      destinataire = 1 certificat par page A4 · plusieurs
+                      destinataires = 2 par page A4
+                    </>
+                  )}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   <Field label="Marges d’impression (mm)">
@@ -2027,9 +2043,59 @@ export function CertificateTemplateEditor({
                   checked={template.print.cutLine}
                   onChange={(v) => patchSection('print', { cutLine: v })}
                 />
+                <Switch
+                  label="Impression multiple : 2 exemplaires identiques par certificat"
+                  checked={template.print.duplicateSame}
+                  onChange={(v) => patchSection('print', { duplicateSame: v })}
+                />
+                <p className="text-[11px] text-slate-500">
+                  Chaque certificat est alors édité en deux exemplaires sur la
+                  même feuille A4 (souche d’archive + exemplaire remis à
+                  l’étudiant).
+                </p>
               </>
             ) : (
               <>
+                <p className="text-[11px] text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-md px-3 py-2">
+                  <span className="font-semibold">Impression multiple :</span> les
+                  cartes sont réparties en grille sur une même feuille A4
+                  (jusqu’à 10 cartes), avec lignes de découpe.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Disposition">
+                    <select
+                      value={template.card.sheetLayout ?? 'sheet'}
+                      onChange={(e) =>
+                        patchSection('card', {
+                          sheetLayout:
+                            e.target.value === 'pair' ? 'pair' : 'sheet',
+                        })
+                      }
+                      className={inputClass}
+                    >
+                      <option value="sheet">Plusieurs cartes / feuille A4</option>
+                      <option value="pair">1 carte / feuille (pliée en 2)</option>
+                    </select>
+                  </Field>
+                  <Field label="Cartes par feuille A4">
+                    <select
+                      value={String(template.card.perSheet ?? 4)}
+                      onChange={(e) =>
+                        patchSection('card', {
+                          perSheet: clampCardPerSheet(Number(e.target.value)),
+                        })
+                      }
+                      disabled={template.card.sheetLayout === 'pair'}
+                      className={`${inputClass} disabled:opacity-50`}
+                    >
+                      {CARD_PER_SHEET_OPTIONS.map((count) => (
+                        <option key={count} value={count}>
+                          {count} cartes
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
                 <Field label="Impression recto / verso">
                   <select
                     value={template.card.printMode}
@@ -2040,10 +2106,35 @@ export function CertificateTemplateEditor({
                     }
                     className={inputClass}
                   >
-                    <option value="fold">Côte à côte (feuille pliée en 2)</option>
-                    <option value="side">Recto puis verso (2 pages)</option>
+                    <option value="fold">Recto et verso côte à côte</option>
+                    <option value="side">
+                      Rectos sur une feuille, versos sur la suivante (miroir)
+                    </option>
                   </select>
                 </Field>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Marges d’impression (mm)">
+                    <input
+                      type="number"
+                      min={0}
+                      max={25}
+                      value={template.card.marginMm ?? 12}
+                      onChange={(e) =>
+                        patchSection('card', {
+                          marginMm: Math.max(0, Math.min(25, Number(e.target.value) || 0)),
+                        })
+                      }
+                      className={`${inputClass} font-mono`}
+                    />
+                  </Field>
+                  <div className="flex items-end">
+                    <Switch
+                      label="Lignes de découpe"
+                      checked={template.card.cutLine ?? true}
+                      onChange={(v) => patchSection('card', { cutLine: v })}
+                    />
+                  </div>
+                </div>
                 <div className="grid grid-cols-2 gap-2 items-end">
                   <Switch
                     label="Afficher la validité"

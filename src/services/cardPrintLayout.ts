@@ -1,0 +1,233 @@
+import {
+  CardPerSheetCount,
+  CardPrintMode,
+  CardSheetGrid,
+  CardSheetLayout,
+  DocumentTemplate,
+} from '../types/scolarite';
+import { A4_MM, SHEET_HEIGHT_BUFFER_MM } from './certificatePrintLayout';
+
+/** Dimensions physiques d'une carte étudiant au format CR80. */
+export const CARD_MM = { width: 85.6, height: 54 } as const;
+
+/** Nombre de cartes par feuille A4 proposés dans l'interface. */
+export const CARD_PER_SHEET_OPTIONS: CardPerSheetCount[] = [2, 4, 6, 8, 10];
+
+/** Écart horizontal entre deux cartes d'une même planche (mm). */
+const CARD_GAP_X_MM = 5;
+/** Écart vertical entre deux rangées de cartes (mm). */
+const CARD_GAP_Y_MM = 5;
+
+export interface CardSheetMetrics {
+  /** Mode choisi : planche de plusieurs cartes, ou paire recto/verso seule */
+  sheetLayout: CardSheetLayout;
+  /** Nombre de cartes (recto ou verso) imprimées par feuille A4 */
+  perSheet: CardPerSheetCount;
+  columns: number;
+  rows: number;
+  gapXMm: number;
+  gapYMm: number;
+  sheetWidthMm: number;
+  sheetHeightMm: number;
+  /** Décalage du bloc de cartes dans la feuille (centrage) */
+  paddingXMm: number;
+  paddingYMm: number;
+}
+
+export function clampCardPerSheet(value: unknown): CardPerSheetCount {
+  const num = typeof value === 'number' ? Math.round(value) : 0;
+  return CARD_PER_SHEET_OPTIONS.includes(num as CardPerSheetCount)
+    ? (num as CardPerSheetCount)
+    : 4;
+}
+
+/**
+ * Grille utilisée pour une planche : les cartes CR80 (85,6 mm) permettent au
+ * maximum 2 colonnes sur une A4 portrait (2 × 85,6 + 5 = 176,2 mm).
+ */
+export function computeCardSheetGrid(perSheet: number): CardSheetGrid {
+  const safe = clampCardPerSheet(perSheet);
+  // 2 cartes = une seule colonne (les versos se retournent à l'horizontale) ;
+  // au-delà, 2 colonnes de cartes CR80 tiennent sur une A4 portrait.
+  const columns = safe === 2 ? 1 : 2;
+  return { columns, rows: Math.ceil(safe / columns) };
+}
+
+/** Écart vertical nécessaire pour tenir `rows` rangées sur la feuille A4. */
+function verticalGapMm(
+  rows: number,
+  sheetHeightMm: number,
+  minMarginMm: number
+): number {
+  if (rows <= 1) return CARD_GAP_Y_MM;
+  const free = sheetHeightMm - rows * CARD_MM.height;
+  // On privilégie l'écart confortable ; s'il ne reste pas assez de place pour
+  // la marge demandée, l'écart est réduit (puis la marge) pour que toutes les
+  // cartes tiennent sur une seule feuille.
+  const ideal = Math.min(CARD_GAP_Y_MM, (free - 2 * minMarginMm) / (rows - 1));
+  return ideal > 0 ? ideal : free / (rows + 1);
+}
+
+/**
+ * Géométrie de la feuille A4 accueillant plusieurs cartes : bloc centré,
+ * écart constant entre cartes et marge minimale respectée.
+ */
+export function computeCardPrintMetrics(
+  template: DocumentTemplate,
+  perSheet?: number
+): CardSheetMetrics {
+  const card = template.card;
+  const count = clampCardPerSheet(perSheet ?? card.perSheet);
+  const grid = computeCardSheetGrid(count);
+
+  // Le verso est mis en miroir : la grille doit rester symétrique.
+  const sheetWidthMm = A4_MM.width;
+  const sheetHeightMm = A4_MM.height - SHEET_HEIGHT_BUFFER_MM;
+
+  const blockWidthMm =
+    grid.columns * CARD_MM.width + (grid.columns - 1) * CARD_GAP_X_MM;
+  const rawMargin = card.marginMm ?? 12;
+  const minMargin = Math.max(0, Math.min(25, rawMargin));
+
+  // Le verso est en miroir : l'écart horizontal est doublé pour rester
+  // identique à gauche et à droite (centrage parfait recto / verso).
+  const extraGapX =
+    card.sheetLayout === 'pair' || grid.columns < 2 ? CARD_GAP_X_MM : 0;
+  const blockWidthFullMm = Math.min(
+    sheetWidthMm,
+    blockWidthMm + extraGapX
+  );
+
+  const gapYMm = verticalGapMm(grid.rows, sheetHeightMm, minMargin);
+  const blockHeightMm =
+    grid.rows * CARD_MM.height + (grid.rows - 1) * gapYMm;
+
+  // On ne dépasse jamais la marge maximale demandée : le bloc est simplement
+  // centré lorsqu'il reste de la place.
+  const maxMargin = Math.max(minMargin, Math.min(25, rawMargin || 25));
+
+  return {
+    sheetLayout: card.sheetLayout === 'pair' ? 'pair' : 'sheet',
+    perSheet: count,
+    columns: grid.columns,
+    rows: grid.rows,
+    gapXMm: CARD_GAP_X_MM,
+    gapYMm,
+    sheetWidthMm,
+    sheetHeightMm,
+    paddingXMm: Math.min(
+      maxMargin,
+      Math.max(minMargin, (sheetWidthMm - blockWidthFullMm) / 2)
+    ),
+    // La marge verticale est plafonnée pour que la planche tienne toujours sur
+    // une seule feuille, même avec 10 cartes (5 rangées) : elle est réduite
+    // lorsque l'espace libre ne suffit pas.
+    paddingYMm: Math.max(
+      0,
+      Math.min(maxMargin, (sheetHeightMm - blockHeightMm) / 2)
+    ),
+  };
+}
+
+/**
+ * Colonnes réellement occupées sur la feuille :
+ * - planche normale : une colonne par carte ;
+ * - pliage : deux colonnes par carte (recto | verso côte à côte).
+ */
+export function cardSheetVisualColumns(
+  metrics: CardSheetMetrics,
+  printMode: CardPrintMode
+): number {
+  if (printMode !== 'fold') return metrics.columns;
+  return Math.max(2, 2 * Math.floor(metrics.columns / 2));
+}
+
+/** Une case de la planche : une face d'une carte. */
+export interface CardPrintSlot<T> {
+  record: T;
+  side: 'front' | 'back';
+}
+
+/**
+ * Inverse les cartes de chaque rangée, en conservant la largeur de la rangée,
+ * pour que le verso corresponde au recto après retournement de la feuille
+ * (impression recto/verso « bord long » : la colonne de gauche devient celle
+ * de droite). Les cases vides sont conservées sous forme de `null` afin de ne
+ * jamais décaler les positions.
+ */
+function mirrorSlots<T>(
+  slots: CardPrintSlot<T>[],
+  columns: number
+): (CardPrintSlot<T> | null)[] {
+  const out: (CardPrintSlot<T> | null)[] = [];
+  for (let i = 0; i < slots.length; i += columns) {
+    const row: (CardPrintSlot<T> | null)[] = slots.slice(i, i + columns);
+    while (row.length < columns) row.push(null);
+    out.push(...row.reverse());
+  }
+  return out;
+}
+
+function chunk<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size) as T[]);
+  }
+  return chunks;
+}
+
+/**
+ * Construit les pages de la planche :
+ * - `fold` : recto et verso d'une même carte côte à côte (feuille pliée) ;
+ * - `side` : les rectos puis les versos, page par page, versos en miroir pour
+ *   une impression recto/verso (recto pages impaires, verso pages paires).
+ */
+export function buildCardPrintPages<T>(
+  records: readonly T[],
+  perSheet: number,
+  printMode: CardPrintMode
+): (CardPrintSlot<T> | null)[][] {
+  if (records.length === 0) return [];
+  const grid = computeCardSheetGrid(perSheet);
+  const perPage = grid.columns * grid.rows;
+
+  if (printMode === 'fold') {
+    // Pliage : chaque carte occupe 2 cases (recto | verso) côte à côte.
+    const cardsPerRow = Math.max(1, Math.floor(grid.columns / 2));
+    const cardsPerPage = cardsPerRow * grid.rows;
+    return chunk(records, cardsPerPage).map((group) =>
+      group.flatMap((record) => [
+        { record, side: 'front' as const },
+        { record, side: 'back' as const, copy: 0 },
+      ])
+    );
+  }
+
+  const pages: (CardPrintSlot<T> | null)[][] = [];
+  for (const group of chunk(records, perPage)) {
+    pages.push(
+      group.map((record) => ({ record, side: 'front' as const }))
+    );
+    const backs = group.map((record) => ({
+      record,
+      side: 'back' as const,
+    }));
+    pages.push(mirrorSlots(backs, grid.columns));
+  }
+  return pages;
+}
+
+/** Nombre total de feuilles A4 nécessaires pour imprimer les cartes. */
+export function countCardSheets(
+  recordCount: number,
+  template: DocumentTemplate
+): number {
+  if (recordCount <= 0) return 0;
+  const metrics = computeCardPrintMetrics(template);
+  if (metrics.sheetLayout === 'pair') return recordCount;
+  return buildCardPrintPages(
+    new Array(recordCount).fill(0),
+    metrics.perSheet,
+    template.card.printMode
+  ).length;
+}

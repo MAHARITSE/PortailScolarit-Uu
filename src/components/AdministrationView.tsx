@@ -1598,8 +1598,20 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                     )
                   ) : showPrintSheets ? (
                     <StudentCardPrintSheets
-                      records={[sample]}
+                      records={
+                        allEnriched.length >= 2
+                          ? [
+                              sample,
+                              ...allEnriched
+                                .filter(
+                                  (r) => r.idInscription !== sample.idInscription
+                                )
+                                .slice(0, 9),
+                            ]
+                          : [sample]
+                      }
                       template={template}
+                      fillSheet
                     />
                   ) : (
                     <StudentCardDocument
