@@ -9,11 +9,12 @@ export const A4_MM = { width: 210, height: 297 } as const;
 export const MM_TO_PX = 3.7795275591;
 
 /**
- * Marge de sécurité verticale (2 mm sous le format A4 physique) afin d'éviter
- * qu'un arrondi sous-pixel sur Chrome, Android Print Spooler ou Firefox ne
- * déclenche une page blanche supplémentaire après chaque feuille.
+ * Marge de sécurité verticale (11 mm sous le format A4 physique, soit 286 mm en
+ * portrait / 199 mm en paysage) afin d'éliminer toute page blanche après un
+ * certificat, y compris avec les marges matérielles d'imprimante ou les
+ * arrondis sous-pixel sur Chrome, Android Print Spooler, Safari et Firefox.
  */
-export const SHEET_HEIGHT_BUFFER_MM = 2;
+export const SHEET_HEIGHT_BUFFER_MM = 11;
 
 export interface CertificatePrintLayoutMetrics {
   orientation: 'portrait' | 'landscape';
@@ -93,9 +94,9 @@ export function computeCertificatePrintLayout(
     slotUsableWidthMm = sheetWidthMm / 2 - slotPaddingXMm * 2;
     slotUsableHeightMm = sheetHeightMm - slotPaddingYMm * 2;
   } else {
-    // 2 par page empilés (A4 portrait par défaut : deux demi-pages de 210 × 147.5 mm)
+    // 2 par page empilés (A4 portrait par défaut : deux demi-pages de 210 × 143 mm)
     slotPaddingXMm = clamp(rawMargin, 6, 20);
-    slotPaddingYMm = 5;
+    slotPaddingYMm = 4.5;
     slotUsableWidthMm = sheetWidthMm - slotPaddingXMm * 2;
     slotUsableHeightMm = sheetHeightMm / 2 - slotPaddingYMm * 2;
   }

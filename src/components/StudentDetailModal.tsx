@@ -31,6 +31,7 @@ interface StudentDetailModalProps {
   onClose: () => void;
   onEditInscription: (record: EnrichedInscription) => void;
   onPrintCertificate: (record: EnrichedInscription) => void;
+  onPrintCard?: (record: EnrichedInscription) => void;
   onReinscribe: (etudiantId: number) => void;
   /** Permet d'enregistrer la photo d'identité de l'étudiant */
   onUpdateDb?: (nextDb: ScolariteDatabase, toastMessage?: string) => void;
@@ -42,6 +43,7 @@ export function StudentDetailModal({
   onClose,
   onEditInscription,
   onPrintCertificate,
+  onPrintCard,
   onReinscribe,
   onUpdateDb,
 }: StudentDetailModalProps) {
@@ -101,11 +103,20 @@ export function StudentDetailModal({
     }
   };
 
+  useEffect(() => {
+    const onAfterPrint = () => setCardPrint(null);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => window.removeEventListener('afterprint', onAfterPrint);
+  }, []);
+
   const handlePrintCard = (record: EnrichedInscription) => {
+    if (onPrintCard) {
+      onPrintCard(record);
+      return;
+    }
     setCardPrint(record);
     setTimeout(() => {
       window.print();
-      setCardPrint(null);
     }, 120);
   };
 
@@ -116,10 +127,11 @@ export function StudentDetailModal({
   const dobWarning = getBirthdateAnomalyReason(etudiant.dateNaissance);
 
   return (
-    <div
-      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
-      onClick={onClose}
-    >
+    <>
+      <div
+        className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+        onClick={onClose}
+      >
       <div
         className="bg-white border border-slate-200 rounded-t-xl sm:rounded-lg shadow-xl w-full max-w-3xl max-h-[94dvh] sm:max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
@@ -386,16 +398,6 @@ export function StudentDetailModal({
           </div>
         </div>
 
-        {/* Impression de la carte étudiant (recto / verso, pliée en 2) */}
-        {cardPrint && (
-          <div className="hidden print:block">
-            <StudentCardPrintSheets
-              records={[cardPrint]}
-              template={docTemplates.carte}
-            />
-          </div>
-        )}
-
         {/* Footer */}
         <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50/70 flex justify-end">
           <button
@@ -408,5 +410,16 @@ export function StudentDetailModal({
         </div>
       </div>
     </div>
+
+      {/* Impression de la carte étudiant (hors .no-print pour ne pas être masquée) */}
+      {cardPrint && (
+        <div className="hidden print:block print:mt-0">
+          <StudentCardPrintSheets
+            records={[cardPrint]}
+            template={docTemplates.carte}
+          />
+        </div>
+      )}
+    </>
   );
 }

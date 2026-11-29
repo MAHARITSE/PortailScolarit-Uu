@@ -21,13 +21,10 @@ let mountedPrintSheetsCount = 0;
 
 /**
  * Impression A4 des certificats, entièrement automatique :
- * - 1 destinataire    → 1 certificat pleine page A4 (1/A4)
+ * - 1 destinataire    → 1 certificat pleine page A4 (1/A4), hauteur naturelle
+ *                       à l'impression (aucune page blanche suivante)
  * - 2+ destinataires  → 2 certificats par page A4 (2/A4), empilés dans deux
  *                       demi-pages A4 exactes séparées par une ligne de découpe.
- *
- * Chaque feuille est dimensionnée au format A4 exact (avec marge de sécurité
- * sous-pixel de 2 mm) afin de garantir 2 certificats par page sur ordinateur
- * comme sur Android Print Spooler / PDF, sans débordement ni page blanche.
  */
 export function CertificatePrintSheets({
   records,
@@ -61,6 +58,10 @@ export function CertificatePrintSheets({
 
   if (sheets.length === 0) return null;
 
+  const slotHeightMm = layout.sideBySide
+    ? layout.sheetHeightMm
+    : layout.sheetHeightMm / 2;
+
   return (
     <div className="certificate-sheets-root bg-white">
       {sheets.map((sheetRecords, sheetIndex) => {
@@ -69,10 +70,9 @@ export function CertificatePrintSheets({
           return (
             <section
               key={`sheet-${sheetIndex}`}
-              className="certificate-sheet"
+              className="certificate-sheet certificate-sheet-single"
               style={{
                 width: `${layout.sheetWidthMm}mm`,
-                height: `${layout.sheetHeightMm}mm`,
                 padding: `${layout.slotPaddingYMm}mm ${layout.slotPaddingXMm}mm`,
                 backgroundColor: template.layout.backgroundColor || '#ffffff',
               }}
@@ -90,6 +90,8 @@ export function CertificatePrintSheets({
           );
         }
 
+        const isPartialSheet = sheetRecords.length < 2;
+
         return (
           <section
             key={`sheet-${sheetIndex}`}
@@ -97,10 +99,13 @@ export function CertificatePrintSheets({
               layout.sideBySide
                 ? 'certificate-sheet-row'
                 : 'certificate-sheet-stacked'
-            }`}
+            }${isPartialSheet ? ' certificate-sheet-partial' : ''}`}
             style={{
               width: `${layout.sheetWidthMm}mm`,
-              height: `${layout.sheetHeightMm}mm`,
+              height:
+                isPartialSheet && !layout.sideBySide
+                  ? `${slotHeightMm}mm`
+                  : `${layout.sheetHeightMm}mm`,
               backgroundColor: template.layout.backgroundColor || '#ffffff',
             }}
           >
@@ -119,7 +124,7 @@ export function CertificatePrintSheets({
                   }`}
                   style={{
                     width: layout.sideBySide ? '50%' : '100%',
-                    height: layout.sideBySide ? '100%' : '50%',
+                    height: `${slotHeightMm}mm`,
                     padding: `${layout.slotPaddingYMm}mm ${layout.slotPaddingXMm}mm`,
                   }}
                 >

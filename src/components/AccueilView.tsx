@@ -130,6 +130,14 @@ export function AccueilView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [certificateRow, deleteTarget, bulkDeleteOpen, modalOpen]);
 
+  useEffect(() => {
+    const onAfterPrint = () => {
+      setBatchCardPrint(false);
+    };
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => window.removeEventListener('afterprint', onAfterPrint);
+  }, []);
+
   const certSettings = useMemo(() => loadCertificateSettings(), []);
   const docTemplates = useMemo(() => loadDocumentTemplates(), []);
   const allEnriched = useMemo(() => enrichInscriptions(db), [db]);
@@ -528,7 +536,16 @@ export function AccueilView({
     await nextAnimationFrame();
     if (printJobIdRef.current !== jobId) return;
     window.print();
-    setBatchCardPrint(false);
+  };
+
+  const handlePrintSingleCard = async (record: EnrichedInscription) => {
+    setBatchPrintActive(false);
+    setCertificateRow(null);
+    setBatchCardRecords([record]);
+    setBatchCardPrint(true);
+    await nextAnimationFrame();
+    await nextAnimationFrame();
+    window.print();
   };
 
   const handlePrintRoster = async () => {
@@ -1570,6 +1587,9 @@ export function AccueilView({
           onPrintCertificate={(rec) => {
             setDetailStudentId(null);
             openCertificate(rec);
+          }}
+          onPrintCard={(rec) => {
+            handlePrintSingleCard(rec);
           }}
           onReinscribe={(stuId) => {
             setDetailStudentId(null);

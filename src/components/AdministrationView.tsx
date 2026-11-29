@@ -350,11 +350,16 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     }
   };
 
+  useEffect(() => {
+    const onAfterPrint = () => setPrintTargets(null);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => window.removeEventListener('afterprint', onAfterPrint);
+  }, []);
+
   const triggerPrint = (target: DocumentKind) => {
     setPrintTargets(target);
     setTimeout(() => {
       window.print();
-      setPrintTargets(null);
     }, 120);
   };
 

@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import * as XLSX from 'xlsx';
 import {
   A4_MM,
+  SHEET_HEIGHT_BUFFER_MM,
   buildCertificatePrintSheets,
   computeCertificatePrintLayout,
 } from '../src/services/certificatePrintLayout';
@@ -469,14 +470,15 @@ describe('Personnalisation du certificat (champs, corps, QR, impression)', () =>
     assert.equal(oneUp.scale, 1);
     assert.equal(oneUp.qrBoost, 1);
     assert.equal(oneUp.sheetWidthMm, A4_MM.width);
-    assert.ok(oneUp.sheetHeightMm < A4_MM.height);
+    assert.ok(SHEET_HEIGHT_BUFFER_MM >= 10);
+    assert.ok(oneUp.sheetHeightMm <= A4_MM.height - 10);
 
     // 2+ destinataires (modèle phrase par défaut) → 2 demi-pages tenant largement dans A4
     const twoUpPhrase = computeCertificatePrintLayout(tpl, 150);
     assert.equal(twoUpPhrase.perSheet, 2);
     assert.equal(twoUpPhrase.sideBySide, false);
     assert.equal(twoUpPhrase.sheetWidthMm, A4_MM.width);
-    assert.ok(twoUpPhrase.sheetHeightMm < A4_MM.height);
+    assert.ok(twoUpPhrase.sheetHeightMm <= A4_MM.height - 10);
     assert.ok(
       twoUpPhrase.estimatedContentHeightPx * twoUpPhrase.scale <=
         twoUpPhrase.slotUsableHeightPx,
