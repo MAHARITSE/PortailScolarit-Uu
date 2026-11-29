@@ -40,12 +40,21 @@ function round2(value: number): number {
 }
 
 /**
- * Regroupe les enregistrements par feuille A4 selon la règle automatique :
+ * Regroupe les enregistrements par feuille A4 :
  * - 1 destinataire  → 1 certificat par feuille A4 (1/A4)
  * - 2+ destinataires → 2 certificats par feuille A4 (2/A4)
+ * - `duplicateSame` (impression multiple) → 2 exemplaires identiques du même
+ *   certificat par feuille A4, y compris pour un seul destinataire
+ *   (souche + exemplaire remis à l'étudiant).
  */
-export function buildCertificatePrintSheets<T>(records: readonly T[]): T[][] {
+export function buildCertificatePrintSheets<T>(
+  records: readonly T[],
+  duplicateSame = false
+): T[][] {
   if (records.length === 0) return [];
+  if (duplicateSame) {
+    return records.map((record) => [record, record]);
+  }
   if (records.length === 1) return [[records[0]]];
   const sheets: T[][] = [];
   for (let i = 0; i < records.length; i += 2) {
@@ -63,7 +72,8 @@ export function computeCertificatePrintLayout(
   template: DocumentTemplate,
   recordCount: number
 ): CertificatePrintLayoutMetrics {
-  const perSheet: 1 | 2 = recordCount === 1 ? 1 : 2;
+  const duplicateSame = Boolean(template.print?.duplicateSame);
+  const perSheet: 1 | 2 = duplicateSame || recordCount !== 1 ? 2 : 1;
   const orientation: 'portrait' | 'landscape' =
     template.print?.orientation === 'landscape' ? 'landscape' : 'portrait';
   const landscape = orientation === 'landscape';

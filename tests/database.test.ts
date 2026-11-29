@@ -10,6 +10,14 @@ import {
   computeCertificatePrintLayout,
 } from '../src/services/certificatePrintLayout';
 import {
+  CARD_MM,
+  CARD_PER_SHEET_OPTIONS,
+  buildCardPrintPages,
+  clampCardPerSheet,
+  computeCardPrintMetrics,
+  countCardSheets,
+} from '../src/services/cardPrintLayout';
+import {
   STUDENT_PHOTO_MAX_FILE_BYTES,
   STUDENT_PHOTO_MAX_SIDE_PX,
   computePhotoTargetDimensions,
@@ -694,6 +702,138 @@ describe('Certificat rédigé en phrase (sans tableau)', () => {
   });
 });
 
+
+describe('Impression multiple des cartes sur une feuille A4', () => {
+  const carte = DEFAULT_DOCUMENT_TEMPLATES.carte;
+
+  it('met plusieurs cartes par feuille A4 en grille, sans débordement', () => {
+    assert.equal(carte.card.sheetLayout, 'sheet');
+    assert.equal(carte.card.perSheet, 4);
+
+    for (const perSheet of CARD_PER_SHEET_OPTIONS) {
+      const metrics = computeCardPrintMetrics(carte, perSheet);
+      assert.equal(metrics.perSheet, perSheet);
+      if (perSheet > 2) {
+        assert.equal(metrics.columns, 2, 'Deux colonnes de cartes CR80 par A4');
+      }
+      assert.equal(
+        metrics.columns * metrics.rows >= perSheet,
+        true,
+        'La planche doit offrir au moins autant de cases que de cartes'
+      );
+
+      const blockWidth =
+        metrics.columns * CARD_MM.width +
+        (metrics.columns - 1) * metrics.gapXMm;
+      const blockHeight =
+        metrics.rows * CARD_MM.height + (metrics.rows - 1) * metrics.gapYMm;
+      assert.ok(
+        blockWidth + metrics.paddingXMm * 2 <= metrics.sheetWidthMm,
+        `Les ${perSheet} cartes doivent tenir en largeur sur une A4`
+      );
+      assert.ok(
+        blockHeight + metrics.paddingYMm * 2 <= metrics.sheetHeightMm,
+        `Les ${perSheet} cartes doivent tenir en hauteur sur une A4`
+      );
+    }
+  });
+
+  it('respecte la marge d’impression demandée', () => {
+    const narrow = mergeDocumentTemplate('carte', {
+      card: { perSheet: 4, marginMm: 20 },
+    } as never);
+    const wide = mergeDocumentTemplate('carte', {
+      card: { perSheet: 4, marginMm: 0 },
+    } as never);
+    // Un bloc de cartes étroit est centré : la marge demandée est un minimum
+    assert.ok(computeCardPrintMetrics(narrow, 4).paddingXMm >= 20);
+    assert.ok(computeCardPrintMetrics(narrow, 4).paddingYMm >= 20);
+    // Une marge nulle laisse le bloc se centrer sans jamais déborder
+    assert.ok(computeCardPrintMetrics(wide, 4).paddingXMm < 20);
+  });
+
+  it('rectos puis versos, versos en miroir pour l’impression recto/verso', () => {
+    const records = [1, 2, 3, 4];
+    const pages = buildCardPrintPages(records, 4, 'side');
+    // 4 cartes sur 4 cases → 1 page de rectos + 1 page de versos
+    assert.equal(pages.length, 2);
+    assert.ok(pages[0].every((slot) => slot?.side === 'front'));
+    assert.ok(pages[1].every((slot) => slot?.side === 'back'));
+    assert.deepEqual(
+      pages[0].map((slot) => slot?.record),
+      [1, 2, 3, 4]
+    );
+    // Le verso est mis en miroir : colonne de gauche ↔ colonne de droite
+    assert.deepEqual(
+      pages[1].map((slot) => slot?.record),
+      [2, 1, 4, 3]
+    );
+  });
+
+  it('ne décale pas les versos quand la dernière feuille est incomplète', () => {
+    const pages = buildCardPrintPages([1, 2, 3], 4, 'side');
+    assert.equal(pages.length, 2);
+    // Rangée 1 complète : miroir 2 / 1 — Rangée 2 incomplète : case vide / 3
+    assert.deepEqual(
+      pages[1].map((slot) => slot?.record ?? null),
+      [2, 1, null, 3]
+    );
+  });
+
+  it('recto et verso côte à côte quand la feuille est pliée en 2', () => {
+    // Avec 2 cartes par feuille (une colonne, deux rangées), les deux cartes
+    // pliées tiennent sur une même feuille : recto et verso toujours jointifs.
+    const single = buildCardPrintPages([7, 8], 2, 'fold');
+    assert.equal(single.length, 1);
+    assert.deepEqual(
+      single[0].map((slot) => `${slot?.record}:${slot?.side}`),
+      ['7:front', '7:back', '8:front', '8:back']
+    );
+    // Avec 4 cartes par feuille, deux cartes pliées par feuille.
+    const pages = buildCardPrintPages([7, 8], 4, 'fold');
+    assert.equal(pages.length, 1);
+    assert.deepEqual(
+      pages[0].map((slot) => `${slot?.record}:${slot?.side}`),
+      ['7:front', '7:back', '8:front', '8:back']
+    );
+  });
+
+  it('compte les feuilles A4 nécessaires', () => {
+    assert.equal(countCardSheets(0, carte), 0);
+    // 4 cartes/feuille en mode recto/verso = 2 feuilles (rectos + versos)
+    assert.equal(countCardSheets(4, carte), 2, '1 feuille rectos + 1 feuille versos');
+    assert.equal(countCardSheets(5, carte), 3);
+    const pair = mergeDocumentTemplate('carte', {
+      card: { sheetLayout: 'pair' },
+    } as never);
+    assert.equal(countCardSheets(5, pair), 5);
+  });
+
+  it('imprime plusieurs exemplaires du même certificat (impression multiple)', () => {
+    const one = buildCertificatePrintSheets([1]);
+    assert.equal(one.length, 1);
+    assert.equal(one[0].length, 1);
+
+    const duplicated = buildCertificatePrintSheets([1, 2], true);
+    assert.equal(duplicated.length, 2);
+    assert.deepEqual(duplicated[0], [1, 1]);
+    assert.deepEqual(duplicated[1], [2, 2]);
+
+    // Un seul destinataire avec duplication = 2 exemplaires sur une feuille A4
+    const tplDuplicate = mergeDocumentTemplate('certificat', {
+      print: { duplicateSame: true },
+    } as never);
+    assert.equal(computeCertificatePrintLayout(tplDuplicate, 1).perSheet, 2);
+    assert.equal(computeCertificatePrintLayout(DEFAULT_DOCUMENT_TEMPLATES.certificat, 1).perSheet, 1);
+  });
+
+  it('normalise le nombre de cartes par feuille', () => {
+    assert.equal(clampCardPerSheet(4), 4);
+    assert.equal(clampCardPerSheet(999), 4);
+    assert.equal(clampCardPerSheet(undefined), 4);
+    assert.equal(clampCardPerSheet(8), 8);
+  });
+});
 
 describe('Impression des cartes & choix de la fiche à conserver', () => {
   it('imprime recto/verso côte à côte par défaut (feuille pliée en 2)', () => {

@@ -33,7 +33,12 @@ export function CertificatePrintSheets({
 }: CertificatePrintSheetsProps) {
   const print = template.print;
   const layout = computeCertificatePrintLayout(template, records.length);
-  const sheets = buildCertificatePrintSheets(records);
+  // Impression multiple : `duplicateSame` imprime 2 exemplaires identiques du
+  // même certificat sur une feuille A4 (souche + exemplaire remis).
+  const sheets = buildCertificatePrintSheets(
+    records,
+    Boolean(template.print?.duplicateSame)
+  );
 
   useEffect(() => {
     mountedPrintSheetsCount += 1;

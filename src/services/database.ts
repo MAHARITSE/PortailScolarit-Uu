@@ -1717,6 +1717,11 @@ function baseDocumentTemplate(kind: DocumentKind): DocumentTemplate {
     },
     card: {
       printMode: 'fold',
+      // Impression multiple par défaut : 4 cartes par feuille A4 (grille 2 × 2)
+      sheetLayout: 'sheet',
+      perSheet: 4,
+      cutLine: true,
+      marginMm: 12,
       showPhoto: true,
       photoHint: 'Photo non fournie',
       photoPosition: 'left',
