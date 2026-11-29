@@ -731,10 +731,14 @@ describe('Impression multiple des cartes sur une feuille A4', () => {
         // on vérifie la largeur réellement occupée (recto + verso jointifs).
         const visualColumns =
           printMode === 'fold' ? metrics.columns * 2 : metrics.columns;
+        // Les cartes peuvent être réduites homothétiquement pour tenir sur la
+        // feuille : on mesure la taille réelle rendue.
         const blockWidth =
-          visualColumns * CARD_MM.width + (metrics.columns - 1) * metrics.gapXMm;
+          visualColumns * metrics.cardWidthMm +
+          (metrics.columns - 1) * metrics.gapXMm;
         const blockHeight =
-          metrics.rows * CARD_MM.height + (metrics.rows - 1) * metrics.gapYMm;
+          metrics.rows * metrics.cardHeightMm +
+          (metrics.rows - 1) * metrics.gapYMm;
         assert.ok(
           blockWidth + metrics.paddingXMm * 2 <= metrics.sheetWidthMm + 0.01,
           `Les ${perSheet} cartes (${printMode}) doivent tenir en largeur sur une A4`
@@ -745,6 +749,37 @@ describe('Impression multiple des cartes sur une feuille A4', () => {
         );
       }
     }
+  });
+
+  it('imprime 5 cartes par feuille A4 (recto/verso côte à côte)', () => {
+    const fold = mergeDocumentTemplate('carte', {
+      card: { printMode: 'fold', perSheet: 5 },
+    } as never);
+    const metrics = computeCardPrintMetrics(fold, 5);
+    assert.equal(metrics.perSheet, 5, '5 cartes par feuille');
+    assert.equal(metrics.rows, 5);
+
+    // Les cartes sont légèrement réduites (5 rangées ne tiennent pas en taille
+    // réelle), mais restent très lisibles et les proportions sont conservées.
+    assert.ok(metrics.scale < 1, 'Réduction nécessaire pour 5 rangées');
+    assert.ok(metrics.scale > 0.9, 'Réduction minime : cartes toujours lisibles');
+    assert.equal(
+      Math.round((metrics.cardWidthMm / metrics.cardHeightMm) * 100),
+      Math.round((CARD_MM.width / CARD_MM.height) * 100),
+      'Les proportions CR80 sont conservées'
+    );
+
+    // Le bloc tient entièrement dans la feuille avec une marge de sécurité
+    const blockWidth = 2 * metrics.cardWidthMm;
+    const blockHeight =
+      metrics.rows * metrics.cardHeightMm + (metrics.rows - 1) * metrics.gapYMm;
+    assert.ok(blockWidth + metrics.paddingXMm * 2 <= metrics.sheetWidthMm);
+    assert.ok(blockHeight + metrics.paddingYMm * 2 <= metrics.sheetHeightMm + 0.01);
+
+    // 5 cartes tiennent sur une seule feuille
+    const pages = buildCardPrintPages([1, 2, 3, 4, 5], 5, 'fold');
+    assert.equal(pages.length, 1);
+    assert.equal(pages[0].filter(Boolean).length, 10, '5 rectos + 5 versos');
   });
 
   it('remplit toutes les rangées disponibles en recto/verso côte à côte', () => {

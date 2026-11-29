@@ -11,12 +11,14 @@ import { A4_MM, SHEET_HEIGHT_BUFFER_MM } from './certificatePrintLayout';
 export const CARD_MM = { width: 85.6, height: 54 } as const;
 
 /** Nombre de cartes par feuille A4 proposés dans l'interface. */
-export const CARD_PER_SHEET_OPTIONS: CardPerSheetCount[] = [2, 4, 6, 8, 10];
+export const CARD_PER_SHEET_OPTIONS: CardPerSheetCount[] = [2, 4, 5, 6, 8, 10];
 
 /** Écart horizontal entre deux cartes d'une même planche (mm). */
 const CARD_GAP_X_MM = 5;
 /** Écart vertical entre deux rangées de cartes (mm). */
 const CARD_GAP_Y_MM = 5;
+/** Marge d'impression minimale garantie sur une planche (mm). */
+const MIN_SHEET_MARGIN_MM = 5;
 
 export interface CardSheetMetrics {
   /** Mode choisi : planche de plusieurs cartes, ou paire recto/verso seule */
@@ -32,13 +34,24 @@ export interface CardSheetMetrics {
   /** Décalage du bloc de cartes dans la feuille (centrage) */
   paddingXMm: number;
   paddingYMm: number;
+  /**
+   * Facteur d'échelle appliqué aux cartes (1 = taille réelle CR80). Il n'est
+   * réduit que si les cartes ne tiennent pas autrement sur la feuille.
+   */
+  scale: number;
+  /** Taille réelle d'une carte sur la feuille, en millimètres */
+  cardWidthMm: number;
+  cardHeightMm: number;
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 export function clampCardPerSheet(value: unknown): CardPerSheetCount {
   const num = typeof value === 'number' ? Math.round(value) : 0;
-  return CARD_PER_SHEET_OPTIONS.includes(num as CardPerSheetCount)
-    ? (num as CardPerSheetCount)
-    : 4;
+  if (num >= 1 && num <= 12) return num;
+  return 4;
 }
 
 /**
@@ -135,12 +148,68 @@ export function computeCardPrintMetrics(
   // centré lorsqu'il reste de la place.
   const maxMargin = Math.max(minMargin, Math.min(25, rawMargin || 25));
 
+  // --------------------------------- Échelle ---------------------------------
+  // Les cartes doivent tenir entièrement dans la zone imprimable, en gardant
+  // une marge de sécurité (bords non imprimables de certaines imprimantes).
+  // Si la grille est trop grande pour la page, les cartes sont réduites
+  // proportionnellement (ex. 5 cartes en recto/verso côte à côte).
+  const visualColumnsWidthMm =
+    printMode === 'fold'
+      ? grid.columns * 2 * CARD_MM.width + (grid.columns - 1) * CARD_GAP_X_MM
+      : blockWidthMm;
+
+  const maxBlockWidthMm = sheetWidthMm - 2 * MIN_SHEET_MARGIN_MM;
+  const maxBlockHeightMm = sheetHeightMm - 2 * MIN_SHEET_MARGIN_MM;
+
+  const widthScale =
+    visualColumnsWidthMm > 0 ? maxBlockWidthMm / visualColumnsWidthMm : 1;
+  const heightScale = blockHeightMm > 0 ? maxBlockHeightMm / blockHeightMm : 1;
+  const scale =
+    card.sizeToSheet === false
+      ? 1
+      : round2(Math.min(1, widthScale, heightScale));
+
+  const cardWidthMm = round2(CARD_MM.width * scale);
+  const cardHeightMm = round2(CARD_MM.height * scale);
+  const gapXMm = round2(CARD_GAP_X_MM * scale);
+  const scaledGapYMm = round2(gapYMm * scale);
+
+  const scaledBlockWidthMm = round2(
+    (printMode === 'fold'
+      ? grid.columns * 2 * CARD_MM.width + (grid.columns - 1) * CARD_GAP_X_MM
+      : grid.columns * CARD_MM.width + (grid.columns - 1) * CARD_GAP_X_MM) *
+      scale
+  );
+  const scaledBlockHeightMm = round2(
+    (grid.rows * CARD_MM.height + (grid.rows - 1) * gapYMm) * scale
+  );
+
+  if (scale < 1) {
+    // Bloc réduit : on centre dans la feuille (les marges demandées sont
+    // ramenées dans les limites restantes).
+    return {
+      sheetLayout: card.sheetLayout === 'pair' ? 'pair' : 'sheet',
+      perSheet: effectivePerSheet,
+      columns: grid.columns,
+      rows: grid.rows,
+      gapXMm,
+      gapYMm: scaledGapYMm,
+      sheetWidthMm,
+      sheetHeightMm,
+      paddingXMm: round2((sheetWidthMm - scaledBlockWidthMm) / 2),
+      paddingYMm: round2((sheetHeightMm - scaledBlockHeightMm) / 2),
+      scale,
+      cardWidthMm,
+      cardHeightMm,
+    };
+  }
+
   return {
     sheetLayout: card.sheetLayout === 'pair' ? 'pair' : 'sheet',
     perSheet: effectivePerSheet,
     columns: grid.columns,
     rows: grid.rows,
-    gapXMm: CARD_GAP_X_MM,
+    gapXMm,
     gapYMm,
     sheetWidthMm,
     sheetHeightMm,
@@ -156,6 +225,9 @@ export function computeCardPrintMetrics(
       0,
       Math.min(maxMargin, (sheetHeightMm - blockHeightMm) / 2)
     ),
+    scale: 1,
+    cardWidthMm: CARD_MM.width,
+    cardHeightMm: CARD_MM.height,
   };
 }
 

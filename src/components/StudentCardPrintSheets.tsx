@@ -3,7 +3,6 @@ import {
   buildCardPrintPages,
   cardSheetVisualColumns,
   computeCardPrintMetrics,
-  CARD_MM,
 } from '../services/cardPrintLayout';
 import {
   CardPrintMode,
@@ -124,7 +123,9 @@ export function StudentCardPrintSheets({
                 pairMode
                   ? undefined
                   : {
-                      gridTemplateColumns: `repeat(${columns}, ${CARD_MM.width}mm)`,
+                      // Largeur réelle des cartes sur la feuille (réduite si
+                      // nécessaire pour que 5 cartes et plus tiennent sur l'A4)
+                      gridTemplateColumns: `repeat(${columns}, ${metrics.cardWidthMm}mm)`,
                       // Recto et verso d'une même carte sont jointifs (pliure),
                       // les rangées sont séparées par un écart net.
                       columnGap: `${
@@ -141,6 +142,10 @@ export function StudentCardPrintSheets({
                       key={`empty-${pageIndex}-${slotIndex}`}
                       className="card-cell card-cell-empty"
                       aria-hidden="true"
+                      style={{
+                        width: `${metrics.cardWidthMm}mm`,
+                        height: `${metrics.cardHeightMm}mm`,
+                      }}
                     />
                   );
                 }
@@ -149,11 +154,18 @@ export function StudentCardPrintSheets({
                   <div
                     key={`card-${record.idInscription}-${side}-${slotIndex}`}
                     className={`card-cell${template.card.cutLine ? ' card-cell-cut' : ''}`}
+                    // Taille occupée par la carte réduite (l'élément carte reste
+                    // en 85,6 × 54 mm et est mis à l'échelle par transform).
+                    style={{
+                      width: `${metrics.cardWidthMm}mm`,
+                      height: `${metrics.cardHeightMm}mm`,
+                    }}
                   >
                     <StudentCardDocument
                       record={record}
                       template={template}
                       side={side}
+                      scale={metrics.scale}
                     />
                     <span className="print:hidden card-cell-caption">
                       {side === 'front' ? 'Recto' : 'Verso'} · {record.nom}{' '}

@@ -2089,19 +2089,12 @@ export function CertificateTemplateEditor({
                       disabled={template.card.sheetLayout === 'pair'}
                       className={`${inputClass} disabled:opacity-50`}
                     >
-                      {CARD_PER_SHEET_OPTIONS.map((count) => {
-                        const effective = computeCardPrintMetrics(
-                          { ...template, card: { ...template.card, perSheet: count } },
-                          count
-                        ).perSheet;
-                        return (
-                          <option key={count} value={count}>
-                            {effective === count
-                              ? `${count} cartes`
-                              : `${count} cartes (${effective} max tenant sur l’A4)`}
-                          </option>
-                        );
-                      })}
+                      {CARD_PER_SHEET_OPTIONS.map((count) => (
+                        <option key={count} value={count}>
+                          {count} cartes
+                          {count === 5 ? ' (recommandé)' : ''}
+                        </option>
+                      ))}
                     </select>
                   </Field>
                 </div>
@@ -2144,6 +2137,19 @@ export function CertificateTemplateEditor({
                     />
                   </div>
                 </div>
+                <Switch
+                  label="Ajuster les cartes pour qu’elles tiennent sur la feuille"
+                  checked={template.card.sizeToSheet !== false}
+                  onChange={(v) => patchSection('card', { sizeToSheet: v })}
+                />
+                <p className="text-[11px] text-slate-500">
+                  {(() => {
+                    const m = computeCardPrintMetrics(template);
+                    return m.scale === 1
+                      ? `Taille réelle CR80 (85,6 × 54 mm) — ${m.perSheet} carte(s) par feuille A4.`
+                      : `Cartes réduites à ${Math.round(m.scale * 100)} % (${m.cardWidthMm} × ${m.cardHeightMm} mm) pour imprimer ${m.perSheet} cartes par feuille A4, proportions conservées.`;
+                  })()}
+                </p>
                 <div className="grid grid-cols-2 gap-2 items-end">
                   <Switch
                     label="Afficher la validité"

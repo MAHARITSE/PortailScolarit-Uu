@@ -412,8 +412,11 @@ export type CardPhotoShape = 'rect' | 'rounded' | 'circle';
 export type CardQrPlacement = 'front' | 'back' | 'both' | 'none';
 export type CardHeaderStyle = 'solid' | 'gradient' | 'minimal';
 
-/** Nombre de cartes imprimées par feuille A4 en mode grille. */
-export type CardPerSheetCount = 2 | 4 | 6 | 8 | 10;
+/**
+ * Nombre de cartes imprimées par feuille A4 en mode grille.
+ * Valeurs proposées dans l'interface : 2, 4, 5, 6, 8 et 10.
+ */
+export type CardPerSheetCount = number;
 
 /** Colonnes et lignes d'une planche de cartes sur une feuille A4. */
 export interface CardSheetGrid {
@@ -588,6 +591,11 @@ export interface DocumentTemplate {
     cutLine: boolean;
     /** Marges d'impression de la feuille (mm) */
     marginMm: number;
+    /**
+     * Réduit automatiquement les cartes pour les faire tenir sur la feuille
+     * (nécessaire pour 5 cartes et plus). `false` = taille réelle CR80.
+     */
+    sizeToSheet: boolean;
     showPhoto: boolean;
     photoHint: string;
     photoPosition: CardPhotoPosition;

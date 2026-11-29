@@ -38,6 +38,7 @@ import {
 import { CertificateDocument } from './CertificateDocument';
 import { CertificatePrintSheets } from './CertificatePrintSheets';
 import { StudentCardPrintSheets } from './StudentCardPrintSheets';
+import { computeCardPrintMetrics } from '../services/cardPrintLayout';
 import { LoadingWaitModal, nextAnimationFrame } from './LoadingWaitModal';
 import { ResponsiveDocumentFrame } from './ResponsiveDocumentFrame';
 import { StudentInscriptionModal } from './StudentInscriptionModal';
@@ -496,7 +497,7 @@ export function CertificatsView({
             <span className="font-medium text-slate-700">Cartes d&apos;étudiant :</span>{' '}
             {cardTemplate.card.sheetLayout === 'pair'
               ? '1 carte par feuille A4 (recto / verso côte à côte).'
-              : `plusieurs cartes par feuille A4 (${cardTemplate.card.perSheet} cartes), recto / verso, avec lignes de découpe.`}{' '}
+              : `${computeCardPrintMetrics(cardTemplate).perSheet} cartes par feuille A4, recto / verso, avec lignes de découpe.`}{' '}
             Format modifiable dans <span className="font-medium text-slate-700">Administration · Modèles</span>.
           </p>
 
