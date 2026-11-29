@@ -90,11 +90,11 @@ export function BatchReinscriptionModal({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="bg-white border border-slate-200 rounded-lg shadow-xl max-w-xl w-full p-6 space-y-5"
+        className="bg-white border border-slate-200 rounded-t-xl sm:rounded-lg shadow-xl max-w-xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-6 pb-safe space-y-4 sm:space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between border-b border-slate-200 pb-3">

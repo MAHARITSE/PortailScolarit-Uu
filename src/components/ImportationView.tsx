@@ -157,15 +157,15 @@ export function ImportationView({
   );
 
   return (
-    <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-blue-50 text-blue-700">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-6 space-y-4 sm:space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 rounded-lg bg-blue-50 text-blue-700 shrink-0">
               <FileSpreadsheet className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-semibold text-slate-900 font-display">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-semibold text-slate-900 font-display">
                 Importation Excel / CSV
               </h2>
               <p className="text-xs text-slate-500">
@@ -177,16 +177,16 @@ export function ImportationView({
           <button
             type="button"
             onClick={downloadExcelTemplate}
-            className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
+            className="w-full sm:w-auto justify-center px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
           >
-            <Download className="w-4 h-4" />
+            <Download className="w-4 h-4 shrink-0" />
             Télécharger le modèle Excel (23 colonnes)
           </button>
         </div>
 
-        <div className="flex items-start gap-2 px-3.5 py-2.5 bg-blue-50 border border-blue-200 rounded-md text-xs text-blue-900">
+        <div className="flex items-start gap-2 px-3 sm:px-3.5 py-2.5 bg-blue-50 border border-blue-200 rounded-md text-xs text-blue-900">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <p>
+          <p className="min-w-0 break-words">
             Année de travail en cours :{' '}
             <strong className="font-mono tabular-nums">{anneeActive || '—'}</strong>.
             Les inscriptions importées conservent l&apos;année indiquée dans la
@@ -197,14 +197,14 @@ export function ImportationView({
         </div>
 
         {/* Upload Zone */}
-        <label className="block border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-lg p-8 text-center cursor-pointer transition-colors bg-slate-50/50">
+        <label className="block border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-lg p-5 sm:p-8 text-center cursor-pointer transition-colors bg-slate-50/50">
           <Upload className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-          <p className="text-sm font-medium text-slate-700">
+          <p className="text-sm font-medium text-slate-700 break-words">
             {fileName
               ? `Fichier chargé : ${fileName}`
               : 'Cliquez pour sélectionner un fichier .xlsx, .xls ou .csv'}
           </p>
-          <p className="text-xs text-slate-500 mt-1.5 max-w-4xl mx-auto leading-relaxed">
+          <p className="text-[11px] sm:text-xs text-slate-500 mt-1.5 max-w-4xl mx-auto leading-relaxed">
             Colonnes reconnues ({EXCEL_IMPORT_FIELDS.length}) :{' '}
             {EXCEL_IMPORT_FIELDS.map((f) => f.label).join(', ')}.
           </p>
@@ -360,13 +360,111 @@ export function ImportationView({
               type="button"
               disabled={actionableCount === 0}
               onClick={handleCommit}
-              className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40"
+              className="w-full sm:w-auto justify-center px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40"
             >
               Importer {actionableCount} ligne(s)
             </button>
           </div>
 
-          <div className="overflow-x-auto max-h-[540px]">
+          {/* Mobile Card Preview (< md) */}
+          <div className="md:hidden divide-y divide-slate-200 max-h-[540px] overflow-y-auto">
+            {displayedRows.slice(0, 250).map((r) => (
+              <div key={r.rowIndex} className="p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] text-slate-400">
+                    Ligne #{r.rowIndex}
+                  </span>
+                  {r.status === 'new' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium text-[11px]">
+                      <CheckCircle2 className="w-3 h-3" /> Nouveau
+                    </span>
+                  )}
+                  {r.status === 'reinscription' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-medium text-[11px]">
+                      <RefreshCw className="w-3 h-3" /> Réinscription
+                    </span>
+                  )}
+                  {r.status === 'duplicate_inscription' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-medium text-[11px]">
+                      <AlertTriangle className="w-3 h-3" /> Déjà inscrit
+                    </span>
+                  )}
+                  {r.status === 'error' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-50 text-red-700 font-medium text-[11px]">
+                      <AlertCircle className="w-3 h-3" /> Erreur
+                    </span>
+                  )}
+                </div>
+
+                <div>
+                  <p className="font-semibold text-slate-900 break-words">
+                    {r.nom} {r.prenom}{' '}
+                    <span className="font-mono font-normal text-slate-500">
+                      ({r.sexe})
+                    </span>
+                  </p>
+                  {(r.dateNaissance || r.lieuNaissance) && (
+                    <p className="text-[11px] text-slate-500">
+                      Né(e) {r.dateNaissance ? formatDateFR(r.dateNaissance) : '—'}
+                      {r.lieuNaissance ? ` à ${r.lieuNaissance}` : ''}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-mono text-slate-700">
+                  <span>Réf : {r.reference || '—'}</span>
+                  <span>Adm : {r.numInscription || '—'}</span>
+                  {r.numInscriptionPedagogique && (
+                    <span className="text-blue-700">
+                      Péd : {r.numInscriptionPedagogique}
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-[11px] text-slate-700 bg-slate-50 rounded p-2 space-y-0.5">
+                  <p className="font-medium text-slate-900">
+                    {r.niveau} ({r.grade}) · {r.mention}{' '}
+                    <span className="font-mono text-blue-700">· {r.annee}</span>
+                  </p>
+                  <p className="text-slate-500 break-words">
+                    {r.faculte} · {r.domaine}
+                    {r.parcours ? ` · ${r.parcours}` : ''}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                  {r.numeroCin && (
+                    <span className="font-mono">CIN {r.numeroCin}</span>
+                  )}
+                  {r.telephone && (
+                    <span className="font-mono">{r.telephone}</span>
+                  )}
+                  {r.email && <span className="text-blue-700 break-all">{r.email}</span>}
+                  {r.adresse && <span className="break-words">{r.adresse}</span>}
+                </div>
+
+                {(r.nomPere || r.nomMere) && (
+                  <p className="text-[11px] text-slate-500 break-words">
+                    {r.nomPere ? `Père : ${r.nomPere}` : ''}
+                    {r.nomPere && r.nomMere ? ' · ' : ''}
+                    {r.nomMere ? `Mère : ${r.nomMere}` : ''}
+                  </p>
+                )}
+
+                {(r.error || r.warning) && (
+                  <p
+                    className={`text-[11px] font-medium ${
+                      r.error ? 'text-red-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {r.error || r.warning}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto max-h-[540px]">
             <table className="w-full text-left border-collapse">
               <thead className="sticky top-0 bg-slate-50 z-10">
                 <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">

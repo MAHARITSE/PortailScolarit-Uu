@@ -360,7 +360,7 @@ export function CertificateTemplateEditor({
       <div
         role="tablist"
         aria-label="Sections du modèle"
-        className="grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200"
+        className="grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200 overflow-x-auto no-scrollbar"
       >
         {INSPECTOR_TABS.map((item) => {
           const Icon = item.icon;
@@ -372,7 +372,7 @@ export function CertificateTemplateEditor({
               role="tab"
               aria-selected={active}
               onClick={() => onChangeTab(item.key)}
-              className={`px-1.5 py-2 rounded-md text-[11px] font-medium flex flex-col items-center gap-1 transition-colors whitespace-nowrap ${
+              className={`min-w-0 px-1 sm:px-1.5 py-2 rounded-md text-[10px] sm:text-[11px] font-medium flex flex-col items-center gap-1 transition-colors whitespace-nowrap ${
                 active
                   ? 'bg-white text-blue-700 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'

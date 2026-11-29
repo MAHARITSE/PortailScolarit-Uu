@@ -52,15 +52,15 @@ export function DashboardView({
   const maxFaculteTotal = Math.max(1, ...stats.byFaculte.map((f) => f.total));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
       {/* Header & Year Selector */}
-      <div className="bg-white border border-slate-200 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-blue-50 text-blue-700">
+      <div className="bg-white border border-slate-200 rounded-lg px-3.5 sm:px-5 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="p-2 rounded-lg bg-blue-50 text-blue-700 shrink-0">
             <BarChart3 className="w-5 h-5" />
           </div>
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 font-display">
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-semibold text-slate-900 font-display">
               Tableau de Bord &amp; Contrôle Qualité
             </h2>
             <p className="text-xs text-slate-500">
@@ -70,7 +70,7 @@ export function DashboardView({
         </div>
 
         <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 border border-blue-200 rounded-md">
-          <CalendarRange className="w-3.5 h-3.5 text-blue-700" />
+          <CalendarRange className="w-3.5 h-3.5 text-blue-700 shrink-0" />
           <span className="text-xs font-medium text-blue-900">
             Année universitaire {anneeActive || '—'}
           </span>
@@ -78,34 +78,34 @@ export function DashboardView({
       </div>
 
       {/* Top KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-2">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Inscriptions actives</span>
-            <Users className="w-4 h-4 text-blue-600" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-5 space-y-1.5 sm:space-y-2 min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs font-medium text-slate-500">
+            <span className="truncate">Inscriptions</span>
+            <Users className="w-4 h-4 text-blue-600 shrink-0" />
           </div>
-          <p className="text-2xl font-bold text-slate-900 tabular-nums font-display">
+          <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums font-display">
             {stats.totalInscriptions.toLocaleString('fr-FR')}
           </p>
-          <p className="text-xs text-slate-500 tabular-nums">
-            {stats.uniqueStudents.toLocaleString('fr-FR')} étudiant(s) unique(s) ·{' '}
+          <p className="text-[11px] sm:text-xs text-slate-500 tabular-nums leading-snug">
+            {stats.uniqueStudents.toLocaleString('fr-FR')} étudiant(s) ·{' '}
             {stats.multiYearStudents} réinscrit(s)
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Parité Hommes / Femmes</span>
-            <span className="font-mono text-[11px] text-slate-600">
-              {malePct}% H / {femalePct}% F
+        <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-5 space-y-2 min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs font-medium text-slate-500">
+            <span className="truncate">Parité H / F</span>
+            <span className="font-mono text-[10px] sm:text-[11px] text-slate-600 shrink-0">
+              {malePct}% / {femalePct}%
             </span>
           </div>
-          <div className="flex items-baseline gap-3">
-            <span className="text-xl font-bold text-blue-700 tabular-nums font-display">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="text-lg sm:text-xl font-bold text-blue-700 tabular-nums font-display">
               {stats.maleCount} H
             </span>
             <span className="text-slate-300">/</span>
-            <span className="text-xl font-bold text-pink-700 tabular-nums font-display">
+            <span className="text-lg sm:text-xl font-bold text-pink-700 tabular-nums font-display">
               {stats.femaleCount} F
             </span>
           </div>
@@ -121,16 +121,16 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Complétude CIN</span>
-            <span className="font-mono text-[11px] text-emerald-700 font-semibold">
+        <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-5 space-y-2 min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs font-medium text-slate-500">
+            <span className="truncate">Complétude CIN</span>
+            <span className="font-mono text-[10px] sm:text-[11px] text-emerald-700 font-semibold shrink-0">
               {stats.cinCompletionRate}%
             </span>
           </div>
-          <p className="text-2xl font-bold text-slate-900 tabular-nums font-display">
+          <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums font-display">
             {stats.withCinCount.toLocaleString('fr-FR')}
-            <span className="text-sm font-normal text-slate-400">
+            <span className="text-xs sm:text-sm font-normal text-slate-400">
               {' '}
               / {stats.totalInscriptions}
             </span>
@@ -143,35 +143,35 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-2">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Qualité des données</span>
+        <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-5 space-y-1.5 sm:space-y-2 min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs font-medium text-slate-500">
+            <span className="truncate">Qualité</span>
             {audit.totalAnomalies === 0 ? (
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
             ) : (
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
             )}
           </div>
           <p
-            className={`text-2xl font-bold tabular-nums font-display ${
+            className={`text-xl sm:text-2xl font-bold tabular-nums font-display ${
               audit.totalAnomalies === 0 ? 'text-emerald-700' : 'text-amber-700'
             }`}
           >
             {audit.totalAnomalies.toLocaleString('fr-FR')}
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-[11px] sm:text-xs text-slate-500 leading-snug">
             {audit.totalAnomalies === 0
-              ? 'Aucune anomalie critique détectée'
-              : `${audit.duplicateStudents.length} doublon(s), ${audit.suspiciousBirthdates.length} date(s), ${audit.nonStandardSex.length} code(s) sexe`}
+              ? 'Aucune anomalie critique'
+              : `${audit.duplicateStudents.length} doublon(s), ${audit.suspiciousBirthdates.length} date(s), ${audit.nonStandardSex.length} sexe`}
           </p>
         </div>
       </div>
 
       {/* Breakdown Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
         {/* Mentions Breakdown */}
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-          <div className="flex items-center justify-between">
+        <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-5 space-y-4 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1">
             <h3 className="text-sm font-semibold text-slate-900">
               Effectifs par Mention
             </h3>
@@ -195,11 +195,11 @@ export function DashboardView({
                 const femaleWidth = (item.female / maxMentionTotal) * 100;
                 return (
                   <div key={item.label} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-slate-800 truncate pr-2">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs">
+                      <span className="font-medium text-slate-800 truncate min-w-0">
                         {item.label}
                       </span>
-                      <span className="font-mono text-slate-600 tabular-nums shrink-0">
+                      <span className="font-mono text-slate-600 tabular-nums shrink-0 text-[11px] sm:text-xs">
                         <strong className="text-slate-900">{item.total}</strong> ({share}%) ·{' '}
                         <span className="text-blue-700">{item.male}H</span> /{' '}
                         <span className="text-pink-700">{item.female}F</span>
