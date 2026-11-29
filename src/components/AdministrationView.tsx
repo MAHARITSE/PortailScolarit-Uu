@@ -1032,7 +1032,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     : Math.min(zoom, autoFitZoom);
 
   return (
-    <div className="space-y-4 min-w-0">
+    <div className="space-y-4 min-w-0 print:space-y-0">
       <div className="no-print space-y-4 min-w-0">
         {/* Barre supérieure du Studio */}
         <div className="bg-white border border-slate-200 rounded-lg px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
@@ -1483,7 +1483,16 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                   {kind === 'certificat' ? (
                     showPrintSheets ? (
                       <CertificatePrintSheets
-                        records={[sample]}
+                        records={
+                          allEnriched.length >= 2
+                            ? [
+                                sample,
+                                allEnriched.find(
+                                  (r) => r.idInscription !== sample.idInscription
+                                ) ?? sample,
+                              ]
+                            : [sample, sample]
+                        }
                         template={template}
                       />
                     ) : (
@@ -1613,7 +1622,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
 
       {/* Impression plein format */}
       {printTargets === 'certificat' && (
-        <div className="hidden print:block">
+        <div className="hidden print:block print:mt-0">
           <CertificatePrintSheets
             records={[sample]}
             template={templates.certificat}
@@ -1621,7 +1630,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
         </div>
       )}
       {printTargets === 'carte' && (
-        <div className="hidden print:block">
+        <div className="hidden print:block print:mt-0">
           <StudentCardPrintSheets records={[sample]} template={templates.carte} />
         </div>
       )}

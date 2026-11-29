@@ -564,7 +564,7 @@ export function AccueilView({
   ].filter(Boolean).length;
 
   return (
-    <div className="space-y-4 sm:space-y-5 min-w-0">
+    <div className="space-y-4 sm:space-y-5 min-w-0 print:space-y-0">
       {/* Main interactive workspace: ALWAYS hidden in print when a certificate print is active, and hidden in print because we have a dedicated clean print roster */}
       <div className="no-print space-y-4 sm:space-y-5 min-w-0">
         {/* KPI Summary Strip */}
@@ -1536,7 +1536,7 @@ export function AccueilView({
 
       {/* Batch Certificate Print Area for Selected Rows */}
       {batchPrintActive && batchCertRecords.length > 0 && (
-        <div className="hidden print:block">
+        <div className="hidden print:block print:mt-0">
           <CertificatePrintSheets
             records={batchCertRecords}
             template={docTemplates.certificat}
@@ -1547,7 +1547,7 @@ export function AccueilView({
 
       {/* Batch Student Card Print Area (recto / verso par étudiant) */}
       {batchCardPrint && batchCardRecords.length > 0 && (
-        <div className="hidden print:block">
+        <div className="hidden print:block print:mt-0">
           <StudentCardPrintSheets
             records={batchCardRecords}
             template={docTemplates.carte}

@@ -1,5 +1,9 @@
 import { useEffect } from 'react';
 import {
+  buildCertificatePrintSheets,
+  computeCertificatePrintLayout,
+} from '../services/certificatePrintLayout';
+import {
   CertificateSettings,
   DocumentTemplate,
   EnrichedInscription,
@@ -12,17 +16,18 @@ interface CertificatePrintSheetsProps {
   settings?: CertificateSettings;
 }
 
-const PAGE_MM = { width: 210, height: 297 };
-const MM_TO_PX = 3.7795275591;
-const DESIGN_WIDTH_PX = 794;
+const PAGE_RULE_STYLE_ID = 'certificate-print-page-rule';
+let mountedPrintSheetsCount = 0;
 
 /**
  * Impression A4 des certificats, entièrement automatique :
- * - 1 personne sélectionnée → 1 par page A4 (1/A4)
- * - plusieurs personnes      → 2 par page A4, empilés (2/A4)
+ * - 1 destinataire    → 1 certificat pleine page A4 (1/A4)
+ * - 2+ destinataires  → 2 certificats par page A4 (2/A4), empilés dans deux
+ *                       demi-pages A4 exactes séparées par une ligne de découpe.
  *
- * Chaque certificat est rendu exactement à la même taille que sur une page
- * complète (aucune mise à l'échelle forcée), avec pagination naturelle.
+ * Chaque feuille est dimensionnée au format A4 exact (avec marge de sécurité
+ * sous-pixel de 2 mm) afin de garantir 2 certificats par page sur ordinateur
+ * comme sur Android Print Spooler / PDF, sans débordement ni page blanche.
  */
 export function CertificatePrintSheets({
   records,
@@ -30,67 +35,112 @@ export function CertificatePrintSheets({
   settings,
 }: CertificatePrintSheetsProps) {
   const print = template.print;
-  const margin = Math.max(0, Math.min(30, print.marginMm ?? 12));
-  const landscape = print.orientation === 'landscape';
-  const usableW = (landscape ? PAGE_MM.height : PAGE_MM.width) - margin * 2;
-  const flowZoom = Math.min(1, (usableW * MM_TO_PX) / DESIGN_WIDTH_PX);
+  const layout = computeCertificatePrintLayout(template, records.length);
+  const sheets = buildCertificatePrintSheets(records);
 
   useEffect(() => {
-    const styleId = 'certificate-print-page-rule';
-    let el = document.getElementById(styleId) as HTMLStyleElement | null;
+    mountedPrintSheetsCount += 1;
+    let el = document.getElementById(
+      PAGE_RULE_STYLE_ID
+    ) as HTMLStyleElement | null;
     if (!el) {
       el = document.createElement('style');
-      el.id = styleId;
+      el.id = PAGE_RULE_STYLE_ID;
       document.head.appendChild(el);
     }
-    el.textContent = `@media print { @page { size: A4 ${print.orientation}; margin: 0 12mm; } }`;
+    el.textContent = `@media print { @page { size: A4 ${layout.orientation}; margin: 0; } }`;
+
     return () => {
-      const node = document.getElementById(styleId);
-      if (node) node.remove();
+      mountedPrintSheetsCount = Math.max(0, mountedPrintSheetsCount - 1);
+      if (mountedPrintSheetsCount === 0) {
+        const node = document.getElementById(PAGE_RULE_STYLE_ID);
+        if (node) node.remove();
+      }
     };
-  }, [print.orientation, margin]);
+  }, [layout.orientation]);
 
-  // Impression automatique : 1 personne = 1/A4, plusieurs = 2/A4
-  const effectivePerSheet = records.length === 1 ? 1 : 2;
-
-  const sheets: EnrichedInscription[][] = [];
-  if (effectivePerSheet === 1) {
-    for (const record of records) {
-      sheets.push([record]);
-    }
-  } else {
-    for (let i = 0; i < records.length; i += 2) {
-      sheets.push(records.slice(i, i + 2));
-    }
-  }
+  if (sheets.length === 0) return null;
 
   return (
-    <div className="certificate-flow bg-white">
-      {sheets.map((sheetRecords, sheetIndex) => (
-        <div
-          key={`sheet-${sheetIndex}`}
-          className="certificate-sheet-container print-page-break"
-        >
-          {sheetRecords.map((record, index) => (
-            <div
-              key={`${record.idInscription}-${index}`}
-              className={`certificate-flow-item${
-                print.cutLine && sheetRecords.length === 2 && index === 0
-                  ? ' certificate-cut'
-                  : ''
-              }`}
-              style={{ zoom: flowZoom }}
+    <div className="certificate-sheets-root bg-white">
+      {sheets.map((sheetRecords, sheetIndex) => {
+        if (layout.perSheet === 1) {
+          const record = sheetRecords[0];
+          return (
+            <section
+              key={`sheet-${sheetIndex}`}
+              className="certificate-sheet"
+              style={{
+                width: `${layout.sheetWidthMm}mm`,
+                height: `${layout.sheetHeightMm}mm`,
+                padding: `${layout.slotPaddingYMm}mm ${layout.slotPaddingXMm}mm`,
+                backgroundColor: template.layout.backgroundColor || '#ffffff',
+              }}
             >
               <CertificateDocument
                 record={record}
                 settings={settings}
                 template={template}
                 token={record.certificateToken}
+                embedded
+                scale={1}
+                qrBoost={1}
               />
-            </div>
-          ))}
-        </div>
-      ))}
+            </section>
+          );
+        }
+
+        return (
+          <section
+            key={`sheet-${sheetIndex}`}
+            className={`certificate-sheet ${
+              layout.sideBySide
+                ? 'certificate-sheet-row'
+                : 'certificate-sheet-stacked'
+            }`}
+            style={{
+              width: `${layout.sheetWidthMm}mm`,
+              height: `${layout.sheetHeightMm}mm`,
+              backgroundColor: template.layout.backgroundColor || '#ffffff',
+            }}
+          >
+            {sheetRecords.map((record, index) => {
+              const showCutLine =
+                print.cutLine && sheetRecords.length === 2 && index === 0;
+              return (
+                <div
+                  key={`${record.idInscription}-${index}`}
+                  className={`certificate-slot${
+                    showCutLine
+                      ? layout.sideBySide
+                        ? ' certificate-slot-cut-vertical'
+                        : ' certificate-slot-cut-horizontal'
+                      : ''
+                  }`}
+                  style={{
+                    width: layout.sideBySide ? '50%' : '100%',
+                    height: layout.sideBySide ? '100%' : '50%',
+                    padding: `${layout.slotPaddingYMm}mm ${layout.slotPaddingXMm}mm`,
+                  }}
+                >
+                  <div className="w-full my-auto">
+                    <CertificateDocument
+                      record={record}
+                      settings={settings}
+                      template={template}
+                      token={record.certificateToken}
+                      embedded
+                      compact
+                      scale={layout.scale}
+                      qrBoost={layout.qrBoost}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
     </div>
   );
 }

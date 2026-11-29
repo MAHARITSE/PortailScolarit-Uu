@@ -4,6 +4,11 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import * as XLSX from 'xlsx';
 import {
+  A4_MM,
+  buildCertificatePrintSheets,
+  computeCertificatePrintLayout,
+} from '../src/services/certificatePrintLayout';
+import {
   DEFAULT_DOCUMENT_TEMPLATES,
   auditDatabase,
   batchReinscribe,
@@ -33,6 +38,7 @@ import {
   getDocumentRowValue,
   getLatestAnneeLabel,
   getLatestBaseAnneeId,
+  getQrPixelSize,
   getResolvedHeaderLines,
   getSampleInscription,
   getSeedDatabase,
@@ -440,25 +446,65 @@ describe('Personnalisation du certificat (champs, corps, QR, impression)', () =>
     const records = enrichInscriptions(getSeedDatabase());
     const single = records.slice(0, 1);
     const multi = records.slice(0, 3);
+    const batch150 = Array.from({ length: 150 }, (_, i) => records[i % records.length]);
 
-    const getSheets = (list: typeof records) => {
-      const perSheet = list.length === 1 ? 1 : 2;
-      const sheets: (typeof records)[] = [];
-      if (perSheet === 1) {
-        for (const r of list) sheets.push([r]);
-      } else {
-        for (let i = 0; i < list.length; i += 2) sheets.push(list.slice(i, i + 2));
-      }
-      return sheets;
-    };
+    const singleSheets = buildCertificatePrintSheets(single);
+    assert.equal(singleSheets.length, 1);
+    assert.equal(singleSheets[0].length, 1);
 
-    assert.equal(getSheets(single).length, 1);
-    assert.equal(getSheets(single)[0].length, 1);
-
-    const multiSheets = getSheets(multi);
+    const multiSheets = buildCertificatePrintSheets(multi);
     assert.equal(multiSheets.length, 2);
     assert.equal(multiSheets[0].length, 2);
     assert.equal(multiSheets[1].length, 1);
+
+    const sheets150 = buildCertificatePrintSheets(batch150);
+    assert.equal(sheets150.length, 75);
+    assert.ok(sheets150.every((sheet) => sheet.length === 2));
+  });
+
+  it('dimensionne chaque feuille A4 pour faire tenir 2 certificats sans débordement de page', () => {
+    // 1 destinataire → pleine page 1/A4 sans réduction
+    const oneUp = computeCertificatePrintLayout(tpl, 1);
+    assert.equal(oneUp.perSheet, 1);
+    assert.equal(oneUp.scale, 1);
+    assert.equal(oneUp.qrBoost, 1);
+    assert.equal(oneUp.sheetWidthMm, A4_MM.width);
+    assert.ok(oneUp.sheetHeightMm < A4_MM.height);
+
+    // 2+ destinataires (modèle phrase par défaut) → 2 demi-pages tenant largement dans A4
+    const twoUpPhrase = computeCertificatePrintLayout(tpl, 150);
+    assert.equal(twoUpPhrase.perSheet, 2);
+    assert.equal(twoUpPhrase.sideBySide, false);
+    assert.equal(twoUpPhrase.sheetWidthMm, A4_MM.width);
+    assert.ok(twoUpPhrase.sheetHeightMm < A4_MM.height);
+    assert.ok(
+      twoUpPhrase.estimatedContentHeightPx * twoUpPhrase.scale <=
+        twoUpPhrase.slotUsableHeightPx,
+      'Le certificat en mode phrase doit tenir entièrement dans sa demi-page A4'
+    );
+    const phraseQrPx = Math.round(getQrPixelSize(tpl) * twoUpPhrase.qrBoost);
+    assert.ok(phraseQrPx >= 64 && phraseQrPx <= 96);
+
+    // Modèle très chargé (mode tableau + pied de page + police 18px + en-tête centré)
+    const denseTpl = mergeDocumentTemplate('certificat', {
+      body: { mode: 'table' },
+      appearance: { fontSize: 18 },
+      footer: { showFooter: true },
+      layout: { headerLayout: 'centered' },
+    } as never);
+    const twoUpDense = computeCertificatePrintLayout(denseTpl, 20);
+    assert.equal(twoUpDense.perSheet, 2);
+    assert.ok(
+      twoUpDense.scale < twoUpPhrase.scale,
+      'Un modèle plus haut doit réduire automatiquement son échelle pour tenir en 2/page'
+    );
+    assert.ok(
+      twoUpDense.estimatedContentHeightPx * twoUpDense.scale <=
+        twoUpDense.slotUsableHeightPx,
+      'Même un modèle tableau dense doit tenir entièrement dans sa demi-page A4'
+    );
+    const denseQrPx = Math.round(getQrPixelSize(denseTpl) * twoUpDense.qrBoost);
+    assert.ok(denseQrPx >= 64, 'Le QR code doit rester lisible en 2/page');
   });
 
   it('migre les réglages d’impression jamais modifiés vers 2 par page', () => {
