@@ -1,0 +1,21 @@
+# =====================================================================
+#  Apache (.htaccess) — dossier de l'API PHP
+#  WAMP active mod_rewrite par défaut ; sinon : clic sur l'icône WAMP
+#  > Apache > modules Apache > rewrite_module.
+# =====================================================================
+
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # /api/students/12/photo  ->  index.php  (le routage est fait dans PHP)
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+# Empêche le téléchargement de la configuration
+<FilesMatch "^config(\.example)?\.php$">
+  Require all denied
+</FilesMatch>

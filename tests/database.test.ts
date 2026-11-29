@@ -1728,3 +1728,63 @@ describe('Cohérence des dépendances et du lockfile', () => {
     );
   });
 });
+
+describe('Paquet de déploiement WAMP', () => {
+  const root = process.cwd();
+  const deploy = path.join(root, 'deploy', 'wamp');
+
+  it('fournit le schéma, l’API et le guide', () => {
+    for (const file of [
+      'schema.sql',
+      'apache-vhost.conf',
+      'GUIDE-DEPLOIEMENT.md',
+      path.join('api', 'index.php'),
+      path.join('api', 'config.example.php'),
+      path.join('api', '.htaccess'),
+      path.join('scripts', 'backup.bat'),
+      path.join('scripts', 'verifier-restauration.sql'),
+    ]) {
+      assert.equal(
+        fs.existsSync(path.join(deploy, file)),
+        true,
+        `fichier de déploiement manquant : ${file}`
+      );
+    }
+  });
+
+  it('stocke les photos en MEDIUMBLOB, jamais en TEXT ni base64', () => {
+    // On analyse uniquement les instructions SQL, pas les commentaires
+    // d'explication (qui mentionnent légitimement « base64 » et « TEXT »).
+    const schema = fs
+      .readFileSync(path.join(deploy, 'schema.sql'), 'utf8')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('--'))
+      .join('\n');
+
+    assert.match(schema, /data\s+MEDIUMBLOB\s+NOT NULL/);
+    // Une photo en TEXT casserait silencieusement à 65 535 octets.
+    assert.doesNotMatch(
+      schema,
+      /data\s+(TINY|MEDIUM|LONG)?TEXT/i,
+      'la colonne photo ne doit pas être un type TEXT'
+    );
+    // Le base64 est un format d'échange, pas de stockage : on retire les
+    // COMMENT (qui documentent justement cette règle) avant de vérifier.
+    const withoutComments = schema.replace(/COMMENT\s+'(?:[^']|'')*'/gi, '');
+    assert.doesNotMatch(
+      withoutComments,
+      /base64/i,
+      'aucune donnée base64 ne doit être stockée en base'
+    );
+  });
+
+  it('ne versionne jamais la configuration contenant les identifiants', () => {
+    const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+    assert.match(gitignore, /^deploy\/wamp\/api\/config\.php$/m);
+    assert.equal(
+      fs.existsSync(path.join(deploy, 'api', 'config.php')),
+      false,
+      'config.php (identifiants) ne doit pas être dans le dépôt'
+    );
+  });
+});

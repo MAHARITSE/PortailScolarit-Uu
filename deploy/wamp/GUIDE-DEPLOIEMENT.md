@@ -1,0 +1,282 @@
+# Déploiement local sur WAMP — Portail Scolarité Uu
+
+Guide pas à pas pour installer l'application sur un serveur Windows local (WAMP),
+avec MariaDB comme base et PHP comme API.
+
+Durée estimée : **30 à 45 minutes**.
+
+---
+
+## 1. Ce que contient ce dossier
+
+```
+deploy/wamp/
+├── schema.sql                    Création complète de la base (tables, index, FK)
+├── apache-vhost.conf             Configuration du VirtualHost Apache
+├── api/
+│   ├── config.example.php        Modèle de configuration (à copier en config.php)
+│   ├── index.php                 API REST : étudiants, photos, import
+│   └── .htaccess                 Réécriture d'URL + protection de la config
+└── scripts/
+    ├── backup.bat                Sauvegarde quotidienne (Planificateur Windows)
+    └── verifier-restauration.sql Contrôles de cohérence après restauration
+```
+
+---
+
+## 2. Architecture
+
+L'application est **100 % front-end** (React) : ses données vivent aujourd'hui
+dans le `localStorage` de chaque navigateur. Ce déploiement les fait passer sur
+un vrai serveur :
+
+```
+Apache (WAMP)
+  ├── /              → dist/  (le front React compilé, fichiers statiques)
+  └── /api/index.php → API PHP (PDO)
+                            │
+                            └──→ MariaDB  (base portail_scolarite)
+                                   ├── etudiant / inscription / ...
+                                   └── student_photo (JPEG en MEDIUMBLOB)
+```
+
+**Pourquoi `MEDIUMBLOB` et pas du base64 en `TEXT` :**
+
+| | `MEDIUMBLOB` (retenu) | `TEXT` (à éviter) |
+|---|---|---|
+| Limite | 16 Mo | **65 535 octets** — soit ~48 Ko en base64 : casse silencieusement |
+| Taille d'une photo de 48 Ko | 48 Ko | 65 Ko (+33 %) |
+| Décodage à la lecture | aucun | base64 à décoder à chaque requête |
+
+Le base64 reste utilisé **uniquement dans l'API** (échange JSON, comme le fait
+déjà le front) ; il n'est jamais stocké tel quel.
+
+---
+
+## 3. Prérequis
+
+| Élément | Version |
+|---|---|
+| WAMP | 3.3+ avec **PHP 8.1+** et **MariaDB 10.6+** (11.4 LTS recommandé) |
+| Navigateur | Chrome/Edge/Firefox récent |
+| Poste de build | Node.js `^20.19` ou `>=22.12` (pour `npm run build`) |
+
+Vérifier dans WAMP (menu de l'icône → *PHP* → *Version*) que PHP ≥ 8.1 est actif.
+WAMP démarre Apache et MariaDB automatiquement (icône **verte**).
+
+---
+
+## 4. Construire le front
+
+Sur votre poste de développement :
+
+```bash
+git clone https://github.com/MAHARITSE/PortailScolarit-Uu.git
+cd PortailScolarit-Uu
+npm ci
+npm run build
+```
+
+Le dossier `dist/` contient le site prêt à servir.
+
+> ⚠️ Le build utilise des chemins **absolus** (`/assets/logo-uu.jpg`).
+> Le site doit donc être à la **racine** du domaine, jamais dans un sous-dossier.
+
+---
+
+## 5. Copier les fichiers sur le serveur
+
+Copier **le contenu** de `dist/` (pas le dossier `dist` lui-même) vers :
+
+```
+C:\wamp64\www\portail-scolarite\
+```
+
+Puis copier l'API à côté :
+
+```
+deploy\wamp\api\*.php        →  C:\wamp64\www\portail-scolarite\api\
+deploy\wamp\api\.htaccess    →  C:\wamp64\www\portail-scolarite\api\.htaccess
+```
+
+Résultat attendu :
+
+```
+C:\wamp64\www\portail-scolarite\
+├── index.html
+├── assets\
+├── logo-uu.jpg, phoenix-logo.png, ...
+└── api\
+    ├── index.php
+    ├── config.php          ← à créer (étape 7)
+    └── .htaccess
+```
+
+---
+
+## 6. Créer la base de données
+
+**Option A — phpMyAdmin** (le plus simple)
+
+1. Ouvrir `http://localhost/phpmyadmin`
+2. Onglet **Importer** → choisir `deploy\wamp\schema.sql` → **Exécuter**
+
+**Option B — ligne de commande**
+
+```bat
+cd C:\wamp64\bin\mysql\mysql8.4.0\bin
+mysql -u root -p < C:\chemin\vers\deploy\wamp\schema.sql
+```
+
+Vérification : la base `portail_scolarite` doit contenir 13 tables.
+
+```sql
+USE portail_scolarite;
+SHOW TABLES;
+```
+
+---
+
+## 7. Configurer l'API
+
+```bat
+cd C:\wamp64\www\portail-scolarite\api
+copy config.example.php config.php
+```
+
+Éditer `config.php` avec les identifiants MariaDB.
+
+> **En production, ne restez pas sur `root` sans mot de passe.**
+> Créez un utilisateur dédié :
+>
+> ```sql
+> CREATE USER 'portail'@'localhost' IDENTIFIED BY 'motdepasse_solide';
+> GRANT SELECT, INSERT, UPDATE, DELETE ON portail_scolarite.* TO 'portail'@'localhost';
+> FLUSH PRIVILEGES;
+> ```
+>
+> Pas de `DROP` ni `ALTER` : l'application n'en a pas besoin.
+
+---
+
+## 8. Configurer Apache
+
+1. Éditer `C:\wamp64\bin\apache\apache2.4.xx\conf\extra\httpd-vhosts.conf`
+2. Y coller le contenu de `deploy/wamp/apache-vhost.conf`
+3. Ajouter le nom d'hôte dans `C:\Windows\System32\drivers\etc\hosts` :
+
+```
+127.0.0.1   portail-scolarite.local
+```
+
+4. Redémarrer Apache : icône WAMP → *Redémarrer tous les services*
+
+Ouvrir `http://portail-scolarite.local` → l'application doit s'afficher.
+
+**Vérifier l'API :**
+
+```
+http://portail-scolarite.local/api/bootstrap
+```
+
+Doit renvoyer un JSON avec `annees`, `etudiants`, `inscriptions` (vides au début).
+
+---
+
+## 9. Migrer les données existantes
+
+Les données actuelles sont dans le navigateur. Deux étapes :
+
+1. **Exporter** depuis l'application : onglet *Sauvegarde* → télécharger le
+   fichier `Sauvegarde_Scolarite_Uu_*.json`.
+
+2. **Importer** côté serveur, avec le script fourni :
+
+```bat
+curl -X POST http://portail-scolarite.local/api/import ^
+     -H "Content-Type: application/json" ^
+     --data-binary "@Sauvegarde_Scolarite_Uu_2026-11-29.json"
+```
+
+Réponse attendue :
+
+```json
+{"ok":true,"etudiants":812,"inscriptions":1503,"photos":790}
+```
+
+**Le script décode automatiquement les photos** : chaque `data:image/jpeg;base64,…`
+est converti en octets bruts et stocké dans `student_photo.data` (`MEDIUMBLOB`).
+L'import est transactionnel : en cas d'erreur, tout est annulé.
+
+> Faites l'export **avant** de basculer les utilisateurs sur la nouvelle version,
+> et conservez le fichier JSON comme archive.
+
+---
+
+## 10. Sauvegarder — l'étape la plus importante
+
+> Une base sans sauvegarde testée n'est pas une base : c'est un risque.
+> Sur 10 ans, c'est **la** pratique qui protège vos dossiers.
+
+### Planifier la sauvegarde quotidienne
+
+1. Éditer `deploy/wamp/scripts/backup.bat` : adapter `MYSQL_BIN`, `DB_PASS`,
+   `BACKUP_DIR`.
+2. Copier le fichier dans `C:\wamp64\www\portail-scolarite\scripts\`.
+3. Ouvrir le **Planificateur de tâches** Windows → *Créer une tâche de base* :
+   - Déclencheur : **quotidien, 20h00**
+   - Action : démarrer `backup.bat`
+   - Cocher **« Exécuter même si l'utilisateur n'est pas connecté »**
+4. **Copier le dossier `BACKUP_DIR` sur un support externe** (NAS, disque USB,
+   cloud). Une sauvegarde sur le même disque que la base ne protège pas d'une
+   panne matérielle.
+
+### Restaurer (à tester une fois par an)
+
+```bat
+mysql -u root -p portail_scolarite < D:\sauvegardes\portail-scolarite\schema_20261129_2000.sql
+```
+
+Puis exécuter `scripts/verifier-restauration.sql` dans phpMyAdmin : les compteurs
+`inscriptions_orphelines` et `photos_orphelines` doivent valoir **0**.
+
+---
+
+## 11. Checklist de mise en production
+
+- [ ] `schema.sql` importé, 13 tables créées
+- [ ] `config.php` créé avec un **utilisateur dédié** (pas `root`)
+- [ ] `http://portail-scolarite.local` affiche l'application
+- [ ] `api/bootstrap` renvoie du JSON
+- [ ] Import du JSON effectué, **photos visibles** sur les cartes
+- [ ] `backup.bat` planifié et **un test de restauration réussi**
+- [ ] Sauvegardes copiées hors du serveur
+- [ ] `display_errors = Off` en production (php.ini)
+- [ ] `config.php` retiré de tout dépôt Git (il est déjà dans `.gitignore`)
+
+---
+
+## 12. Limites connues et évolutions
+
+| Point | État actuel | Recommandation |
+|---|---|---|
+| **Authentification** | ❌ Aucune : l'API est ouverte sur le réseau local | À traiter **avant** toute exposition hors LAN (jeton, puis comptes et rôles) |
+| HTTPS | ❌ HTTP simple | `localStorage` fonctionne en HTTP, mais la **prise de photo par caméra** exige HTTPS (certificat auto-signé suffisant sur LAN) |
+| Front-end | Continue d'écrire dans `localStorage` | Le passage complet à l'API demande de remplacer `database.ts` par des appels `fetch` |
+| WAMP | Outil de **développement** | Au-delà de 2-3 ans, migrer vers Linux (Debian/Ubuntu) + paquets système |
+| MariaDB 11.4 LTS | Support communautaire jusqu'en **mai 2029** | Planifier la montée de version majeure en 2029 |
+| Volumétrie photos | ~48 Ko/étudiant → **20 000 étudiants ≈ 1 Go** | Confortable ; surveiller avec la requête de volumétrie fournie |
+
+---
+
+## 13. Dépannage
+
+| Symptôme | Cause probable | Solution |
+|---|---|---|
+| Page blanche, logos cassés | `dist/` copié dans un sous-dossier | Servir le **contenu** de `dist/` à la racine |
+| `404` sur `/api/bootstrap` | `mod_rewrite` désactivé | WAMP → Apache → modules → `rewrite_module` |
+| `SQLSTATE[HY000] [1045]` | Mauvais identifiants | Corriger `config.php` |
+| `Configuration absente` | `config.php` non créé | Copier `config.example.php` |
+| Photo tronquée / vide | Colonne `TEXT` au lieu de `MEDIUMBLOB` | Rejouer `schema.sql` |
+| `1040 Too many connections` | WAMP en mode développement | Redémarrer MariaDB |
+| Ancienne version affichée | Cache de `index.html` | Forcer le rechargement (`Ctrl+Shift+R`) |

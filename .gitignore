@@ -17,3 +17,24 @@ bun.lock
 bun.lockb
 # Artefacts d'outils (médias temporaires, captures) : ne jamais versionner.
 .aistudio/
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Cloudflare Workers Builds installe avec 'bun install --frozen-lockfile'.
+# Un bun.lock versionné (même synchronisé) est DANGEREUX : s'il est restauré
+# depuis le cache de dépendances ou depuis une branche de fonctionnalité
+# obsolète, l'installation figée échoue (« lockfile had changes, but lockfile
+# is frozen »). Sans bun.lock, bun résout les dépendances normalement.
+# Le lockfile de référence du projet est package-lock.json (npm).
+bun.lock
+bun.lockb
+# Artefacts d'outils (médias temporaires, captures) : ne jamais versionner.
+.aistudio/
+# Configuration locale de l'API PHP (identifiants de base) : jamais versionnée.
+deploy/wamp/api/config.php
