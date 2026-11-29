@@ -2080,7 +2080,7 @@ export function CertificateTemplateEditor({
                   </Field>
                   <Field label="Cartes par feuille A4">
                     <select
-                      value={String(template.card.perSheet ?? 4)}
+                      value={String(template.card.perSheet ?? 5)}
                       onChange={(e) =>
                         patchSection('card', {
                           perSheet: clampCardPerSheet(Number(e.target.value)),

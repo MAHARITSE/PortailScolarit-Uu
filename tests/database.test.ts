@@ -62,6 +62,7 @@ import {
   importDatabaseJson,
   inspectExcelHeaders,
   loadDocumentTemplates,
+  migrateCardPrintDefaults,
   mergeDocumentTemplate,
   mergeDuplicateStudents,
   loadActiveAnnee,
@@ -709,8 +710,8 @@ describe('Impression multiple des cartes sur une feuille A4', () => {
   it('remplit la feuille A4 sans jamais déborder', () => {
     assert.equal(carte.card.sheetLayout, 'sheet');
     // Par défaut (recto/verso côte à côte), la feuille est remplie de rangées :
-    // 4 cartes par feuille, et non 2.
-    assert.equal(carte.card.perSheet, 4);
+    // 5 cartes par feuille (maximum physique d'une A4), et non 2 ni 4.
+    assert.equal(carte.card.perSheet, 5);
 
     for (const printMode of ['fold', 'side'] as const) {
       const tpl = mergeDocumentTemplate('carte', {
@@ -779,6 +780,39 @@ describe('Impression multiple des cartes sur une feuille A4', () => {
           `Marge horizontale insuffisante (${marginX.toFixed(2)} mm) pour ${perSheet} cartes en ${printMode}`
         );
       }
+    }
+  });
+
+  it('migre un modèle resté sur l’ancien défaut de 4 cartes vers 5', () => {
+    // Régression : le défaut était 4 cartes/feuille. Un modèle déjà enregistré
+    // sur cette valeur restait bloqué à 4 après mise à jour, l'aperçu comme
+    // l'impression n'affichant que 4 cartes.
+    const legacy = { ...DEFAULT_DOCUMENT_TEMPLATES.carte.card, perSheet: 4 };
+    const migrated = migrateCardPrintDefaults(legacy);
+    assert.equal(migrated.perSheet, 5, 'un modèle non personnalisé passe à 5');
+    assert.equal(legacy.perSheet, 4, 'l’objet d’origine n’est pas muté');
+
+    // Toute personnalisation explicite est respectée, à l'identique.
+    const customized = [
+      { sizeToSheet: false },
+      { printMode: 'side' as const },
+      { sheetLayout: 'pair' as const },
+      { marginMm: 5 },
+      { cutLine: false },
+    ];
+    for (const patch of customized) {
+      const card = { ...DEFAULT_DOCUMENT_TEMPLATES.carte.card, perSheet: 4, ...patch };
+      assert.equal(
+        migrateCardPrintDefaults(card),
+        card,
+        `le réglage personnalisé ${JSON.stringify(patch)} ne doit pas être migré`
+      );
+    }
+
+    // Un modèle déjà à 5 (ou à une autre valeur) n'est pas touché.
+    for (const perSheet of [2, 5, 6, 10]) {
+      const card = { ...DEFAULT_DOCUMENT_TEMPLATES.carte.card, perSheet };
+      assert.equal(migrateCardPrintDefaults(card), card);
     }
   });
 
@@ -893,11 +927,12 @@ describe('Impression multiple des cartes sur une feuille A4', () => {
 
   it('compte les feuilles A4 nécessaires', () => {
     assert.equal(countCardSheets(0, carte), 0);
-    // Par défaut (recto/verso côte à côte) : 4 cartes tiennent sur une seule
+    // Par défaut (recto/verso côte à côte) : 5 cartes tiennent sur une seule
     // feuille, rectos et versos joints par rangée.
     assert.equal(countCardSheets(4, carte), 1);
-    assert.equal(countCardSheets(5, carte), 2, '4 + 1 carte');
-    assert.equal(countCardSheets(10, carte), 3, '4 + 4 + 2 cartes');
+    assert.equal(countCardSheets(5, carte), 1, '5 cartes sur une seule feuille');
+    assert.equal(countCardSheets(10, carte), 2, '5 + 5 cartes');
+    assert.equal(countCardSheets(11, carte), 3, '5 + 5 + 1 carte');
     const pair = mergeDocumentTemplate('carte', {
       card: { sheetLayout: 'pair' },
     } as never);
