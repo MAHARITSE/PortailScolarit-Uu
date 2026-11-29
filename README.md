@@ -12,6 +12,22 @@ Portail de gestion de la scolarité, des inscriptions universitaires et d'éditi
 2. Lancer l'application : `npm run dev` (port 3000)
 3. Vérifier : `npm run lint` · `npm test` · `npm run build`
 
+## Déploiement sur un serveur local (WAMP + MySQL)
+
+Pour une installation sur site (serveur universitaire, réseau local), un
+paquet complet est fourni dans [`deploy/wamp/`](deploy/wamp/GUIDE-DEPLOIEMENT.md) :
+
+- `schema.sql` — base **MySQL 8** : 13 tables, photos en `MEDIUMBLOB`, suivi des migrations ;
+- `api/` — API PHP (PDO) : étudiants, photos, import du JSON existant ;
+- `apache-vhost.conf` — VirtualHost Apache ;
+- `scripts/backup.bat` + `verifier-restauration.sql` — sauvegarde quotidienne et contrôles.
+
+Guide pas à pas : **[deploy/wamp/GUIDE-DEPLOIEMENT.md](deploy/wamp/GUIDE-DEPLOIEMENT.md)**.
+
+> ⚠️ Les photos ne sont **jamais** stockées en base64 : elles sont converties en
+> octets JPEG bruts (`MEDIUMBLOB`). Le base64 ne sert que de format d'échange dans l'API.
+> `deploy/wamp/api/config.php` contient des identifiants et n'est jamais versionné.
+
 ## Déploiement sur Cloudflare (Workers Builds)
 
 Le site est déployé par **Cloudflare Workers Builds** (assets statiques) et non par Cloudflare Pages :
