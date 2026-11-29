@@ -140,7 +140,7 @@ export default function App() {
     activeView === 'sauvegarde';
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 flex">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 flex print:block print:min-h-0 print:overflow-visible print:bg-white">
       {/* Mobile Drawer Backdrop */}
       {mobileMenuOpen && (
         <div
@@ -240,7 +240,7 @@ export default function App() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 max-w-full flex flex-col">
+      <div className="flex-1 min-w-0 max-w-full flex flex-col print:block print:max-w-none">
         {/* Top Bar */}
         <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
@@ -321,7 +321,7 @@ export default function App() {
         </header>
 
         {/* Viewport */}
-        <main className="flex-1 p-3 sm:p-6 pb-20 lg:pb-6 w-full max-w-full min-w-0">
+        <main className="flex-1 p-3 sm:p-6 pb-20 lg:pb-6 w-full max-w-full min-w-0 print:block print:p-0 print:max-w-none">
           {activeView === 'accueil' && (
             <AccueilView
               db={db}

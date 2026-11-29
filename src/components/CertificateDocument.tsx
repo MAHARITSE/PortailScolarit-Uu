@@ -61,6 +61,8 @@ interface CertificateDocumentProps {
   hideFooter?: boolean;
   /** Rendu « dans la page » : pas de marge interne ni d'ombre */
   embedded?: boolean;
+  /** Espacement vertical resserré pour garantir 2 certificats complets par page A4 */
+  compact?: boolean;
   /** Mode interactif du studio : clic sur une zone pour l'inspecter */
   onSelectZone?: (zone: DocumentZoneTarget) => void;
   activeZone?: DocumentZoneTarget | null;
@@ -137,6 +139,7 @@ export function CertificateDocument({
   hideHeader = false,
   hideFooter = false,
   embedded = false,
+  compact = false,
   onSelectZone,
   activeZone,
   pageSelection,
@@ -380,7 +383,9 @@ export function CertificateDocument({
       ? ('uppercase' as const)
       : undefined,
     textAlign: bodyCustom?.align ?? bodyStyle.align,
-    lineHeight: bodyStyle.lineHeight || 1.5,
+    lineHeight: compact
+      ? Math.min(bodyStyle.lineHeight || 1.5, 1.42)
+      : bodyStyle.lineHeight || 1.5,
     tabSize: 4,
   };
   const renderedBody = renderCertificateBody(tpl.body.template, extendedVars);
@@ -718,7 +723,7 @@ export function CertificateDocument({
 
   const signatureBlock = blocks.signature && (
     <div
-      className={`min-w-[210px] space-y-2.5 ${
+      className={`min-w-[210px] ${compact ? 'space-y-1.5' : 'space-y-2.5'} ${
         isStudioInteractive && isSignatureSelected
           ? 'relative bg-emerald-50/75 border border-emerald-400/80 rounded-md px-3 py-2.5 cursor-grab active:cursor-grabbing z-20'
           : isStudioInteractive
@@ -958,7 +963,7 @@ export function CertificateDocument({
     if (layout.headerLayout === 'centered') {
       content = (
         <div
-          className="pb-4 relative flex flex-col items-center gap-2.5"
+          className={`${compact ? 'pb-2 gap-1.5' : 'pb-4 gap-2.5'} relative flex flex-col items-center`}
           style={dividerStyle}
         >
           <div className="flex items-center justify-center gap-4">
@@ -991,7 +996,7 @@ export function CertificateDocument({
     } else if (layout.headerLayout === 'left') {
       content = (
         <div
-          className="flex items-center justify-between gap-4 pb-4 relative"
+          className={`flex items-center justify-between gap-4 ${compact ? 'pb-2.5' : 'pb-4'} relative`}
           style={dividerStyle}
         >
           <div className="flex items-center gap-4 min-w-0 flex-1">
@@ -1026,7 +1031,7 @@ export function CertificateDocument({
     } else if (layout.headerLayout === 'minimal') {
       content = (
         <div
-          className="flex items-center justify-between gap-3 pb-3 relative"
+          className={`flex items-center justify-between gap-3 ${compact ? 'pb-2' : 'pb-3'} relative`}
           style={dividerStyle}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -1072,7 +1077,7 @@ export function CertificateDocument({
     } else {
       content = (
         <div
-          className="flex items-start justify-between gap-4 pb-5 relative"
+          className={`flex items-start justify-between gap-4 ${compact ? 'pb-2.5' : 'pb-5'} relative`}
           style={dividerStyle}
         >
           <div className="w-24 shrink-0 flex flex-col items-center">
@@ -1185,7 +1190,9 @@ export function CertificateDocument({
             </div>
           ) : (
             <div
-              className="flex flex-wrap items-center justify-between gap-2 pt-4 pb-4 text-slate-700"
+              className={`flex flex-wrap items-center justify-between gap-2 ${
+                compact ? 'pt-2 pb-1.5' : 'pt-4 pb-4'
+              } text-slate-700`}
               style={refStyle}
             >
               <p className="tabular-nums font-medium">{refText}</p>
@@ -1249,7 +1256,10 @@ export function CertificateDocument({
         return wrapInteractive(
           'title',
           'Titre',
-          <div className={`mb-6 ${ALIGN_CLASS[align]}`} style={titleContainerStyle}>
+          <div
+            className={`${compact ? 'mb-2.5' : 'mb-6'} ${ALIGN_CLASS[align]}`}
+            style={titleContainerStyle}
+          >
             {isTitleSelected ? (
               <div
                 onClick={(e) => e.stopPropagation()}
@@ -1314,7 +1324,9 @@ export function CertificateDocument({
                 onUpdateZonePosition('body', x, y)
               );
             }}
-            className="relative space-y-4 leading-relaxed text-slate-800"
+            className={`relative ${
+              compact ? 'space-y-2 leading-snug' : 'space-y-4 leading-relaxed'
+            } text-slate-800`}
           >
             {isBodySelected && onUpdateZonePosition && (
               <div className="no-print absolute -top-5 left-2 z-20">
@@ -1464,9 +1476,9 @@ export function CertificateDocument({
                       return (
                         <div
                           key={field.id}
-                          className={`grid grid-cols-12 px-4 py-1.5 ${
-                            index % 2 === 1 ? 'bg-slate-50/60' : ''
-                          }`}
+                          className={`grid grid-cols-12 ${
+                            compact ? 'px-3 py-0.5' : 'px-4 py-1.5'
+                          } ${index % 2 === 1 ? 'bg-slate-50/60' : ''}`}
                         >
                           <span className="col-span-5 font-semibold text-slate-700">
                             {field.label}
@@ -1482,7 +1494,11 @@ export function CertificateDocument({
                         (f) => f.id === 'filiation' && !f.enabled
                       ) &&
                       (record.nomPere || record.nomMere) && (
-                        <div className="grid grid-cols-12 px-4 py-1.5">
+                        <div
+                          className={`grid grid-cols-12 ${
+                            compact ? 'px-3 py-0.5' : 'px-4 py-1.5'
+                          }`}
+                        >
                           <span className="col-span-5 font-semibold text-slate-700">
                             Filiation
                           </span>
@@ -1515,9 +1531,9 @@ export function CertificateDocument({
                 {activeRows.map((row, index) => (
                   <div
                     key={row.id}
-                    className={`grid grid-cols-12 px-4 py-1.5 ${
-                      index % 2 === 1 ? 'bg-slate-50/50' : ''
-                    }`}
+                    className={`grid grid-cols-12 ${
+                      compact ? 'px-3 py-0.5' : 'px-4 py-1.5'
+                    } ${index % 2 === 1 ? 'bg-slate-50/50' : ''}`}
                   >
                     <span className="col-span-4 font-semibold text-slate-700">
                       {row.label}
@@ -1582,10 +1598,14 @@ export function CertificateDocument({
           qr.enabled &&
           (qr.position === 'bottom-right' || qr.position === 'footer');
 
+        const sigQrWrapClass = `${
+          compact ? 'mt-3 pt-2.5' : 'mt-6 pt-5'
+        } border-t border-slate-200 flex items-end justify-between gap-4`;
+
         let sigQrContent: React.ReactNode;
         if (sigAlign === 'left') {
           sigQrContent = (
-            <div className="mt-6 pt-5 border-t border-slate-200 flex items-end justify-between gap-4">
+            <div className={sigQrWrapClass}>
               <div className="flex items-end gap-4">
                 {signatureBlock}
                 {showLeftQr && qrBlock}
@@ -1597,7 +1617,7 @@ export function CertificateDocument({
           );
         } else if (sigAlign === 'center') {
           sigQrContent = (
-            <div className="mt-6 pt-5 border-t border-slate-200 flex items-end justify-between gap-4">
+            <div className={sigQrWrapClass}>
               <div className="w-28 flex justify-start">
                 {showLeftQr && qrBlock}
               </div>
@@ -1609,7 +1629,7 @@ export function CertificateDocument({
           );
         } else {
           sigQrContent = (
-            <div className="mt-6 pt-5 border-t border-slate-200 flex items-end justify-between gap-4">
+            <div className={sigQrWrapClass}>
               <div className="flex items-end gap-3">
                 {showLeftQr && qrBlock}
               </div>
@@ -1699,7 +1719,9 @@ export function CertificateDocument({
             </div>
           ) : (
             <div
-              className="mt-4 pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2"
+              className={`${
+                compact ? 'mt-2 pt-1.5' : 'mt-4 pt-2'
+              } border-t border-slate-200 flex flex-wrap items-center justify-between gap-2`}
               style={footerStyle}
             >
               <span>
@@ -1784,7 +1806,7 @@ export function CertificateDocument({
               />
             </div>
           ) : (
-            <p className="mt-2" style={legalStyle}>
+            <p className={compact ? 'mt-1' : 'mt-2'} style={legalStyle}>
               {texts.legalMention || 'Mention légale'}
             </p>
           )

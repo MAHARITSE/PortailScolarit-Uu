@@ -326,7 +326,7 @@ export function CertificatsView({
   const chunkCount = Math.ceil(filtered.length / CHUNK_SIZE);
 
   return (
-    <div className="space-y-4 sm:space-y-6 min-w-0">
+    <div className="space-y-4 sm:space-y-6 min-w-0 print:space-y-0">
       <div className="no-print space-y-4 sm:space-y-6 min-w-0">
         {/* Controls Header */}
         <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-5 space-y-4">
@@ -955,7 +955,7 @@ export function CertificatsView({
 
       {/* Batch Print Container — 1 ou 2 certificats par feuille A4 */}
       {!previewItem && printTargets.length > 0 && (
-        <div className="hidden print:block">
+        <div className="hidden print:block print:mt-0">
           <CertificatePrintSheets
             records={printTargets}
             template={template}
