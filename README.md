@@ -18,7 +18,7 @@ Le site est déployé par **Cloudflare Workers Builds** (assets statiques) et no
 
 | Paramètre (dashboard Cloudflare) | Valeur recommandée |
 | --- | --- |
-| Build command | `npm run build` (actuellement `bun run build` — ça fonctionne, mais npm est le chemin testé) |
+| Build command | `npm run build` (désormais aussi défini dans `wrangler.jsonc` → `build.command`, donc une valeur vide fonctionne) |
 | Deploy command | `npx wrangler deploy` |
 | Framework | Vite (auto-détecté) |
 | Production branch | `main` |
@@ -34,6 +34,12 @@ Points importants :
   > npx bun@1.4.4 install --lockfile-only   # met à jour bun.lock
   > npx bun@1.4.4 install --frozen-lockfile # vérifie comme le builder
   > ```
+  >
+  > **Filet de sécurité** : le builder Cloudflare restaure parfois un `bun.lock`
+  > obsolète depuis son cache de dépendances (`esbuild ^0.25.0`), ce qui fait
+  > échouer `bun install --frozen-lockfile`. La commande de build commence donc
+  > par `npm run sync:lock` (`bun install --lockfile-only || true`), qui
+  > resynchronise le lockfile avec `package.json` avant `vite build`.
 
 - **Configuration wrangler** : `wrangler.jsonc` est **versionné** (nom du Worker, `assets.directory: ./dist`, repli SPA `not_found_handling: single-page-application`). Il est indispensable : sans lui, `wrangler deploy` tente une auto-configuration **interactive** et échoue dans un environnement de CI (message « If there is code to deploy, you can either… »).
 - **SPA fallback** : géré par `wrangler.jsonc`. **Ne pas ajouter de `public/_redirects` avec `/* /index.html 200`** : l'API Workers Assets le rejette (`Infinite loop detected`, code `100324`) et fait échouer le déploiement.
