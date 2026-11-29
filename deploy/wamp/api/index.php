@@ -1,6 +1,6 @@
 <?php
 /**
- * Portail Scolarité Uu — API minimale en PHP (PDO / MariaDB).
+ * Portail Scolarité Uu — API minimale en PHP (PDO / MySQL 8).
  *
  * Routes :
  *   GET    /api/bootstrap                 Référentiel + étudiants + inscriptions

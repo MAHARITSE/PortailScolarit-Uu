@@ -1,6 +1,6 @@
 @echo off
 REM ====================================================================
-REM  Portail Scolarite Uu - sauvegarde quotidienne MariaDB (Windows/WAMP)
+REM  Portail Scolarite Uu - sauvegarde quotidienne MySQL (Windows/WAMP)
 REM --------------------------------------------------------------------
 REM  A planifier dans le Planificateur de taches Windows :
 REM    Programme  : C:\wamp64\www\portail-scolarite\scripts\backup.bat
@@ -12,7 +12,7 @@ REM    - schema_AAAAMMJJ_HHMM.sql.gz       (structure + donnees)
 REM    - photos_AAAAMMJJ_HHMM.zip          (photos JPEG extraites)
 REM
 REM  Les photos sont exportees A PART, en fichiers .jpg lisibles :
-REM  meme sans MariaDB, elles restent consultables dans 20 ans.
+REM  meme sans MySQL, elles restent consultables dans 20 ans.
 REM ====================================================================
 
 setlocal

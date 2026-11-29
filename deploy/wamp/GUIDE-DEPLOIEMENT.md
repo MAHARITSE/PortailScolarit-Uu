@@ -1,7 +1,7 @@
 # Déploiement local sur WAMP — Portail Scolarité Uu
 
 Guide pas à pas pour installer l'application sur un serveur Windows local (WAMP),
-avec MariaDB comme base et PHP comme API.
+avec **MySQL 8** comme base et PHP comme API.
 
 Durée estimée : **30 à 45 minutes**.
 
@@ -35,7 +35,7 @@ Apache (WAMP)
   ├── /              → dist/  (le front React compilé, fichiers statiques)
   └── /api/index.php → API PHP (PDO)
                             │
-                            └──→ MariaDB  (base portail_scolarite)
+                            └──→ MySQL 8  (base portail_scolarite)
                                    ├── etudiant / inscription / ...
                                    └── student_photo (JPEG en MEDIUMBLOB)
 ```
@@ -57,12 +57,22 @@ déjà le front) ; il n'est jamais stocké tel quel.
 
 | Élément | Version |
 |---|---|
-| WAMP | 3.3+ avec **PHP 8.1+** et **MariaDB 10.6+** (11.4 LTS recommandé) |
+| WAMP | 3.3+ avec **PHP 8.1+** et **MySQL 8.0+** (8.4 LTS recommandé) |
 | Navigateur | Chrome/Edge/Firefox récent |
 | Poste de build | Node.js `^20.19` ou `>=22.12` (pour `npm run build`) |
 
 Vérifier dans WAMP (menu de l'icône → *PHP* → *Version*) que PHP ≥ 8.1 est actif.
-WAMP démarre Apache et MariaDB automatiquement (icône **verte**).
+WAMP démarre Apache et MySQL automatiquement (icône **verte**).
+
+Vérifier la version de MySQL : icône WAMP → *MySQL* → *Version*.
+
+> **Si votre WAMP ne propose que MariaDB**, l'application fonctionne à
+> l'identique : le schéma, l'API et les scripts sont compatibles avec les
+> deux moteurs (PDO utilise le même driver `mysql:`), et `MEDIUMBLOB` a le
+> même comportement. MySQL 8 est le moteur de référence choisi ici.
+> Installez MySQL séparément (<https://dev.mysql.com/downloads/installer/>)
+> si vous voulez MySQL absolument.
+
 
 ---
 
@@ -144,7 +154,7 @@ cd C:\wamp64\www\portail-scolarite\api
 copy config.example.php config.php
 ```
 
-Éditer `config.php` avec les identifiants MariaDB.
+Éditer `config.php` avec les identifiants MySQL.
 
 > **En production, ne restez pas sur `root` sans mot de passe.**
 > Créez un utilisateur dédié :
@@ -264,7 +274,7 @@ Puis exécuter `scripts/verifier-restauration.sql` dans phpMyAdmin : les compteu
 | HTTPS | ❌ HTTP simple | `localStorage` fonctionne en HTTP, mais la **prise de photo par caméra** exige HTTPS (certificat auto-signé suffisant sur LAN) |
 | Front-end | Continue d'écrire dans `localStorage` | Le passage complet à l'API demande de remplacer `database.ts` par des appels `fetch` |
 | WAMP | Outil de **développement** | Au-delà de 2-3 ans, migrer vers Linux (Debian/Ubuntu) + paquets système |
-| MariaDB 11.4 LTS | Support communautaire jusqu'en **mai 2029** | Planifier la montée de version majeure en 2029 |
+| MySQL 8.4 LTS | Premier support jusqu'en **avril 2029**, étendu **avril 2032** | Planifier la montée de version majeure en 2029 |
 | Volumétrie photos | ~48 Ko/étudiant → **20 000 étudiants ≈ 1 Go** | Confortable ; surveiller avec la requête de volumétrie fournie |
 
 ---
@@ -278,5 +288,5 @@ Puis exécuter `scripts/verifier-restauration.sql` dans phpMyAdmin : les compteu
 | `SQLSTATE[HY000] [1045]` | Mauvais identifiants | Corriger `config.php` |
 | `Configuration absente` | `config.php` non créé | Copier `config.example.php` |
 | Photo tronquée / vide | Colonne `TEXT` au lieu de `MEDIUMBLOB` | Rejouer `schema.sql` |
-| `1040 Too many connections` | WAMP en mode développement | Redémarrer MariaDB |
+| `1040 Too many connections` | WAMP en mode développement | Redémarrer MySQL |
 | Ancienne version affichée | Cache de `index.html` | Forcer le rechargement (`Ctrl+Shift+R`) |

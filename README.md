@@ -12,12 +12,12 @@ Portail de gestion de la scolarité, des inscriptions universitaires et d'éditi
 2. Lancer l'application : `npm run dev` (port 3000)
 3. Vérifier : `npm run lint` · `npm test` · `npm run build`
 
-## Déploiement sur un serveur local (WAMP + MariaDB)
+## Déploiement sur un serveur local (WAMP + MySQL)
 
 Pour une installation sur site (serveur universitaire, réseau local), un
 paquet complet est fourni dans [`deploy/wamp/`](deploy/wamp/GUIDE-DEPLOIEMENT.md) :
 
-- `schema.sql` — base MariaDB : 13 tables, photos en `MEDIUMBLOB`, suivi des migrations ;
+- `schema.sql` — base **MySQL 8** : 13 tables, photos en `MEDIUMBLOB`, suivi des migrations ;
 - `api/` — API PHP (PDO) : étudiants, photos, import du JSON existant ;
 - `apache-vhost.conf` — VirtualHost Apache ;
 - `scripts/backup.bat` + `verifier-restauration.sql` — sauvegarde quotidienne et contrôles.

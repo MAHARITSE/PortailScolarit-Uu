@@ -1,7 +1,8 @@
 -- =====================================================================
---  Portail Scolarité Uu — schéma MariaDB / MySQL (WAMP)
+--  Portail Scolarité Uu — schéma MySQL 8 (WAMP)
 -- ---------------------------------------------------------------------
---  Cible : MariaDB 11.4 LTS (celle fournie par WAMP) ou MySQL 8.4 LTS.
+--  Cible : MySQL 8.0+ (LTS 8.4 recommandée). Le script est aussi
+--  compatible MariaDB, mais MySQL est le moteur de référence du projet.
 --  Encodage : utf8mb4 partout (noms malgaches, apostrophes, accents).
 --
 --  Principes de conception (voir guides/DEPLOIEMENT-WAMP.md) :
@@ -13,6 +14,11 @@
 --   3. Les données de configuration souples (modèles de documents,
 --      paramètres de certificats) sont en JSON : elles évoluent souvent.
 --   4. Une table `schema_version` trace les migrations appliquées.
+--
+--  Note MySQL : la collation d'indexation `utf8mb4_unicode_ci` est
+--  conservée (au lieu de `utf8mb4_0900_ai_ci`, défaut de MySQL 8) afin de
+--  garder un tri cohérent avec les données existantes du front.
+--  `utf8mb4_unicode_ci` est parfaitement supportée par MySQL 8.
 --
 --  Utilisation :
 --    mysql -u root -p < schema.sql

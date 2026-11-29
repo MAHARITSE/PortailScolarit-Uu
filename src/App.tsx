@@ -9,6 +9,8 @@ import {
   LayoutTemplate,
   Menu,
   Plus,
+  Mail,
+  Phone,
   Printer,
   Table2,
   X,
@@ -368,6 +370,34 @@ export default function App() {
             <SauvegardeView db={db} onUpdateDb={handleUpdateDb} />
           )}
         </main>
+
+        {/* Pied de page : signature du concepteur */}
+        <footer className="no-print mt-6 border-t border-slate-200 px-4 sm:px-6 py-4 pb-20 lg:pb-4">
+          <div className="flex flex-col gap-1.5 text-[11px] text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <p className="font-medium text-slate-600">
+              Portail Scolarité — Université de Toliara
+            </p>
+            <address className="not-italic flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-medium text-slate-600">
+                MAHARITSE Hyacinthe Bertrand
+              </span>
+              <a
+                href="tel:+261383409261"
+                className="inline-flex items-center gap-1 hover:text-blue-700 hover:underline"
+              >
+                <Phone className="w-3 h-3 shrink-0" aria-hidden="true" />
+                038 34 092 61
+              </a>
+              <a
+                href="mailto:maharitse@gmail.com"
+                className="inline-flex items-center gap-1 hover:text-blue-700 hover:underline"
+              >
+                <Mail className="w-3 h-3 shrink-0" aria-hidden="true" />
+                maharitse@gmail.com
+              </a>
+            </address>
+          </div>
+        </footer>
       </div>
 
       {/* Mobile Bottom Navigation Bar */}
