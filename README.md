@@ -35,6 +35,7 @@ Points importants :
   > npx bun@1.4.4 install --frozen-lockfile # vérifie comme le builder
   > ```
 
-- **SPA fallback** : déjà géré par la config des assets wrangler (`not_found_handling: single-page-application`, auto-configurée au premier `wrangler deploy`). **Ne pas ajouter de `public/_redirects` avec `/* /index.html 200`** : l'API Workers Assets le rejette (`Infinite loop detected`, code `100324`) et fait échouer le déploiement.
+- **Configuration wrangler** : `wrangler.jsonc` est **versionné** (nom du Worker, `assets.directory: ./dist`, repli SPA `not_found_handling: single-page-application`). Il est indispensable : sans lui, `wrangler deploy` tente une auto-configuration **interactive** et échoue dans un environnement de CI (message « If there is code to deploy, you can either… »).
+- **SPA fallback** : géré par `wrangler.jsonc`. **Ne pas ajouter de `public/_redirects` avec `/* /index.html 200`** : l'API Workers Assets le rejette (`Infinite loop detected`, code `100324`) et fait échouer le déploiement.
 - **Variables d'environnement** : aucune n'est requise. `GEMINI_API_KEY` (voir `.env.example`) n'est pas utilisée par le code.
 - Les assets statiques sont référencés en chemins absolus (`/assets/...`) : le site doit être servi à la racine du domaine, pas dans un sous-dossier.
