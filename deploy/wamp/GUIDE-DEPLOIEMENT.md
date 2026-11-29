@@ -11,15 +11,21 @@ Durée estimée : **30 à 45 minutes**.
 
 ```
 deploy/wamp/
-├── schema.sql                    Création complète de la base (tables, index, FK)
+├── schema.sql                    Création complète de la base (13 tables, index, FK)
 ├── apache-vhost.conf             Configuration du VirtualHost Apache
 ├── api/
 │   ├── config.example.php        Modèle de configuration (à copier en config.php)
-│   ├── index.php                 API REST : étudiants, photos, import
+│   ├── index.php                 API REST complète (voir la liste des routes)
 │   └── .htaccess                 Réécriture d'URL + protection de la config
 └── scripts/
     ├── backup.bat                Sauvegarde quotidienne (Planificateur Windows)
     └── verifier-restauration.sql Contrôles de cohérence après restauration
+```
+
+À la racine du projet :
+
+```
+scripts/sync-wamp.mjs             Déploiement en une commande : npm run sync:wamp
 ```
 
 ---
@@ -76,38 +82,39 @@ Vérifier la version de MySQL : icône WAMP → *MySQL* → *Version*.
 
 ---
 
-## 4. Construire le front
+## 4. Déployer en une commande (recommandé)
 
-Sur votre poste de développement :
+Sur votre poste de développement, à la racine du projet :
 
 ```bash
-git clone https://github.com/MAHARITSE/PortailScolarit-Uu.git
-cd PortailScolarit-Uu
 npm ci
 npm run build
+npm run sync:wamp
 ```
 
-Le dossier `dist/` contient le site prêt à servir.
+`npm run sync:wamp` :
+- copie le **contenu** de `dist/` vers la cible (`C:/wamp64/www/portail-scolarite` par défaut) ;
+- copie l'API PHP à côté, dans `<cible>/api/` ;
+- **ne touche jamais à `api/config.php`** (vos identifiants MySQL) ;
+- supprime les anciens assets hachés pour éviter l'accumulation.
 
-> ⚠️ Le build utilise des chemins **absolus** (`/assets/logo-uu.jpg`).
-> Le site doit donc être à la **racine** du domaine, jamais dans un sous-dossier.
+Cible personnalisée :
 
----
-
-## 5. Copier les fichiers sur le serveur
-
-Copier **le contenu** de `dist/` (pas le dossier `dist` lui-même) vers :
-
+```bash
+npm run sync:wamp -- --target "D:/wamp64/www/portail-scolarite"
+# ou, en variable d'environnement :
+set WAMP_TARGET=D:\wamp64\www\portail-scolarite && npm run sync:wamp
 ```
-C:\wamp64\www\portail-scolarite\
-```
 
-Puis copier l'API à côté :
+> Le site doit être servi à la **racine** du domaine : le build utilise des
+> chemins absolus (`/assets/logo-uu.jpg`). Ne le placez jamais dans un
+> sous-dossier.
 
-```
-deploy\wamp\api\*.php        →  C:\wamp64\www\portail-scolarite\api\
-deploy\wamp\api\.htaccess    →  C:\wamp64\www\portail-scolarite\api\.htaccess
-```
+### Déploiement manuel (équivalent)
+
+1. Copier **le contenu** de `dist/` (pas le dossier `dist`) dans
+   `C:\wamp64\www\portail-scolarite\`.
+2. Copier `deploy/wamp/api/` dans `C:\wamp64\www\portail-scolarite\api\`.
 
 Résultat attendu :
 
@@ -122,7 +129,20 @@ C:\wamp64\www\portail-scolarite\
     └── .htaccess
 ```
 
----
+## 5. Mettre à jour une installation existante
+
+Après une nouvelle version du code :
+
+```bash
+git pull
+npm ci
+npm run build
+npm run sync:wamp
+```
+
+C'est tout. `config.php` et la base de données sont **préservés**. Si la mise à
+jour ajoute des tables ou des colonnes, appliquez le script de migration
+correspondant (voir `schema_version`, étape 6).
 
 ## 6. Créer la base de données
 
@@ -192,6 +212,83 @@ http://portail-scolarite.local/api/bootstrap
 Doit renvoyer un JSON avec `annees`, `etudiants`, `inscriptions` (vides au début).
 
 ---
+
+## 8 bis. Référence de l'API
+
+Toutes les routes renvoient du JSON. En cas d'erreur :
+`{ "error": "message" }` avec un code HTTP 4xx/5xx.
+
+### Lecture de l'état complet
+
+| Route | Description |
+| --- | --- |
+| `GET /api/state` | **Tout l'état** : base + modèles + réglages + année active + profils + registre |
+| `GET /api/bootstrap` | Référentiel + étudiants + inscriptions seulement |
+
+`/api/state` est conçu pour remplacer le `localStorage` : une seule requête au
+démarrage suffit à reconstruire l'application côté client.
+
+### Étudiants et photos
+
+| Route | Description |
+| --- | --- |
+| `GET /api/students` | Liste des étudiants |
+| `POST /api/students` | Créer (champs `nom` et `prenom` obligatoires) |
+| `GET /api/students/{id}` | Un étudiant |
+| `PUT /api/students/{id}` | Modifier (mise à jour partielle acceptée) |
+| `DELETE /api/students/{id}` | Supprimer (photos supprimées en cascade) |
+| `GET /api/students/{id}/photo` | Renvoie l'image (`image/jpeg`) |
+| `PUT /api/students/{id}/photo` | Enregistrer : `multipart/form-data` (champ `photo`) **ou** JSON `{ "dataUrl": "data:image/jpeg;base64,..." }` |
+| `DELETE /api/students/{id}/photo` | Supprimer la photo |
+
+### Inscriptions
+
+| Route | Description |
+| --- | --- |
+| `GET /api/inscriptions` | Liste (filtre optionnel `?annee={id}`) |
+| `POST /api/inscriptions` | Créer (`idEtudiant`, `idNiveau`, `idAnnee`, `idMention` obligatoires) |
+| `PUT /api/inscriptions/{id}` | Modifier |
+| `DELETE /api/inscriptions/{id}` | Supprimer |
+
+### Référentiel
+
+| Route | Description |
+| --- | --- |
+| `GET` / `POST /api/years` | Années universitaires (`AAAA-AAAA`) |
+| `DELETE /api/years/{id}` | Supprimer une année |
+| `GET` / `POST /api/levels` | Niveaux (L1, L2, M1…) |
+| `PUT` / `DELETE /api/levels/{id}` | Modifier / supprimer un niveau |
+
+### Configuration souple (JSON)
+
+| Route | Description |
+| --- | --- |
+| `GET` / `PUT /api/templates` | Modèles de documents (`carte`, `certificat`) |
+| `GET` / `PUT /api/settings/{key}` | Paramètres : `certificate_settings`, `active_annee`… |
+| `GET` / `PUT /api/profiles` | Profils de modèles enregistrés |
+| `GET /api/registry` | Registre des certificats délivrés |
+
+### Import
+
+| Route | Description |
+| --- | --- |
+| `POST /api/import` | Importe le JSON exporté par l'application (transactionnel) |
+
+### Exemples
+
+```bash
+# État complet
+curl http://portail-scolarite.local/api/state
+
+# Modifier un étudiant
+curl -X PUT http://portail-scolarite.local/api/students/12 \
+     -H "Content-Type: application/json" \
+     -d '{"telephone":"034 12 345 67"}'
+
+# Envoyer une photo (fichier)
+curl -X PUT http://portail-scolarite.local/api/students/12/photo \
+     -F "photo=@portrait.jpg"
+```
 
 ## 9. Migrer les données existantes
 
@@ -271,6 +368,7 @@ Puis exécuter `scripts/verifier-restauration.sql` dans phpMyAdmin : les compteu
 | Point | État actuel | Recommandation |
 |---|---|---|
 | **Authentification** | ❌ Aucune : l'API est ouverte sur le réseau local | À traiter **avant** toute exposition hors LAN (jeton, puis comptes et rôles) |
+| **Couverture de l'API** | ✅ Étudiants, photos, inscriptions, années, niveaux, modèles, réglages, import | Référentiel avancé (facultés, domaines, mentions, parcours) : édition encore côté front |
 | HTTPS | ❌ HTTP simple | `localStorage` fonctionne en HTTP, mais la **prise de photo par caméra** exige HTTPS (certificat auto-signé suffisant sur LAN) |
 | Front-end | Continue d'écrire dans `localStorage` | Le passage complet à l'API demande de remplacer `database.ts` par des appels `fetch` |
 | WAMP | Outil de **développement** | Au-delà de 2-3 ans, migrer vers Linux (Debian/Ubuntu) + paquets système |
@@ -290,3 +388,7 @@ Puis exécuter `scripts/verifier-restauration.sql` dans phpMyAdmin : les compteu
 | Photo tronquée / vide | Colonne `TEXT` au lieu de `MEDIUMBLOB` | Rejouer `schema.sql` |
 | `1040 Too many connections` | WAMP en mode développement | Redémarrer MySQL |
 | Ancienne version affichée | Cache de `index.html` | Forcer le rechargement (`Ctrl+Shift+R`) |
+| `npm run sync:wamp` : « dist/ absent » | Build non lancé | `npm run build` d'abord |
+| `npm run sync:wamp` : cible introuvable | Chemin WAMP différent | `--target "D:/wamp64/www/..."` |
+| `405` / `404` sur une route | Mauvaise méthode HTTP | Vérifier le tableau des routes (section 8 bis) |
+| `config.php` écrasé | Copie manuelle du dossier `api/` | `sync:wamp` préserve ce fichier : préférez-le |

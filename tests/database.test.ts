@@ -1844,6 +1844,49 @@ describe('Paquet de déploiement WAMP', () => {
     );
   });
 
+  it('expose les routes attendues par le front', () => {
+    const api = fs.readFileSync(path.join(deploy, 'api', 'index.php'), 'utf8');
+    // Chaque ressource gérée par le front doit avoir sa route : sans elles,
+    // une installation WAMP serait incapable de remplacer localStorage.
+    const expected = [
+      '/api/state',
+      '/api/bootstrap',
+      '/api/students',
+      '/api/inscriptions',
+      '/api/years',
+      '/api/levels',
+      '/api/templates',
+      '/api/settings',
+      '/api/profiles',
+      '/api/registry',
+      '/api/import',
+    ];
+    for (const route of expected) {
+      assert.match(
+        api,
+        new RegExp(route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+        `route manquante dans l’API : ${route}`
+      );
+    }
+    // Toutes les requêtes SQL doivent être préparées (aucune concaténation
+    // avec une variable dans une requête).
+    assert.doesNotMatch(
+      api,
+      /->query\(\s*['"][^'"]*\$/,
+      'aucune requête SQL ne doit interpoler une variable'
+    );
+  });
+
+  it('fournit un script de déploiement qui préserve la configuration', () => {
+    const script = fs.readFileSync(
+      path.join(root, 'scripts', 'sync-wamp.mjs'),
+      'utf8'
+    );
+    // config.php contient les identifiants MySQL : jamais écrasé.
+    assert.match(script, /if \(entry === 'config\.php'\) continue;/);
+    assert.match(script, /WAMP_TARGET/);
+  });
+
   it('ne versionne jamais la configuration contenant les identifiants', () => {
     const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
     assert.match(gitignore, /^deploy\/wamp\/api\/config\.php$/m);

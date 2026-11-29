@@ -18,9 +18,12 @@ Pour une installation sur site (serveur universitaire, réseau local), un
 paquet complet est fourni dans [`deploy/wamp/`](deploy/wamp/GUIDE-DEPLOIEMENT.md) :
 
 - `schema.sql` — base **MySQL 8** : 13 tables, photos en `MEDIUMBLOB`, suivi des migrations ;
-- `api/` — API PHP (PDO) : étudiants, photos, import du JSON existant ;
+- `api/` — API PHP (PDO) : état complet, étudiants, photos, inscriptions, années, niveaux, modèles, réglages, import ;
 - `apache-vhost.conf` — VirtualHost Apache ;
 - `scripts/backup.bat` + `verifier-restauration.sql` — sauvegarde quotidienne et contrôles.
+
+Déploiement en une commande : **`npm run build && npm run sync:wamp`** (copie le
+site et l'API vers WAMP, sans jamais écraser `api/config.php`).
 
 Guide pas à pas : **[deploy/wamp/GUIDE-DEPLOIEMENT.md](deploy/wamp/GUIDE-DEPLOIEMENT.md)**.
 

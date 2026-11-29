@@ -2,8 +2,19 @@
 /**
  * Portail Scolarité Uu — API minimale en PHP (PDO / MySQL 8).
  *
- * Routes :
+ * Lecture (une requête = tout l'état de l'application) :
  *   GET    /api/bootstrap                 Référentiel + étudiants + inscriptions
+ *   GET    /api/state                     Comme bootstrap + modèles, réglages,
+ *                                         année active, profils et registre
+ *
+ * Référentiel pédagogique :
+ *   GET/POST    /api/years                Années universitaires
+ *   DELETE      /api/years/{id}
+ *   GET/POST    /api/levels               Niveaux (L1, L2, M1…)
+ *   PUT/DELETE  /api/levels/{id}
+ *
+ * Étudiants :
+ *   GET    /api/students                  Liste
  *   GET    /api/students/{id}             Un étudiant
  *   POST   /api/students                  Créer un étudiant
  *   PUT    /api/students/{id}             Modifier un étudiant
@@ -11,6 +22,20 @@
  *   GET    /api/students/{id}/photo       Renvoie la photo JPEG
  *   PUT    /api/students/{id}/photo       Enregistre une photo (multipart ou base64)
  *   DELETE /api/students/{id}/photo       Supprime la photo
+ *
+ * Inscriptions :
+ *   GET    /api/inscriptions              Liste (filtre ?annee={id})
+ *   POST   /api/inscriptions              Créer une inscription
+ *   PUT    /api/inscriptions/{id}         Modifier
+ *   DELETE /api/inscriptions/{id}         Supprimer
+ *
+ * Configuration souple (JSON) :
+ *   GET/PUT  /api/templates               Modèles de documents (carte, certificat)
+ *   GET/PUT  /api/settings/{key}          Paramètres (certificats, année active…)
+ *   GET/PUT  /api/profiles                Profils de modèles enregistrés
+ *   GET      /api/registry                Registre des certificats délivrés
+ *
+ * Import :
  *   POST   /api/import                    Import du JSON exporté par l'application
  *
  * Sécurité : requêtes préparées PDO partout, aucune concaténation SQL.
@@ -123,6 +148,316 @@ $path   = preg_replace('#^.*?/api#', '/api', $path) ?? $path;
 $path   = rtrim($path, '/');
 
 $pdo = db($config);
+
+// --- Configuration souple : lecture / écriture de JSON --------------
+/**
+ * Renvoie le contenu JSON d'une ligne de `app_setting`, ou `$default`.
+ */
+function readSetting(PDO $pdo, string $key, mixed $default = null): mixed
+{
+    $stmt = $pdo->prepare('SELECT payload FROM app_setting WHERE setting_key = ?');
+    $stmt->execute([$key]);
+    $raw = $stmt->fetchColumn();
+    if ($raw === false) {
+        return $default;
+    }
+    $decoded = json_decode((string) $raw, true);
+    return $decoded === null ? $default : $decoded;
+}
+
+/** Enregistre (ou remplace) le contenu JSON d'une ligne de `app_setting`. */
+function writeSetting(PDO $pdo, string $key, mixed $value): void
+{
+    $stmt = $pdo->prepare(
+        'INSERT INTO app_setting (setting_key, payload) VALUES (:k, :p)
+         ON DUPLICATE KEY UPDATE payload = VALUES(payload)'
+    );
+    $stmt->execute([
+        ':k' => $key,
+        ':p' => json_encode($value, JSON_UNESCAPED_UNICODE),
+    ]);
+}
+
+// --- GET /api/state -------------------------------------------------
+// État complet de l'application : tout ce que le front stockait en
+// localStorage, en une seule requête (au démarrage).
+if ($method === 'GET' && $path === '/api/state') {
+    $state = [
+        'database' => [
+            'annees'    => $pdo->query('SELECT id, annee FROM annee_universitaire ORDER BY annee')->fetchAll(),
+            'facultes'  => $pdo->query('SELECT id, faculte, logo FROM faculte ORDER BY faculte')->fetchAll(),
+            'domaines'  => $pdo->query('SELECT id, domaine, id_faculte AS idFaculte FROM domaine ORDER BY domaine')->fetchAll(),
+            'mentions'  => $pdo->query('SELECT id, mention, id_domaine AS idDomaine FROM mention ORDER BY mention')->fetchAll(),
+            'niveaux'   => $pdo->query('SELECT id, niveau, grade FROM niveau ORDER BY id')->fetchAll(),
+            'parcours'  => $pdo->query('SELECT id, parcours, id_mention AS idMention, id_niveau AS idNiveau FROM parcours ORDER BY parcours')->fetchAll(),
+            'etudiants' => $pdo->query(
+                'SELECT id, nom, prenom,
+                        DATE_FORMAT(date_naissance, "%Y-%m-%d") AS dateNaissance,
+                        lieu_naissance AS lieuNaissance, sexe, telephone,
+                        adresse, email, numero_cin AS numeroCin,
+                        DATE_FORMAT(date_cin, "%Y-%m-%d") AS dateCin,
+                        lieu_delivrance AS lieuDelivrance, nationalite,
+                        nom_pere AS nomPere, nom_mere AS nomMere
+                 FROM etudiant ORDER BY nom, prenom'
+            )->fetchAll(),
+            'inscriptions' => $pdo->query(
+                'SELECT id, id_etudiant AS idEtudiant, id_niveau AS idNiveau,
+                        id_annee AS idAnnee, id_mention AS idMention,
+                        id_parcours AS idParcours, num_inscription AS numInscription,
+                        num_inscription_pedagogique AS numInscriptionPedagogique,
+                        reference, custom_values AS customValues,
+                        numero_certificat AS numeroCertificat,
+                        DATE_FORMAT(date_delivrance, "%Y-%m-%d") AS dateDelivrance,
+                        certificate_token AS certificateToken
+                 FROM inscription ORDER BY id'
+            )->fetchAll(),
+        ],
+        'templates'     => readSetting($pdo, 'document_templates', null),
+        'certSettings'  => readSetting($pdo, 'certificate_settings', null),
+        'activeAnnee'   => readSetting($pdo, 'active_annee', null),
+        'profiles'      => readSetting($pdo, 'saved_profiles', []),
+        'registry'      => readSetting($pdo, 'certificate_registry', []),
+    ];
+    foreach ($state['database']['inscriptions'] as &$row) {
+        $row['customValues'] = $row['customValues']
+            ? (json_decode((string) $row['customValues'], true) ?: new stdClass())
+            : new stdClass();
+    }
+    unset($row);
+    ok($state);
+}
+
+// --- GET/PUT /api/templates -----------------------------------------
+if ($path === '/api/templates') {
+    if ($method === 'GET') {
+        ok(readSetting($pdo, 'document_templates', new stdClass()));
+    }
+    if ($method === 'PUT' || $method === 'POST') {
+        $in = body();
+        if (!isset($in['carte']) && !isset($in['certificat'])) {
+            fail('Objet attendu : { carte: {...}, certificat: {...} }.');
+        }
+        writeSetting($pdo, 'document_templates', $in);
+        audit($pdo, 'update', 'document_templates', null);
+        ok(['ok' => true]);
+    }
+}
+
+// --- GET/PUT /api/settings/{key} ------------------------------------
+if (preg_match('#^/api/settings/([a-z_]+)$#', $path, $m)) {
+    $key = $m[1];
+    if ($method === 'GET') {
+        ok(readSetting($pdo, $key, null));
+    }
+    if ($method === 'PUT' || $method === 'POST') {
+        writeSetting($pdo, $key, body());
+        audit($pdo, 'update', 'setting:' . $key, null);
+        ok(['ok' => true]);
+    }
+}
+
+// --- GET/PUT /api/profiles ------------------------------------------
+if ($path === '/api/profiles') {
+    if ($method === 'GET') {
+        ok(readSetting($pdo, 'saved_profiles', []));
+    }
+    if ($method === 'PUT' || $method === 'POST') {
+        $in = body();
+        if (!is_array($in)) {
+            fail('Tableau de profils attendu.');
+        }
+        writeSetting($pdo, 'saved_profiles', $in);
+        audit($pdo, 'update', 'saved_profiles', null);
+        ok(['ok' => true]);
+    }
+}
+
+// --- GET /api/registry ----------------------------------------------
+if ($method === 'GET' && $path === '/api/registry') {
+    ok(readSetting($pdo, 'certificate_registry', []));
+}
+
+// --- Référentiel : années -------------------------------------------
+if ($path === '/api/years') {
+    if ($method === 'GET') {
+        ok($pdo->query('SELECT id, annee FROM annee_universitaire ORDER BY annee')->fetchAll());
+    }
+    if ($method === 'POST') {
+        $annee = trim((string) (body()['annee'] ?? ''));
+        if (!preg_match('/^\d{4}-\d{4}$/', $annee)) {
+            fail('Format attendu : AAAA-AAAA (ex. 2025-2026).');
+        }
+        $stmt = $pdo->prepare('INSERT INTO annee_universitaire (annee) VALUES (?)');
+        $stmt->execute([$annee]);
+        $id = (int) $pdo->lastInsertId();
+        audit($pdo, 'insert', 'annee_universitaire', $id, ['annee' => $annee]);
+        ok(['id' => $id, 'annee' => $annee], 201);
+    }
+}
+if (preg_match('#^/api/years/(\d+)$#', $path, $m) && $method === 'DELETE') {
+    $stmt = $pdo->prepare('DELETE FROM annee_universitaire WHERE id = ?');
+    $stmt->execute([(int) $m[1]]);
+    audit($pdo, 'delete', 'annee_universitaire', (int) $m[1]);
+    ok(['ok' => true]);
+}
+
+// --- Référentiel : niveaux ------------------------------------------
+if ($path === '/api/levels') {
+    if ($method === 'GET') {
+        ok($pdo->query('SELECT id, niveau, grade FROM niveau ORDER BY id')->fetchAll());
+    }
+    if ($method === 'POST') {
+        $in = body();
+        $niveau = trim((string) ($in['niveau'] ?? ''));
+        if ($niveau === '') {
+            fail('Le champ « niveau » est obligatoire.');
+        }
+        $stmt = $pdo->prepare('INSERT INTO niveau (niveau, grade) VALUES (?, ?)');
+        $stmt->execute([$niveau, (string) ($in['grade'] ?? '')]);
+        $id = (int) $pdo->lastInsertId();
+        audit($pdo, 'insert', 'niveau', $id);
+        ok(['id' => $id], 201);
+    }
+}
+if (preg_match('#^/api/levels/(\d+)$#', $path, $m)) {
+    $id = (int) $m[1];
+    if ($method === 'PUT') {
+        $in = body();
+        $stmt = $pdo->prepare('UPDATE niveau SET niveau = ?, grade = ? WHERE id = ?');
+        $stmt->execute([
+            (string) ($in['niveau'] ?? ''),
+            (string) ($in['grade'] ?? ''),
+            $id,
+        ]);
+        audit($pdo, 'update', 'niveau', $id);
+        ok(['ok' => true]);
+    }
+    if ($method === 'DELETE') {
+        $stmt = $pdo->prepare('DELETE FROM niveau WHERE id = ?');
+        $stmt->execute([$id]);
+        audit($pdo, 'delete', 'niveau', $id);
+        ok(['ok' => true]);
+    }
+}
+
+// --- Inscriptions ---------------------------------------------------
+if ($path === '/api/inscriptions') {
+    if ($method === 'GET') {
+        $annee = isset($_GET['annee']) ? (int) $_GET['annee'] : 0;
+        $sql = 'SELECT id, id_etudiant AS idEtudiant, id_niveau AS idNiveau,
+                       id_annee AS idAnnee, id_mention AS idMention,
+                       id_parcours AS idParcours, num_inscription AS numInscription,
+                       num_inscription_pedagogique AS numInscriptionPedagogique,
+                       reference, custom_values AS customValues,
+                       numero_certificat AS numeroCertificat,
+                       DATE_FORMAT(date_delivrance, "%Y-%m-%d") AS dateDelivrance,
+                       certificate_token AS certificateToken
+                FROM inscription';
+        $params = [];
+        if ($annee > 0) {
+            $sql .= ' WHERE id_annee = ?';
+            $params[] = $annee;
+        }
+        $sql .= ' ORDER BY id';
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll();
+        foreach ($rows as &$row) {
+            $row['customValues'] = $row['customValues']
+                ? (json_decode((string) $row['customValues'], true) ?: new stdClass())
+                : new stdClass();
+        }
+        unset($row);
+        ok($rows);
+    }
+    if ($method === 'POST') {
+        $in = body();
+        foreach (['idEtudiant', 'idNiveau', 'idAnnee', 'idMention'] as $required) {
+            if (empty($in[$required])) {
+                fail("Le champ « $required » est obligatoire.");
+            }
+        }
+        $stmt = $pdo->prepare(
+            'INSERT INTO inscription
+                (id_etudiant, id_niveau, id_annee, id_mention, id_parcours,
+                 num_inscription, num_inscription_pedagogique, reference,
+                 custom_values, numero_certificat, date_delivrance,
+                 certificate_token)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
+        );
+        $stmt->execute([
+            (int) $in['idEtudiant'],
+            (int) $in['idNiveau'],
+            (int) $in['idAnnee'],
+            (int) $in['idMention'],
+            !empty($in['idParcours']) ? (int) $in['idParcours'] : null,
+            (string) ($in['numInscription'] ?? ''),
+            (string) ($in['numInscriptionPedagogique'] ?? ''),
+            (string) ($in['reference'] ?? ''),
+            !empty($in['customValues'])
+                ? json_encode($in['customValues'], JSON_UNESCAPED_UNICODE)
+                : null,
+            (string) ($in['numeroCertificat'] ?? ''),
+            sqlDate($in['dateDelivrance'] ?? null),
+            (string) ($in['certificateToken'] ?? ''),
+        ]);
+        $id = (int) $pdo->lastInsertId();
+        audit($pdo, 'insert', 'inscription', $id);
+        ok(['id' => $id], 201);
+    }
+}
+if (preg_match('#^/api/inscriptions/(\d+)$#', $path, $m)) {
+    $id = (int) $m[1];
+    if ($method === 'PUT') {
+        $in = body();
+        $sets = [];
+        $params = [];
+        $map = [
+            'idNiveau' => 'id_niveau',
+            'idAnnee' => 'id_annee',
+            'idMention' => 'id_mention',
+            'numInscription' => 'num_inscription',
+            'numInscriptionPedagogique' => 'num_inscription_pedagogique',
+            'reference' => 'reference',
+            'numeroCertificat' => 'numero_certificat',
+            'certificateToken' => 'certificate_token',
+        ];
+        foreach ($map as $jsKey => $col) {
+            if (array_key_exists($jsKey, $in)) {
+                $sets[] = "$col = :$col";
+                $params[":$col"] = is_int($in[$jsKey]) ? $in[$jsKey] : (string) $in[$jsKey];
+            }
+        }
+        if (array_key_exists('idParcours', $in)) {
+            $sets[] = 'id_parcours = :id_parcours';
+            $params[':id_parcours'] = !empty($in['idParcours']) ? (int) $in['idParcours'] : null;
+        }
+        if (array_key_exists('dateDelivrance', $in)) {
+            $sets[] = 'date_delivrance = :date_delivrance';
+            $params[':date_delivrance'] = sqlDate($in['dateDelivrance']);
+        }
+        if (array_key_exists('customValues', $in)) {
+            $sets[] = 'custom_values = :custom_values';
+            $params[':custom_values'] = !empty($in['customValues'])
+                ? json_encode($in['customValues'], JSON_UNESCAPED_UNICODE)
+                : null;
+        }
+        if (!$sets) {
+            fail('Aucun champ à mettre à jour.');
+        }
+        $params[':id'] = $id;
+        $stmt = $pdo->prepare('UPDATE inscription SET ' . implode(', ', $sets) . ' WHERE id = :id');
+        $stmt->execute($params);
+        audit($pdo, 'update', 'inscription', $id);
+        ok(['ok' => true]);
+    }
+    if ($method === 'DELETE') {
+        $stmt = $pdo->prepare('DELETE FROM inscription WHERE id = ?');
+        $stmt->execute([$id]);
+        audit($pdo, 'delete', 'inscription', $id);
+        ok(['ok' => true]);
+    }
+}
 
 // --- GET /api/bootstrap ---------------------------------------------
 if ($method === 'GET' && $path === '/api/bootstrap') {
