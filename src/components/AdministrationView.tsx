@@ -61,6 +61,7 @@ import {
 } from './CertificateTemplateEditor';
 import { PageElementToolbar } from './PageElementToolbar';
 import { StudentCardDocument } from './StudentCardDocument';
+import { StudentCardPreview } from './StudentCardPreview';
 import { StudentCardPrintSheets } from './StudentCardPrintSheets';
 
 const BODY_TO_TOOLBAR_FONT: Record<BodyFontFamily, string> = {
@@ -1296,21 +1297,13 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                   Aperçu de la carte
                   <span className="font-normal text-slate-500">· temps réel</span>
                 </div>
-                <div className="flex items-center justify-center gap-2 overflow-x-auto rounded bg-slate-100/80 p-2">
-                  <StudentCardDocument
+                <div className="rounded bg-slate-100/80 p-2">
+                  <StudentCardPreview
                     record={sample}
                     template={template}
-                    side="front"
-                    scale={0.62}
+                    showBack={showBack}
+                    maxHeightPx={180}
                   />
-                  {showBack && (
-                    <StudentCardDocument
-                      record={sample}
-                      template={template}
-                      side="back"
-                      scale={0.62}
-                    />
-                  )}
                 </div>
                 <p className="mt-1.5 text-[10px] text-slate-500">
                   {showBack ? 'Recto & verso' : 'Recto'} · CR80 85,6 × 54 mm
@@ -1648,15 +1641,23 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       template={template}
                       fillSheet
                     />
-                  ) : (
+                  ) : interactivePreview ? (
                     <StudentCardDocument
                       record={sample}
                       template={template}
                       side={showBack ? 'both' : 'front'}
-                      onSelectZone={
-                        interactivePreview ? handleZoneSelect : undefined
-                      }
-                      activeZone={interactivePreview ? activeZone : null}
+                      onSelectZone={handleZoneSelect}
+                      activeZone={activeZone}
+                    />
+                  ) : (
+                    // Aperçu non interactif : rendu responsive, recto et verso
+                    // côte à côte, qui tient dans la largeur d'un mobile
+                    // (la carte seule mesure 171,2 mm, soit ~647 px).
+                    <StudentCardPreview
+                      record={sample}
+                      template={template}
+                      showBack={showBack}
+                      maxHeightPx={320}
                     />
                   )}
                 </div>
