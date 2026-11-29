@@ -1722,6 +1722,9 @@ function baseDocumentTemplate(kind: DocumentKind): DocumentTemplate {
       perSheet: 4,
       cutLine: true,
       marginMm: 12,
+      // Les cartes sont légèrement réduites si nécessaire pour tenir sur la
+      // feuille (indispensable pour 5 cartes et plus par page).
+      sizeToSheet: true,
       showPhoto: true,
       photoHint: 'Photo non fournie',
       photoPosition: 'left',

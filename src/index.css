@@ -178,6 +178,13 @@
   min-width: 85.6mm;
 }
 
+/* Planche réduite : la cellule garde la taille exacte passée en style inline,
+   la carte elle-même étant mise à l'échelle par transform. */
+.card-cell[style*='width'] {
+  min-width: 0;
+  min-height: 0;
+}
+
 .card-cell-caption {
   margin-top: 1mm;
   font-size: 8px;
