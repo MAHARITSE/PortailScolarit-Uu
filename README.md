@@ -37,3 +37,27 @@ Points importants :
 - **SPA fallback** : géré par `wrangler.jsonc`. **Ne pas ajouter de `public/_redirects` avec `/* /index.html 200`** : l'API Workers Assets le rejette (`Infinite loop detected`, code `100324`) et fait échouer le déploiement.
 - **Variables d'environnement** : aucune n'est requise. `GEMINI_API_KEY` (voir `.env.example`) n'est pas utilisée par le code.
 - Les assets statiques sont référencés en chemins absolus (`/assets/...`) : le site doit être servi à la racine du domaine, pas dans un sous-dossier.
+
+## Vérifier que le site déployé est à jour
+
+Après une fusion sur `main`, Cloudflare Workers Builds reconstruit et redéploie
+automatiquement. Pour vérifier quelle version est réellement en ligne :
+
+1. **GitHub** → onglet *Actions* / checks du commit `main` : le check
+   `Workers Builds: portailscolarit-uu` doit être **vert**.
+2. **Cloudflare** → *Workers & Pages* → `portailscolarit-uu` → *Déploiements* :
+   le déploiement le plus récent doit correspondre au **dernier commit de
+   `main`** (et non à un commit plus ancien).
+3. Dans l'application, l'onglet **Certificats de scolarité** doit afficher les
+   boutons **« Cartes (n) »** et **« Toutes les cartes (n) »**. Si ces boutons
+   sont absents, le site sert une ancienne version : relancer le déploiement.
+
+**Si un déploiement semble bloqué** sur un ancien commit (« Déployé
+manuellement ») : bouton *Réessayer de générer le déploiement*, ou pousser un
+nouveau commit sur `main` pour redéclencher le build.
+
+> L'étape « Installation » échoue en quelques secondes avec
+> `lockfile had changes, but lockfile is frozen` quand le builder compile un
+> commit **antérieur** à la suppression de `bun.lock`. C'est un symptôme de
+> version obsolète, pas du code actuel : voir la section « Gestionnaire de
+> paquets » ci-dessus.
