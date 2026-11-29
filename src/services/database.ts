@@ -1717,9 +1717,11 @@ function baseDocumentTemplate(kind: DocumentKind): DocumentTemplate {
     },
     card: {
       printMode: 'fold',
-      // Impression multiple par défaut : 4 cartes par feuille A4 (grille 2 × 2)
+      // Impression multiple par défaut : 5 cartes par feuille A4. C'est le
+      // maximum physique d'une A4 portrait en recto/verso côte à côte
+      // (5 rangées de 54 mm), les cartes étant réduites à ~97 %.
       sheetLayout: 'sheet',
-      perSheet: 4,
+      perSheet: 5,
       cutLine: true,
       marginMm: 12,
       // Les cartes sont légèrement réduites si nécessaire pour tenir sur la
@@ -1886,6 +1888,31 @@ export function mergeDocumentTemplate(
   return merged;
 }
 
+/**
+ * Migration de l'ancien défaut d'impression des cartes : 4 cartes par feuille
+ * (grille 2 × 2) -> 5 cartes (maximum physique d'une A4 en recto/verso côte à
+ * côte). Sans cette migration, un poste déjà utilisé restait bloqué à 4 cartes
+ * par feuille : l'aperçu comme l'impression n'en affichaient que 4, malgré la
+ * mise à jour.
+ *
+ * Seuls les modèles restés strictement sur l'ancien défaut sont migrés. Toute
+ * personnalisation (autre nombre, taille réelle, marge, mode paire…) est
+ * respectée : la fonction renvoie alors l'objet d'origine, à l'identique.
+ */
+export function migrateCardPrintDefaults(
+  card: DocumentTemplate['card']
+): DocumentTemplate['card'] {
+  const untouchedDefaultV1 =
+    card.perSheet === 4 &&
+    (card.printMode ?? 'fold') === 'fold' &&
+    (card.sheetLayout ?? 'sheet') === 'sheet' &&
+    card.marginMm === 12 &&
+    card.cutLine === true &&
+    card.sizeToSheet !== false;
+  if (!untouchedDefaultV1) return card;
+  return { ...card, perSheet: 5 };
+}
+
 export function loadDocumentTemplates(): DocumentTemplates {
   try {
     if (typeof localStorage === 'undefined') return structuredClone(DEFAULT_DOCUMENT_TEMPLATES);
@@ -1912,6 +1939,13 @@ export function loadDocumentTemplates(): DocumentTemplates {
         twoUpLayout: 'stacked',
         duplicateSame: false,
       };
+      saveDocumentTemplates({ certificat, carte });
+    }
+
+    // Migration de l'ancien défaut d'impression des cartes (4 -> 5).
+    const migratedCard = migrateCardPrintDefaults(carte.card);
+    if (migratedCard !== carte.card) {
+      carte.card = migratedCard;
       saveDocumentTemplates({ certificat, carte });
     }
     return { certificat, carte };
