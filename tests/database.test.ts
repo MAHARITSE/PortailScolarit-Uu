@@ -751,6 +751,37 @@ describe('Impression multiple des cartes sur une feuille A4', () => {
     }
   });
 
+  it('garde une marge d’impression suffisante pour 5 cartes (pas de 5e carte perdue)', () => {
+    // Régression : avec 5 cartes, il ne restait que 0,48 mm au-delà du minimum
+    // garanti. L'arrondi au pixel du navigateur (et la zone non imprimable de
+    // l'imprimante) faisait basculer la 5e rangée sur une 2e page : la feuille
+    // semblait n'en contenir que 4.
+    for (const perSheet of [5, 6, 8, 10] as const) {
+      for (const printMode of ['fold', 'side'] as const) {
+        const tpl = mergeDocumentTemplate('carte', {
+          card: { printMode, perSheet },
+        } as never);
+        const m = computeCardPrintMetrics(tpl, perSheet);
+        const blockHeight =
+          m.rows * m.cardHeightMm + (m.rows - 1) * m.gapYMm;
+        const blockWidth =
+          (printMode === 'fold' ? 2 : 1) * m.columns * m.cardWidthMm +
+          (m.columns - 1) * m.gapXMm;
+        const marginY = (m.sheetHeightMm - blockHeight) / 2;
+        const marginX = (m.sheetWidthMm - blockWidth) / 2;
+
+        assert.ok(
+          marginY >= 6,
+          `Marge verticale insuffisante (${marginY.toFixed(2)} mm) pour ${perSheet} cartes en ${printMode}`
+        );
+        assert.ok(
+          marginX >= 2,
+          `Marge horizontale insuffisante (${marginX.toFixed(2)} mm) pour ${perSheet} cartes en ${printMode}`
+        );
+      }
+    }
+  });
+
   it('imprime 5 cartes par feuille A4 (recto/verso côte à côte)', () => {
     const fold = mergeDocumentTemplate('carte', {
       card: { printMode: 'fold', perSheet: 5 },

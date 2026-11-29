@@ -19,6 +19,17 @@ const CARD_GAP_X_MM = 5;
 const CARD_GAP_Y_MM = 5;
 /** Marge d'impression minimale garantie sur une planche (mm). */
 const MIN_SHEET_MARGIN_MM = 5;
+/**
+ * Tolérance de sécurité d'impression (mm).
+ *
+ * Les dimensions sont calculées en millimètres puis rendues par le navigateur,
+ * qui les arrondit au pixel (et l'imprimante applique sa propre zone non
+ * imprimable). Avec une marge résiduelle quasi nulle, la dernière rangée peut
+ * basculer sur une seconde page : la feuille semble alors n'en contenir que 4
+ * au lieu de 5. On réserve donc une petite réserve pour que la dernière
+ * rangée tienne toujours.
+ */
+const PRINT_SAFETY_MM = 2;
 
 export interface CardSheetMetrics {
   /** Mode choisi : planche de plusieurs cartes, ou paire recto/verso seule */
@@ -46,6 +57,18 @@ export interface CardSheetMetrics {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/**
+ * Arrondi vers le bas à 0,01 mm.
+ *
+ * Utilisé pour les marges (padding) : arrondir au plus proche pouvait produire
+ * 6,88 mm au lieu de 6,872 mm, soit un dépassement de 0,02 mm — assez pour
+ * faire déborder la dernière rangée sur une seconde page. Arrondir vers le bas
+ * garantit que le bloc reste toujours contenu dans la feuille.
+ */
+function floor2(value: number): number {
+  return Math.floor(value * 100) / 100;
 }
 
 export function clampCardPerSheet(value: unknown): CardPerSheetCount {
@@ -158,8 +181,10 @@ export function computeCardPrintMetrics(
       ? grid.columns * 2 * CARD_MM.width + (grid.columns - 1) * CARD_GAP_X_MM
       : blockWidthMm;
 
-  const maxBlockWidthMm = sheetWidthMm - 2 * MIN_SHEET_MARGIN_MM;
-  const maxBlockHeightMm = sheetHeightMm - 2 * MIN_SHEET_MARGIN_MM;
+  const maxBlockWidthMm =
+    sheetWidthMm - 2 * (MIN_SHEET_MARGIN_MM + PRINT_SAFETY_MM);
+  const maxBlockHeightMm =
+    sheetHeightMm - 2 * (MIN_SHEET_MARGIN_MM + PRINT_SAFETY_MM);
 
   const widthScale =
     visualColumnsWidthMm > 0 ? maxBlockWidthMm / visualColumnsWidthMm : 1;
@@ -196,8 +221,8 @@ export function computeCardPrintMetrics(
       gapYMm: scaledGapYMm,
       sheetWidthMm,
       sheetHeightMm,
-      paddingXMm: round2((sheetWidthMm - scaledBlockWidthMm) / 2),
-      paddingYMm: round2((sheetHeightMm - scaledBlockHeightMm) / 2),
+      paddingXMm: floor2((sheetWidthMm - scaledBlockWidthMm) / 2),
+      paddingYMm: floor2((sheetHeightMm - scaledBlockHeightMm) / 2),
       scale,
       cardWidthMm,
       cardHeightMm,
@@ -213,17 +238,21 @@ export function computeCardPrintMetrics(
     gapYMm,
     sheetWidthMm,
     sheetHeightMm,
-    paddingXMm: Math.min(
-      maxMargin,
-      Math.max(minMargin, (sheetWidthMm - blockWidthFullMm) / 2)
+    paddingXMm: floor2(
+      Math.min(
+        maxMargin,
+        Math.max(minMargin, (sheetWidthMm - blockWidthFullMm) / 2)
+      )
     ),
     // Le bloc de cartes est centré verticalement sur la feuille. La marge
     // demandée est un plafond : elle est réduite (jusqu'à 0) lorsque les
     // rangées occupent toute la hauteur, pour que la feuille soit remplie
     // sans jamais déborder sur une page suivante.
-    paddingYMm: Math.max(
-      0,
-      Math.min(maxMargin, (sheetHeightMm - blockHeightMm) / 2)
+    paddingYMm: floor2(
+      Math.max(
+        0,
+        Math.min(maxMargin, (sheetHeightMm - blockHeightMm) / 2)
+      )
     ),
     scale: 1,
     cardWidthMm: CARD_MM.width,

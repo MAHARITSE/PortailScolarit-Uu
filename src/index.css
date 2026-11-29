@@ -304,10 +304,16 @@
      remplacement des paddings en impression. */
   .card-sheet-grid {
     width: 210mm !important;
-    height: 286mm !important;
+    /* 1px de moins que la zone utile : le navigateur arrondit les mm au
+       pixel, et un débordement d'un seul pixel suffit à faire basculer la
+       dernière rangée sur une seconde page (5 cartes -> 4). */
+    height: calc(286mm - 1px) !important;
+    max-height: calc(286mm - 1px) !important;
     min-height: 0 !important;
     padding: var(--card-pad-y, 12mm) var(--card-pad-x, 12mm) !important;
     overflow: hidden !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
   .card-grid {
