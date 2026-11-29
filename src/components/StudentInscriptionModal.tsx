@@ -40,6 +40,7 @@ import {
   ScolariteDatabase,
   StudentAssistedSuggestion,
 } from '../types/scolarite';
+import { StudentPhotoField } from './StudentPhotoField';
 
 interface StudentInscriptionModalProps {
   db: ScolariteDatabase;
@@ -140,6 +141,9 @@ export function StudentInscriptionModal({
   );
   const [nomMere, setNomMere] = useState(
     activeEditing?.nomMere ?? initialStudent?.nomMere ?? ''
+  );
+  const [photo, setPhoto] = useState(
+    activeEditing?.photo ?? initialStudent?.photo ?? ''
   );
 
   const [reference, setReference] = useState(activeEditing?.reference ?? '');
@@ -312,6 +316,7 @@ export function StudentInscriptionModal({
     setNationalite(stu.nationalite || 'MALAGASY');
     setNomPere(stu.nomPere);
     setNomMere(stu.nomMere);
+    setPhoto(stu.photo ?? '');
 
     if (suggestion.lastInscription?.customValues) {
       setCustomValues({ ...suggestion.lastInscription.customValues });
@@ -369,6 +374,7 @@ export function StudentInscriptionModal({
     setNationalite('MALAGASY');
     setNomPere('');
     setNomMere('');
+    setPhoto('');
     setCustomValues({});
 
     setReference('');
@@ -409,6 +415,7 @@ export function StudentInscriptionModal({
     setNationalite(ins.nationalite || 'MALAGASY');
     setNomPere(ins.nomPere);
     setNomMere(ins.nomMere);
+    setPhoto(ins.photo ?? '');
 
     setReference(ins.reference);
     setNumInscription(ins.numInscription);
@@ -731,6 +738,7 @@ export function StudentInscriptionModal({
         (x) => x.id === activeEditing.idEtudiant
       );
       if (etIdx !== -1) {
+        const cleanedPhoto = photo.trim();
         next.etudiants[etIdx] = {
           ...next.etudiants[etIdx],
           nom: cleanedNom,
@@ -747,6 +755,7 @@ export function StudentInscriptionModal({
           nationalite: nationalite.trim() || 'MALAGASY',
           nomPere: nomPere.trim(),
           nomMere: nomMere.trim(),
+          photo: cleanedPhoto || undefined,
         };
       }
       const insIdx = next.inscriptions.findIndex(
@@ -787,6 +796,7 @@ export function StudentInscriptionModal({
         (x) => x.id === selectedExistingId
       );
       if (etIdx !== -1) {
+        const cleanedPhoto = photo.trim();
         next.etudiants[etIdx] = {
           ...next.etudiants[etIdx],
           nom: cleanedNom,
@@ -803,6 +813,7 @@ export function StudentInscriptionModal({
           nationalite: nationalite.trim() || 'MALAGASY',
           nomPere: nomPere.trim(),
           nomMere: nomMere.trim(),
+          photo: cleanedPhoto || undefined,
         };
       }
       const reinscriptionId = getNextId(next.inscriptions);
@@ -831,6 +842,7 @@ export function StudentInscriptionModal({
     }
 
     const newEtudiantId = getNextId(next.etudiants);
+    const cleanedPhoto = photo.trim();
     const newEtudiant: Etudiant = {
       id: newEtudiantId,
       nom: cleanedNom,
@@ -847,6 +859,7 @@ export function StudentInscriptionModal({
       nationalite: nationalite.trim() || 'MALAGASY',
       nomPere: nomPere.trim(),
       nomMere: nomMere.trim(),
+      ...(cleanedPhoto ? { photo: cleanedPhoto } : {}),
     };
     next.etudiants.push(newEtudiant);
 
@@ -1218,6 +1231,13 @@ export function StudentInscriptionModal({
                 </span>
               )}
             </div>
+
+            <StudentPhotoField
+              value={photo}
+              studentName={`${nom} ${prenom}`}
+              onChange={setPhoto}
+              compact
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Champ NOM avec autocomplétion basée sur la dernière inscription */}

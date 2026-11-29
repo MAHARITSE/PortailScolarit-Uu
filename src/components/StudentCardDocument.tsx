@@ -166,7 +166,7 @@ export function StudentCardDocument({
         <img
           src={record.photo}
           alt={`Photo de ${record.nom}`}
-          className="w-full h-full object-cover"
+          className="w-full h-full object-cover object-top"
         />
       ) : (
         <span className="text-[4.6pt] text-slate-400 px-[1mm] leading-tight">

@@ -2332,6 +2332,7 @@ export function mergeDuplicateStudents(
   if (!keep.lieuDelivrance.trim() && rem.lieuDelivrance.trim()) keep.lieuDelivrance = rem.lieuDelivrance;
   if (!keep.nomPere.trim() && rem.nomPere.trim()) keep.nomPere = rem.nomPere;
   if (!keep.nomMere.trim() && rem.nomMere.trim()) keep.nomMere = rem.nomMere;
+  if (!keep.photo?.trim() && rem.photo?.trim()) keep.photo = rem.photo;
 
   // Re-link inscriptions from removeId to keepId
   for (const ins of nextDb.inscriptions) {
@@ -2342,6 +2343,30 @@ export function mergeDuplicateStudents(
 
   nextDb.etudiants = nextDb.etudiants.filter((e) => e.id !== removeId);
   return nextDb;
+}
+
+/**
+ * Met à jour ou supprime (chaîne vide) la photo d'identité d'un étudiant.
+ */
+export function updateStudentPhoto(
+  db: ScolariteDatabase,
+  etudiantId: number,
+  photo: string
+): ScolariteDatabase {
+  const cleaned = photo.trim();
+  const exists = db.etudiants.some((e) => e.id === etudiantId);
+  if (!exists) return db;
+  return {
+    ...db,
+    etudiants: db.etudiants.map((e) => {
+      if (e.id !== etudiantId) return e;
+      if (!cleaned) {
+        const { photo: _removed, ...rest } = e;
+        return rest;
+      }
+      return { ...e, photo: cleaned };
+    }),
+  };
 }
 
 export function getDependencyInfo(

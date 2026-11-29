@@ -1,14 +1,12 @@
-import { ChangeEvent, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
   CreditCard,
   FileCheck2,
   GraduationCap,
-  ImagePlus,
   Pencil,
   Phone,
-  Printer,
   RefreshCw,
   User,
   X,
@@ -20,10 +18,11 @@ import {
   getBirthdateAnomalyReason,
   loadDocumentTemplates,
   normalizeSex,
+  updateStudentPhoto,
 } from '../services/database';
 import { EnrichedInscription, Etudiant, ScolariteDatabase } from '../types/scolarite';
-import { StudentCardDocument } from './StudentCardDocument';
 import { StudentCardPrintSheets } from './StudentCardPrintSheets';
+import { StudentPhotoField } from './StudentPhotoField';
 
 interface StudentDetailModalProps {
   db: ScolariteDatabase;
@@ -48,7 +47,6 @@ export function StudentDetailModal({
   onUpdateDb,
 }: StudentDetailModalProps) {
   const [cardPrint, setCardPrint] = useState<EnrichedInscription | null>(null);
-  const [photoError, setPhotoError] = useState<string>('');
   const docTemplates = useMemo(() => loadDocumentTemplates(), []);
   const etudiant: Etudiant | undefined = useMemo(
     () => db.etudiants.find((e) => e.id === etudiantId),
@@ -69,38 +67,15 @@ export function StudentDetailModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose, cardPrint]);
 
-  const handlePhotoChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !onUpdateDb) return;
-    if (!file.type.startsWith('image/')) {
-      setPhotoError('Fichier image attendu (JPG, PNG…).');
-      return;
-    }
-    try {
-      // Redimensionnement pour rester dans le quota de stockage local
-      const bitmap = await createImageBitmap(file);
-      const maxSize = 420;
-      const scale = Math.min(1, maxSize / Math.max(bitmap.width, bitmap.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(bitmap.width * scale);
-      canvas.height = Math.round(bitmap.height * scale);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('canvas');
-      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
-
-      const nextDb: ScolariteDatabase = {
-        ...db,
-        etudiants: db.etudiants.map((item) =>
-          item.id === etudiantId ? { ...item, photo: dataUrl } : item
-        ),
-      };
-      onUpdateDb(nextDb, 'Photo d’identité enregistrée.');
-      setPhotoError('');
-    } catch {
-      setPhotoError('Impossible de lire cette image.');
-    }
+  const handlePhotoUpdate = (nextDataUrl: string) => {
+    if (!onUpdateDb) return;
+    const nextDb = updateStudentPhoto(db, etudiantId, nextDataUrl);
+    onUpdateDb(
+      nextDb,
+      nextDataUrl
+        ? 'Photo d’identité enregistrée.'
+        : 'Photo d’identité supprimée.'
+    );
   };
 
   useEffect(() => {
@@ -139,15 +114,23 @@ export function StudentDetailModal({
         {/* Header */}
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 flex items-start justify-between gap-2.5 sm:gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shrink-0 font-bold text-sm ${
-                sexNorm === 'F'
-                  ? 'bg-pink-50 text-pink-700 border border-pink-200'
-                  : 'bg-blue-50 text-blue-700 border border-blue-200'
-              }`}
-            >
-              {etudiant.nom.slice(0, 2).toUpperCase()}
-            </div>
+            {etudiant.photo ? (
+              <img
+                src={etudiant.photo}
+                alt={`Photo de ${etudiant.nom} ${etudiant.prenom}`}
+                className="w-11 h-11 sm:w-12 sm:h-12 rounded-full object-cover object-top shrink-0 border border-slate-200 shadow-xs"
+              />
+            ) : (
+              <div
+                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shrink-0 font-bold text-sm ${
+                  sexNorm === 'F'
+                    ? 'bg-pink-50 text-pink-700 border border-pink-200'
+                    : 'bg-blue-50 text-blue-700 border border-blue-200'
+                }`}
+              >
+                {etudiant.nom.slice(0, 2).toUpperCase()}
+              </div>
+            )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <h2 className="text-sm sm:text-base font-bold text-slate-900 break-words font-display">
@@ -176,44 +159,25 @@ export function StudentDetailModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onUpdateDb && (
-              <label
-                className="px-2 sm:px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
-                title="Téléverser la photo d'identité (carte étudiant)"
-              >
-                <ImagePlus className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span className="hidden sm:inline">
-                  {etudiant.photo ? 'Changer la photo' : 'Ajouter une photo'}
-                </span>
-                <span className="sm:hidden">Photo</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePhotoChange}
-                  className="hidden"
-                />
-              </label>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md"
-              aria-label="Fermer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md shrink-0"
+            aria-label="Fermer"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
-
-        {photoError && (
-          <div className="px-4 sm:px-6 py-2 text-[11px] text-red-700 bg-red-50 border-b border-red-200">
-            {photoError}
-          </div>
-        )}
 
         {/* Body */}
         <div className="overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 pb-safe space-y-5 sm:space-y-6">
+          {/* Photo d'identité */}
+          <StudentPhotoField
+            value={etudiant.photo ?? ''}
+            studentName={`${etudiant.nom} ${etudiant.prenom}`}
+            onChange={handlePhotoUpdate}
+            disabled={!onUpdateDb}
+          />
           {/* Anomalies alert if any */}
           {(dobWarning || !etudiant.numeroCin.trim() || (etudiant.sexe !== 'M' && etudiant.sexe !== 'F')) && (
             <div className="bg-amber-50 border border-amber-200 rounded-md p-3.5 text-xs text-amber-900 space-y-1">
