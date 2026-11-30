@@ -218,8 +218,16 @@ export interface DuplicateCodeEntry {
   inscriptionIds: number[];
 }
 
+export interface DoubleFiliereEntry {
+  etudiant: Etudiant;
+  idAnnee: number;
+  annee: string;
+  inscriptions: EnrichedInscription[];
+}
+
 export interface DatabaseAuditReport {
   duplicateStudents: DuplicateStudentGroup[];
+  doubleFiliereEntries: DoubleFiliereEntry[];
   suspiciousBirthdates: BirthdateAnomaly[];
   nonStandardSex: Etudiant[];
   missingCin: Etudiant[];
@@ -242,6 +250,7 @@ export interface DashboardStats {
   totalInscriptions: number;
   uniqueStudents: number;
   multiYearStudents: number;
+  doubleFiliereStudents: number;
   maleCount: number;
   femaleCount: number;
   otherSexCount: number;

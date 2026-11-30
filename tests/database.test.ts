@@ -36,6 +36,7 @@ import {
   buildCertificateQrPayload,
   buildCertificateVariables,
   buildDocumentQrPayload,
+  buildDoubleFiliereCountMap,
   buildNiveauFilterOptions,
   buildStudentAssistedIndex,
   calculateAge,
@@ -72,6 +73,7 @@ import {
   getVisibleDocumentRows,
   getWorkbookSheetNames,
   importDatabaseJson,
+  isDoubleFiliereInscription,
   inspectExcelHeaders,
   isEmptyDocumentValue,
   loadDocumentTemplates,
@@ -2178,5 +2180,206 @@ describe('Paquet de déploiement WAMP', () => {
       false,
       'config.php (identifiants) ne doit pas être dans le dépôt'
     );
+  });
+
+  it('autorise les doubles filières au même niveau dans le schéma MySQL', () => {
+    const schema = fs.readFileSync(path.join(deploy, 'schema.sql'), 'utf8');
+    assert.match(
+      schema,
+      /UNIQUE KEY uq_inscription_filiere\s*\(\s*id_etudiant,\s*id_annee,\s*id_mention,\s*id_niveau,\s*id_parcours\s*\)/
+    );
+  });
+});
+
+describe('Gestion complète des étudiants en double filière (Import Excel, Audit, Stats & Réinscription par lot)', () => {
+  it('importe une double filière Excel (étudiant existant et double filière dans le même fichier) sans doublonner db.etudiants', () => {
+    const db = getSeedDatabase();
+    const existingEnriched = enrichInscriptions(db)[0];
+    const existingStudent = db.etudiants.find(
+      (e) => e.id === existingEnriched.idEtudiant
+    )!;
+    const otherMention = db.mentions.find(
+      (m) => m.id !== existingEnriched.idMention
+    )!;
+    const otherDomaine = db.domaines.find((d) => d.id === otherMention.idDomaine)!;
+    const otherFaculte = db.facultes.find((f) => f.id === otherDomaine.idFaculte)!;
+
+    const ws = XLSX.utils.json_to_sheet([
+      // 1. Étudiant déjà inscrit cette année dans une AUTRE mention (même niveau) -> double_filiere
+      {
+        'N° de référence': 'REF-DF-01',
+        'N° inscription administrative': existingEnriched.numInscription,
+        Nom: existingStudent.nom,
+        Prenom: existingStudent.prenom,
+        'Date de naissance': existingStudent.dateNaissance,
+        Sexe: existingStudent.sexe,
+        CIN: existingStudent.numeroCin,
+        'Faculté/Institut': otherFaculte.faculte,
+        Domaine: otherDomaine.domaine,
+        Mention: otherMention.mention,
+        Grade: existingEnriched.grade,
+        Niveau: existingEnriched.niveau,
+        'Année Universitaire': existingEnriched.annee,
+      },
+      // 2. Même étudiant, MÊME filière exacte -> duplicate_inscription (ignoré en skip_existing_inscription)
+      {
+        'N° de référence': 'REF-DF-DUP',
+        'N° inscription administrative': existingEnriched.numInscription,
+        Nom: existingStudent.nom,
+        Prenom: existingStudent.prenom,
+        'Date de naissance': existingStudent.dateNaissance,
+        Sexe: existingStudent.sexe,
+        CIN: existingStudent.numeroCin,
+        'Faculté/Institut': existingEnriched.faculte,
+        Domaine: existingEnriched.domaine,
+        Mention: existingEnriched.mention,
+        Parcours:
+          existingEnriched.parcours === '— Aucun —' ? '' : existingEnriched.parcours,
+        Grade: existingEnriched.grade,
+        Niveau: existingEnriched.niveau,
+        'Année Universitaire': existingEnriched.annee,
+      },
+      // 3 & 4. Nouvel étudiant apparaissant sur 2 lignes du même fichier Excel (2 mentions la même année)
+      {
+        'N° de référence': 'REF-NEW-DF-1',
+        'N° inscription administrative': 'ADM-DF-9001',
+        Nom: 'RANDRIAMALALA',
+        Prenom: 'Sitraka Double',
+        'Date de naissance': '12/03/2004',
+        Sexe: 'M',
+        CIN: '501 777 888 999',
+        'Faculté/Institut': 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'DROIT',
+        Grade: 'Licence',
+        Niveau: 'L1',
+        'Année Universitaire': existingEnriched.annee,
+      },
+      {
+        'N° de référence': 'REF-NEW-DF-2',
+        'N° inscription administrative': 'ADM-DF-9001',
+        Nom: 'RANDRIAMALALA',
+        Prenom: 'Sitraka Double',
+        'Date de naissance': '12/03/2004',
+        Sexe: 'M',
+        CIN: '501 777 888 999',
+        'Faculté/Institut': 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'GESTION',
+        Grade: 'Licence',
+        Niveau: 'L1',
+        'Année Universitaire': existingEnriched.annee,
+      },
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'DoubleFiliere');
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+
+    const parsed = parseExcelWorkbook(buf, 'DoubleFiliere', db);
+    assert.equal(parsed.length, 4);
+    assert.equal(parsed[0].status, 'double_filiere');
+    assert.equal(parsed[0].matchedEtudiantId, existingStudent.id);
+    assert.equal(parsed[1].status, 'duplicate_inscription');
+    assert.equal(parsed[2].status, 'new');
+    assert.equal(parsed[3].status, 'double_filiere');
+
+    const res = commitExcelImport(db, parsed, 'skip_existing_inscription');
+    assert.equal(res.importedCount, 3); // 1 double filière existant + 2 inscriptions du nouvel étudiant
+    assert.equal(res.doubleFiliereCount, 2);
+    assert.equal(res.skippedCount, 1); // la filière strictement identique
+    // Un seul nouvel étudiant créé (RANDRIAMALALA), aucun doublon pour les doubles filières
+    assert.equal(res.nextDb.etudiants.length, db.etudiants.length + 1);
+    assert.equal(res.nextDb.inscriptions.length, db.inscriptions.length + 3);
+
+    // Vérification du compteur, des statistiques et de l'audit
+    const countMap = buildDoubleFiliereCountMap(res.nextDb.inscriptions);
+    const newStudent = res.nextDb.etudiants.find(
+      (e) => e.nom === 'RANDRIAMALALA' && e.prenom === 'Sitraka Double'
+    )!;
+    assert.ok(newStudent);
+    const newStudentIns = res.nextDb.inscriptions.filter(
+      (i) => i.idEtudiant === newStudent.id
+    );
+    assert.equal(newStudentIns.length, 2);
+    assert.equal(isDoubleFiliereInscription(countMap, newStudentIns[0]), true);
+
+    const stats = computeDashboardStats(res.nextDb, existingEnriched.annee);
+    assert.ok(stats.doubleFiliereStudents >= 2);
+
+    const auditBefore = auditDatabase(db, new Date('2026-11-27T00:00:00Z'));
+    const auditAfter = auditDatabase(res.nextDb, new Date('2026-11-27T00:00:00Z'));
+    // La double filière apparaît dans l'audit informatif sans créer de doublon étudiant
+    // ni de faux doublon de matricule administratif (même étudiant avec ADM-DF-9001 sur ses 2 filières)
+    assert.ok(
+      auditAfter.doubleFiliereEntries.some(
+        (entry) => entry.etudiant.id === newStudent.id && entry.inscriptions.length === 2
+      )
+    );
+    assert.equal(
+      auditAfter.duplicateStudents.length,
+      auditBefore.duplicateStudents.length
+    );
+    assert.equal(
+      auditAfter.duplicateNumInscriptions.some((d) => d.value === 'adm-df-9001'),
+      false
+    );
+    assert.equal(auditAfter.totalAnomalies, auditBefore.totalAnomalies);
+  });
+
+  it('signale toujours un doublon de N° d’inscription lorsqu’il concerne deux étudiants distincts', () => {
+    const db = getSeedDatabase();
+    const first = db.inscriptions[0];
+    const second = db.inscriptions.find(
+      (i) => i.idEtudiant !== first.idEtudiant && i.idAnnee === first.idAnnee
+    )!;
+    const mutated: typeof db = structuredClone(db);
+    mutated.inscriptions.find((i) => i.id === first.id)!.numInscription = 'MAT-CONFLIT-99';
+    mutated.inscriptions.find((i) => i.id === second.id)!.numInscription = 'MAT-CONFLIT-99';
+
+    const audit = auditDatabase(mutated, new Date('2026-11-27T00:00:00Z'));
+    assert.equal(
+      audit.duplicateNumInscriptions.some((d) => d.value === 'mat-conflit-99'),
+      true
+    );
+  });
+
+  it('autorise la réinscription par lot sur un second parcours dans la même année et bloque le doublon exact', () => {
+    const db = getSeedDatabase();
+    const sample = db.inscriptions[0];
+    const nextParId = Math.max(0, ...db.parcours.map((p) => p.id)) + 1;
+    const withParcours: typeof db = {
+      ...db,
+      parcours: [
+        ...db.parcours,
+        {
+          id: nextParId,
+          parcours: 'Parcours Spécialisé B',
+          idMention: sample.idMention,
+          idNiveau: sample.idNiveau,
+        },
+      ],
+    };
+
+    const resNewParcours = batchReinscribe(withParcours, {
+      studentIds: [sample.idEtudiant],
+      idAnnee: sample.idAnnee,
+      idMention: sample.idMention,
+      idNiveau: sample.idNiveau,
+      idParcours: nextParId,
+      autoGenerateNumbers: true,
+    });
+    assert.equal(resNewParcours.createdCount, 1);
+
+    // Même parcours re-soumis -> ignoré
+    const resDup = batchReinscribe(resNewParcours.nextDb, {
+      studentIds: [sample.idEtudiant],
+      idAnnee: sample.idAnnee,
+      idMention: sample.idMention,
+      idNiveau: sample.idNiveau,
+      idParcours: nextParId,
+      autoGenerateNumbers: true,
+    });
+    assert.equal(resDup.createdCount, 0);
+    assert.equal(resDup.skippedCount, 1);
   });
 });

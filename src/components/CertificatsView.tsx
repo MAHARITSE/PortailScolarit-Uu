@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CreditCard,
   FileBadge,
+  Layers,
   Pencil,
   Printer,
   QrCode,
@@ -17,11 +18,13 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildDoubleFiliereCountMap,
   buildNiveauFilterOptions,
   enrichInscriptions,
   ensureCertificateIdentitiesBatch,
   ensureCertificateIdentity,
   formatDateFR,
+  isDoubleFiliereInscription,
   loadCertificateSettings,
   loadDocumentTemplates,
   normalizeNiveauKey,
@@ -114,6 +117,11 @@ export function CertificatsView({
         return true;
       }),
     [allEnriched, annee, mention]
+  );
+
+  const doubleFiliereCounts = useMemo(
+    () => buildDoubleFiliereCountMap(db.inscriptions),
+    [db.inscriptions]
   );
 
   const niveauOptions = useMemo(
@@ -699,9 +707,20 @@ export function CertificatsView({
                         )}
                       </button>
                       <div className="flex-1 min-w-0 space-y-1">
-                        <p className="font-semibold text-sm text-slate-900 break-words">
-                          {item.nom} {item.prenom}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-semibold text-sm text-slate-900 break-words">
+                            {item.nom} {item.prenom}
+                          </p>
+                          {isDoubleFiliereInscription(doubleFiliereCounts, item) && (
+                            <span
+                              title={`Étudiant inscrit dans ${doubleFiliereCounts.get(`${item.idEtudiant}:${item.idAnnee}`)} filières en ${item.annee}`}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 rounded"
+                            >
+                              <Layers className="w-2.5 h-2.5" />
+                              Double filière
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-slate-700">
                           <span className="font-semibold text-blue-700">
                             {item.niveau}
@@ -823,7 +842,20 @@ export function CertificatsView({
                           {item.numInscription || '—'}
                         </td>
                         <td className="py-2.5 px-4 font-semibold text-slate-900">
-                          {item.nom} {item.prenom}
+                          <div className="inline-flex flex-wrap items-center gap-1.5">
+                            <span>
+                              {item.nom} {item.prenom}
+                            </span>
+                            {isDoubleFiliereInscription(doubleFiliereCounts, item) && (
+                              <span
+                                title={`Inscrit(e) dans ${doubleFiliereCounts.get(`${item.idEtudiant}:${item.idAnnee}`)} filières en ${item.annee}`}
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 rounded"
+                              >
+                                <Layers className="w-2.5 h-2.5" />
+                                Double filière
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-2.5 px-4 text-slate-700">
                           <span className="font-medium text-blue-700">

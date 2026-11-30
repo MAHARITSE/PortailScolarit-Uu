@@ -38,5 +38,18 @@ SELECT COUNT(*)                            AS nb_photos,
        MAX(updated_at)                     AS derniere_maj
 FROM student_photo;
 
--- 5. Vérifier le suivi des migrations
+-- 5. Étudiants en double filière (plusieurs inscriptions sur une même année)
+SELECT a.annee,
+       COUNT(*) AS nb_etudiants_double_filiere
+FROM (
+  SELECT id_etudiant, id_annee
+  FROM inscription
+  GROUP BY id_etudiant, id_annee
+  HAVING COUNT(*) > 1
+) df
+JOIN annee_universitaire a ON a.id = df.id_annee
+GROUP BY a.annee
+ORDER BY a.annee DESC;
+
+-- 6. Vérifier le suivi des migrations
 SELECT version, applied_at, description FROM schema_version ORDER BY version;
