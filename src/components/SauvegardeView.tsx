@@ -11,9 +11,10 @@ import {
 } from 'lucide-react';
 import {
   createEmptyDatabase,
-  exportDatabaseJson,
+  exportDatabaseSql,
   getDatabaseStorageSizeKB,
   importDatabaseJson,
+  importDatabaseSql,
   resetToSeedDatabase,
 } from '../services/database';
 import { ScolariteDatabase } from '../types/scolarite';
@@ -42,7 +43,7 @@ export function SauvegardeView({ db, onUpdateDb }: SauvegardeViewProps) {
     Math.round((storageKB / LOCAL_STORAGE_LIMIT_KB) * 100)
   );
 
-  const handleRestoreJson = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleRestoreFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setLoadingMessage(`Chargement et restauration de "${file.name}" en cours...`);
@@ -50,19 +51,24 @@ export function SauvegardeView({ db, onUpdateDb }: SauvegardeViewProps) {
       await nextAnimationFrame();
       const text = await file.text();
       await nextAnimationFrame();
-      const restored = importDatabaseJson(text);
+      const isJson =
+        file.name.toLowerCase().endsWith('.json') ||
+        text.replace(/^\uFEFF/, '').trimStart().startsWith('{');
+      const restored = isJson
+        ? importDatabaseJson(text)
+        : importDatabaseSql(text);
       onUpdateDb(
         restored,
         `Base restaurée depuis ${file.name} (${restored.etudiants.length} étudiants, ${restored.inscriptions.length} inscriptions).`
       );
       setStatusMessage({
         type: 'success',
-        text: `Restauration réussie depuis ${file.name}.`,
+        text: `Restauration réussie depuis ${file.name} (${restored.etudiants.length} étudiants, ${restored.inscriptions.length} inscriptions).`,
       });
     } catch (err) {
       setStatusMessage({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Erreur de lecture JSON.',
+        text: err instanceof Error ? err.message : 'Erreur de lecture du fichier SQL.',
       });
     } finally {
       setLoadingMessage(null);
@@ -125,7 +131,7 @@ export function SauvegardeView({ db, onUpdateDb }: SauvegardeViewProps) {
                 Sauvegarde, Restauration &amp; Stockage Local
               </h2>
               <p className="text-xs text-slate-500">
-                Export JSON complet et suivi de la capacité du navigateur (localStorage)
+                Export SQL complet (compatible WampServer / MySQL / phpMyAdmin) et suivi du stockage local
               </p>
             </div>
           </div>
@@ -181,7 +187,7 @@ export function SauvegardeView({ db, onUpdateDb }: SauvegardeViewProps) {
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>
               Espace localStorage élevé ({storagePercent}%). Pensez à exporter
-              une sauvegarde JSON externe et à éviter les logos trop volumineux.
+              une sauvegarde SQL externe et à éviter les logos trop volumineux.
             </span>
           </div>
         )}
@@ -204,38 +210,39 @@ export function SauvegardeView({ db, onUpdateDb }: SauvegardeViewProps) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
           <h3 className="text-sm font-semibold text-slate-900">
-            1. Exporter une sauvegarde complète (.json)
+            1. Exporter une sauvegarde complète (.sql)
           </h3>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Télécharge l&apos;intégralité des 8 tables relationnelles dans un
-            fichier JSON horodaté, archivage recommandé avant toute opération
-            massive.
+            Télécharge l&apos;intégralité des 8 tables relationnelles (et les
+            photos d&apos;identité en binaire) dans un fichier SQL horodaté,
+            prêt à être importé dans WampServer / MySQL / phpMyAdmin.
           </p>
           <button
             type="button"
-            onClick={() => exportDatabaseJson(db)}
+            onClick={() => exportDatabaseSql(db)}
             className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-2"
           >
             <Download className="w-4 h-4" />
-            Télécharger la sauvegarde JSON
+            Télécharger la sauvegarde SQL
           </button>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
           <h3 className="text-sm font-semibold text-slate-900">
-            2. Restaurer depuis un fichier (.json)
+            2. Restaurer depuis un fichier (.sql)
           </h3>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Remplace l&apos;état local actuel par une archive JSON exportée
-            précédemment depuis ce portail.
+            Remplace l&apos;état local actuel par une sauvegarde SQL exportée
+            depuis ce portail ou depuis phpMyAdmin / mysqldump (compatibilité
+            conservée avec les anciennes archives .json).
           </p>
           <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md cursor-pointer">
             <Upload className="w-4 h-4" />
-            Choisir un fichier JSON à restaurer
+            Choisir un fichier SQL à restaurer
             <input
               type="file"
-              accept=".json,application/json"
-              onChange={handleRestoreJson}
+              accept=".sql,.json,application/sql,text/sql,text/plain"
+              onChange={handleRestoreFile}
               className="hidden"
             />
           </label>

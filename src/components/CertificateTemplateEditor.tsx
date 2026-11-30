@@ -12,7 +12,6 @@ import {
   Layers,
   Palette,
   PenLine,
-  Plus,
   Printer,
   QrCode,
   RotateCcw,
@@ -395,8 +394,6 @@ interface TemplateInspectorProps {
     value: Partial<DocumentTemplate[K]>
   ) => void;
   replaceTemplate: (next: DocumentTemplate) => void;
-  selectedHeaderLineId?: string | null;
-  onSelectHeaderLine?: (lineId: string | null) => void;
 }
 
 export function CertificateTemplateEditor({
@@ -407,8 +404,6 @@ export function CertificateTemplateEditor({
   sample,
   patchSection,
   replaceTemplate,
-  selectedHeaderLineId,
-  onSelectHeaderLine,
 }: TemplateInspectorProps) {
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const signatureInputRef = useRef<HTMLInputElement | null>(null);
@@ -615,7 +610,11 @@ export function CertificateTemplateEditor({
 
           <EditorSection
             title="En-tête institutionnel & logos"
-            description="Disposition de l’en-tête, textes et images"
+            description={
+              kind === 'certificat'
+                ? 'Disposition et logos (cliquez sur la page pour éditer les lignes)'
+                : 'Logo et bandeau de la carte'
+            }
             icon={<ImageIcon className="w-4 h-4" />}
             defaultOpen
           >
@@ -895,154 +894,7 @@ export function CertificateTemplateEditor({
               </>
             )}
 
-            {kind === 'certificat' ? (
-              <div className="space-y-2 pt-2 border-t border-slate-100">
-                {(() => {
-                  const lines = getResolvedHeaderLines(template.header);
-                  const updateLines = (nextLines: typeof lines) => {
-                    patchSection(
-                      'header',
-                      syncHeaderLegacyFields(template.header, nextLines)
-                    );
-                  };
-                  const moveLine = (idx: number, delta: -1 | 1) => {
-                    const target = idx + delta;
-                    if (target < 0 || target >= lines.length) return;
-                    const copy = [...lines];
-                    const [removed] = copy.splice(idx, 1);
-                    copy.splice(target, 0, removed);
-                    updateLines(copy);
-                  };
-                  const addLine = () => {
-                    const id = `hl_${Date.now().toString(36)}`;
-                    const nextLines = [
-                      ...lines,
-                      {
-                        id,
-                        label: `Ligne ${lines.length + 1}`,
-                        text: 'Nouvelle ligne d’en-tête',
-                        fontFamily: 'Arial',
-                        fontSize: 11,
-                        bold: false,
-                        italic: false,
-                        underline: false,
-                        align:
-                          layout.headerLayout === 'left'
-                            ? ('left' as const)
-                            : ('center' as const),
-                        uppercase: false,
-                        color: '#334155',
-                      },
-                    ];
-                    updateLines(nextLines);
-                    onSelectHeaderLine?.(id);
-                  };
-                  return (
-                    <>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-slate-700">
-                          Lignes d’en-tête ({lines.length})
-                        </span>
-                        <button
-                          type="button"
-                          onClick={addLine}
-                          className="px-2 py-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded hover:bg-emerald-100 inline-flex items-center gap-1"
-                        >
-                          <Plus className="w-3 h-3" /> Ajouter une ligne
-                        </button>
-                      </div>
-                      <div className="space-y-1.5">
-                        {lines.map((line, idx) => {
-                          const isSelected = selectedHeaderLineId === line.id;
-                          return (
-                            <div
-                              key={line.id}
-                              onClick={() => onSelectHeaderLine?.(line.id)}
-                              className={`p-2 rounded-md border transition-colors space-y-1.5 cursor-pointer ${
-                                isSelected
-                                  ? 'border-emerald-400 bg-emerald-50/50'
-                                  : 'border-slate-200 bg-white hover:border-slate-300'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-1.5">
-                                <span className="text-[10.5px] font-medium text-slate-500 truncate">
-                                  {idx + 1}. {line.label || `Ligne ${idx + 1}`} ·{' '}
-                                  <span className="font-mono tabular-nums">
-                                    {line.fontFamily} {line.fontSize}px
-                                  </span>
-                                </span>
-                                <div className="flex items-center gap-0.5 shrink-0">
-                                  <button
-                                    type="button"
-                                    disabled={idx === 0}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      moveLine(idx, -1);
-                                    }}
-                                    title="Monter"
-                                    className="p-1 text-slate-500 hover:bg-slate-100 rounded disabled:opacity-30"
-                                  >
-                                    <ArrowUp className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={idx === lines.length - 1}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      moveLine(idx, 1);
-                                    }}
-                                    title="Descendre"
-                                    className="p-1 text-slate-500 hover:bg-slate-100 rounded disabled:opacity-30"
-                                  >
-                                    <ArrowDown className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={lines.length <= 1}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      const next = lines.filter(
-                                        (l) => l.id !== line.id
-                                      );
-                                      updateLines(next);
-                                      if (isSelected) {
-                                        onSelectHeaderLine?.(
-                                          next[Math.max(0, idx - 1)]?.id ?? null
-                                        );
-                                      }
-                                    }}
-                                    title="Supprimer"
-                                    className="p-1 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded disabled:opacity-30"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              </div>
-                              <input
-                                type="text"
-                                value={line.text}
-                                onFocus={() => onSelectHeaderLine?.(line.id)}
-                                onChange={(e) =>
-                                  updateLines(
-                                    lines.map((l) =>
-                                      l.id === line.id
-                                        ? { ...l, text: e.target.value }
-                                        : l
-                                    )
-                                  )
-                                }
-                                placeholder="Texte de la ligne..."
-                                className={inputClass}
-                              />
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </>
-                  );
-                })()}
-              </div>
-            ) : (
+            {kind === 'carte' && (
               <div className="space-y-2 pt-2 border-t border-slate-100">
                 <Field label="Établissement / Université (bandeau)">
                   <input

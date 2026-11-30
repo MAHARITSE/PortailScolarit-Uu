@@ -4,21 +4,18 @@ import {
   BarChart3,
   CalendarRange,
   Database,
-  FileCheck2,
   FileSpreadsheet,
   Home,
   LayoutTemplate,
-  Menu,
-  Plus,
   Mail,
+  Menu,
   Phone,
-  Printer,
+  Plus,
   Table2,
   X,
 } from 'lucide-react';
 import { AccueilView, QuickFilterMode } from './components/AccueilView';
 import { AdministrationView } from './components/AdministrationView';
-import { CertificatsView } from './components/CertificatsView';
 import { DashboardView } from './components/DashboardView';
 import { ImportationView } from './components/ImportationView';
 import { NewAcademicYearModal } from './components/NewAcademicYearModal';
@@ -41,9 +38,8 @@ const NAV_ITEMS: {
   label: string;
   icon: typeof Home;
 }[] = [
-  { key: 'accueil', label: 'Accueil & Inscriptions', icon: Home },
+  { key: 'accueil', label: 'Inscriptions & Certificats', icon: Home },
   { key: 'dashboard', label: 'Tableau de Bord & Audit', icon: BarChart3 },
-  { key: 'certificats', label: 'Certificats de Scolarité', icon: FileCheck2 },
   { key: 'administration', label: 'Administration · Modèles', icon: LayoutTemplate },
   { key: 'importation', label: 'Importation Excel', icon: FileSpreadsheet },
   { key: 'tables', label: 'Tables de Saisie', icon: Table2 },
@@ -88,7 +84,7 @@ export default function App() {
         pushToast(
           'error',
           saveRes.error ||
-            "Impossible de sauvegarder dans le stockage local (quota dépassé). Exportez une sauvegarde JSON."
+            "Impossible de sauvegarder dans le stockage local (quota dépassé). Exportez une sauvegarde SQL."
         );
       } else if (toastMessage) {
         pushToast('success', toastMessage);
@@ -138,7 +134,6 @@ export default function App() {
   }, [mobileMenuOpen]);
 
   const isDrawerOnlyView =
-    activeView === 'dashboard' ||
     activeView === 'administration' ||
     activeView === 'sauvegarde';
 
@@ -308,18 +303,6 @@ export default function App() {
                 <span>{anomalyCount} anomalies qualité</span>
               </button>
             )}
-            {activeView !== 'certificats' && activeView !== 'administration' && (
-              <button
-                type="button"
-                onClick={() => setActiveView('certificats')}
-                title="Éditer Certificats"
-                aria-label="Éditer Certificats"
-                className="p-2 sm:px-3.5 sm:py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Éditer Certificats</span>
-              </button>
-            )}
           </div>
         </header>
 
@@ -330,6 +313,7 @@ export default function App() {
               db={db}
               anneeActive={anneeActive}
               onUpdateDb={handleUpdateDb}
+              onOpenTemplates={() => setActiveView('administration')}
               initialQuickFilter={pendingQuickFilter}
               onClearInitialFilter={() => setPendingQuickFilter('all')}
             />
@@ -340,14 +324,6 @@ export default function App() {
               anneeActive={anneeActive}
               onUpdateDb={handleUpdateDb}
               onJumpToStudents={handleJumpToStudents}
-            />
-          )}
-          {activeView === 'certificats' && (
-            <CertificatsView
-              db={db}
-              anneeActive={anneeActive}
-              onOpenTemplates={() => setActiveView('administration')}
-              onUpdateDb={handleUpdateDb}
             />
           )}
           {activeView === 'administration' && (
@@ -411,9 +387,9 @@ export default function App() {
             [
               { key: 'accueil' as NavigationView, label: 'Accueil', icon: Home },
               {
-                key: 'certificats' as NavigationView,
-                label: 'Certificats',
-                icon: FileCheck2,
+                key: 'dashboard' as NavigationView,
+                label: 'Stats',
+                icon: BarChart3,
               },
               {
                 key: 'importation' as NavigationView,

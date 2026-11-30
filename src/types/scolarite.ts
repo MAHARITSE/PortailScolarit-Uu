@@ -159,7 +159,6 @@ export interface StudentAssistedSuggestion {
 export type NavigationView =
   | 'accueil'
   | 'dashboard'
-  | 'certificats'
   | 'administration'
   | 'importation'
   | 'tables'
