@@ -4,6 +4,7 @@
  *
  * Routes :
  *   GET       /api/health                 Vérifie MySQL (refuse MariaDB) + compteurs
+ *   GET       /api/version                Empreinte légère de révision (synchro multi-appareils temps réel)
  *   GET       /api/bootstrap              Référentiel + étudiants + photos + inscriptions + réglages
  *   PUT|POST  /api/database               Synchronisation complète transactionnelle vers MySQL
  *   PUT|POST  /api/settings/{key}         Enregistre un réglage applicatif (JSON) dans app_setting
@@ -388,6 +389,37 @@ function loadAppSettings(PDO $pdo): array
 }
 
 /**
+ * Calcule une empreinte légère et rapide (< 1 ms) de l'état courant de la base MySQL.
+ * Permet à tous les postes (PC, téléphone, tablette) de détecter automatiquement
+ * toute modification distante (ajout d'une photo, inscription, réglage, import SQL)
+ * sans avoir à recharger la page manuellement.
+ */
+function computeDatabaseRevision(PDO $pdo): string
+{
+    $row = $pdo->query(
+        'SELECT
+            (SELECT COALESCE(MAX(id), 0) FROM audit_log) AS audit_max_id,
+            (SELECT COUNT(*) FROM annee_universitaire) AS c_annees,
+            (SELECT COUNT(*) FROM faculte) AS c_facultes,
+            (SELECT COUNT(*) FROM domaine) AS c_domaines,
+            (SELECT COUNT(*) FROM mention) AS c_mentions,
+            (SELECT COUNT(*) FROM niveau) AS c_niveaux,
+            (SELECT COUNT(*) FROM parcours) AS c_parcours,
+            (SELECT COUNT(*) FROM etudiant) AS c_etudiants,
+            (SELECT COALESCE(MAX(UNIX_TIMESTAMP(updated_at)), 0) FROM etudiant) AS ts_etudiants,
+            (SELECT COUNT(*) FROM inscription) AS c_inscriptions,
+            (SELECT COALESCE(MAX(UNIX_TIMESTAMP(updated_at)), 0) FROM inscription) AS ts_inscriptions,
+            (SELECT COUNT(*) FROM student_photo) AS c_photos,
+            (SELECT COALESCE(SUM(COALESCE(byte_size, OCTET_LENGTH(data))), 0) FROM student_photo) AS bytes_photos,
+            (SELECT COALESCE(MAX(UNIX_TIMESTAMP(updated_at)), 0) FROM student_photo) AS ts_photos,
+            (SELECT COUNT(*) FROM app_setting) AS c_settings,
+            (SELECT COALESCE(MAX(UNIX_TIMESTAMP(updated_at)), 0) FROM app_setting) AS ts_settings'
+    )->fetch();
+
+    return sha1(json_encode($row ?: [], JSON_UNESCAPED_UNICODE) ?: 'empty');
+}
+
+/**
  * Normalise un étudiant pour garantir des types JSON stricts (id entier, dates chaîne).
  */
 function formatStudentRow(array $row, ?string $photoDataUrl = null): array
@@ -475,12 +507,24 @@ try {
             'port'   => $meta['port'],
             'database' => $meta['database'],
             'configSource' => $meta['configSource'],
+            'revision' => computeDatabaseRevision($pdo),
             'counts' => [
                 'annees'       => (int) $pdo->query('SELECT COUNT(*) FROM annee_universitaire')->fetchColumn(),
                 'etudiants'    => (int) $pdo->query('SELECT COUNT(*) FROM etudiant')->fetchColumn(),
                 'inscriptions' => (int) $pdo->query('SELECT COUNT(*) FROM inscription')->fetchColumn(),
                 'photos'       => (int) $pdo->query('SELECT COUNT(*) FROM student_photo')->fetchColumn(),
             ],
+        ]);
+    }
+
+    // --- GET /api/version -----------------------------------------------
+    // Endpoint ultra-léger interrogé périodiquement par les postes connectés
+    // (PC, téléphones, tablettes) pour détecter les modifications en temps réel.
+    if ($method === 'GET' && $path === '/api/version') {
+        ok([
+            'ok'         => true,
+            'revision'   => computeDatabaseRevision($pdo),
+            'serverTime' => gmdate('c'),
         ]);
     }
 
@@ -588,6 +632,7 @@ try {
             'etudiants'    => $etudiants,
             'inscriptions' => $inscriptions,
             'settings'     => loadAppSettings($pdo),
+            'revision'     => computeDatabaseRevision($pdo),
             '_meta'        => $meta,
         ]);
     }
@@ -756,9 +801,10 @@ try {
             $pdo->commit();
 
             ok([
-                'ok'     => true,
-                '_meta'  => $meta,
-                'counts' => [
+                'ok'       => true,
+                'revision' => computeDatabaseRevision($pdo),
+                '_meta'    => $meta,
+                'counts'   => [
                     'annees'       => count($db['annees']),
                     'etudiants'    => count($db['etudiants']),
                     'inscriptions' => count($db['inscriptions']),
@@ -790,7 +836,12 @@ try {
             ':k' => $key,
             ':p' => json_encode($payload, JSON_UNESCAPED_UNICODE),
         ]);
-        ok(['ok' => true, 'key' => $key]);
+        audit($pdo, 'update', 'app_setting', null, ['key' => $key]);
+        ok([
+            'ok'       => true,
+            'key'      => $key,
+            'revision' => computeDatabaseRevision($pdo),
+        ]);
     }
 
     // --- Routes /api/students/{id}/photo --------------------------------
@@ -805,7 +856,7 @@ try {
                 fail('Aucune photo pour cet étudiant.', 404);
             }
             header('Content-Type: ' . $row['content_type']);
-            header('Cache-Control: public, max-age=86400');
+            header('Cache-Control: no-cache, must-revalidate');
             header('Content-Length: ' . strlen((string) $row['data']));
             echo $row['data'];
             exit;
@@ -866,14 +917,25 @@ try {
             $stmt->execute();
 
             audit($pdo, 'update', 'student_photo', $studentId, ['bytes' => strlen((string) $binary)]);
-            ok(['ok' => true, 'bytes' => strlen((string) $binary), 'width' => $size[0], 'height' => $size[1]]);
+            ok([
+                'ok'       => true,
+                'bytes'    => strlen((string) $binary),
+                'width'    => $size[0],
+                'height'   => $size[1],
+                'revision' => computeDatabaseRevision($pdo),
+                '_meta'    => $meta,
+            ]);
         }
 
         if ($method === 'DELETE') {
             $stmt = $pdo->prepare('DELETE FROM student_photo WHERE etudiant_id = ?');
             $stmt->execute([$studentId]);
             audit($pdo, 'delete', 'student_photo', $studentId);
-            ok(['ok' => true]);
+            ok([
+                'ok'       => true,
+                'revision' => computeDatabaseRevision($pdo),
+                '_meta'    => $meta,
+            ]);
         }
     }
 

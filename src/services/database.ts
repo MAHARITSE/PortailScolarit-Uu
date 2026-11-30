@@ -5141,10 +5141,14 @@ export type {
 export {
   clearLegacyBrowserDbCache,
   createBlankDatabase,
+  describeRemoteDbDiff,
+  detectSingleStudentPhotoChange,
   fetchWampBootstrap,
+  fetchWampRevision,
   isWampMySqlMode,
   resolveWampApiUrls,
   saveWampSetting,
+  saveWampStudentPhoto,
   setWampMySqlModeOverride,
   syncWampDatabase,
 } from './wampMySqlClient';
