@@ -2560,6 +2560,448 @@ export function getDependencyInfo(
   return { blocked: false, count: 0, message: '' };
 }
 
+export type ReassignableEntityKey =
+  | 'facultes'
+  | 'domaines'
+  | 'mentions'
+  | 'niveaux'
+  | 'parcours'
+  | 'annees';
+
+export type ReferentialReassignmentTarget =
+  | {
+      mode: 'existing';
+      /** Pour `parcours`, `null` permet de détacher les inscriptions (« Aucun parcours »). */
+      targetId: number | null;
+    }
+  | {
+      mode: 'create';
+      label: string;
+      /** Faculté parente pour `domaines` */
+      idFaculte?: number;
+      /** Domaine parent pour `mentions` */
+      idDomaine?: number;
+      /** Grade pour `niveaux` */
+      grade?: string;
+      /** Mention & niveau parents pour `parcours` */
+      idMention?: number;
+      idNiveau?: number;
+    };
+
+export interface ReferentialDeletionResult {
+  nextDb: ScolariteDatabase;
+  targetId: number | null;
+  targetLabel: string;
+  createdNewTarget: boolean;
+  reassignedCount: number;
+  reassignedSecondaryCount: number;
+  deduplicatedInscriptionsCount: number;
+}
+
+function deduplicateInscriptionsByFiliere(db: ScolariteDatabase): number {
+  const seen = new Map<string, ScolariteDatabase['inscriptions'][number]>();
+  const kept: ScolariteDatabase['inscriptions'] = [];
+  let removed = 0;
+
+  for (const ins of db.inscriptions) {
+    const key = `${ins.idEtudiant}|${ins.idAnnee}|${ins.idMention}|${ins.idNiveau}|${ins.idParcours ?? 'null'}`;
+    const existing = seen.get(key);
+    if (!existing) {
+      seen.set(key, ins);
+      kept.push(ins);
+    } else {
+      // Préserve d'éventuelles informations renseignées sur le doublon fusionné
+      if (!existing.numInscription && ins.numInscription) {
+        existing.numInscription = ins.numInscription;
+      }
+      if (!existing.numInscriptionPedagogique && ins.numInscriptionPedagogique) {
+        existing.numInscriptionPedagogique = ins.numInscriptionPedagogique;
+      }
+      if (!existing.reference && ins.reference) {
+        existing.reference = ins.reference;
+      }
+      removed++;
+    }
+  }
+
+  db.inscriptions = kept;
+  return removed;
+}
+
+function mergeDuplicateParcoursAfterRemap(db: ScolariteDatabase): void {
+  const byKey = new Map<string, number>();
+  const idMap = new Map<number, number>();
+  const kept: ScolariteDatabase['parcours'] = [];
+
+  for (const p of db.parcours) {
+    const key = `${p.idMention}|${p.idNiveau}|${normalizeIdentityText(p.parcours)}`;
+    const existingId = byKey.get(key);
+    if (existingId === undefined) {
+      byKey.set(key, p.id);
+      kept.push(p);
+    } else {
+      idMap.set(p.id, existingId);
+    }
+  }
+
+  if (idMap.size > 0) {
+    db.parcours = kept;
+    for (const ins of db.inscriptions) {
+      if (ins.idParcours !== null && idMap.has(ins.idParcours)) {
+        ins.idParcours = idMap.get(ins.idParcours)!;
+      }
+    }
+  }
+}
+
+/**
+ * Supprime un élément référentiel (`facultes`, `domaines`, `mentions`, `niveaux`,
+ * `parcours`, `annees`) déjà référencé en réaffectant tous les enregistrements
+ * liés soit vers un autre élément existant, soit vers un nouvel élément créé
+ * à la volée, tout en préservant l'intégrité des clés étrangères et l'unicité
+ * MySQL (`uq_inscription_filiere`).
+ */
+export function deleteReferentialWithReassignment(
+  db: ScolariteDatabase,
+  entity: ReassignableEntityKey,
+  sourceId: number,
+  target: ReferentialReassignmentTarget
+): ReferentialDeletionResult {
+  const nextDb: ScolariteDatabase = structuredClone(db);
+
+  const getSourceLabel = (): string => {
+    switch (entity) {
+      case 'facultes': {
+        const rec = nextDb.facultes.find((x) => x.id === sourceId);
+        if (!rec) throw new Error(`Faculté #${sourceId} introuvable.`);
+        return rec.faculte;
+      }
+      case 'domaines': {
+        const rec = nextDb.domaines.find((x) => x.id === sourceId);
+        if (!rec) throw new Error(`Domaine #${sourceId} introuvable.`);
+        return rec.domaine;
+      }
+      case 'mentions': {
+        const rec = nextDb.mentions.find((x) => x.id === sourceId);
+        if (!rec) throw new Error(`Mention #${sourceId} introuvable.`);
+        return rec.mention;
+      }
+      case 'niveaux': {
+        const rec = nextDb.niveaux.find((x) => x.id === sourceId);
+        if (!rec) throw new Error(`Niveau #${sourceId} introuvable.`);
+        return rec.niveau;
+      }
+      case 'parcours': {
+        const rec = nextDb.parcours.find((x) => x.id === sourceId);
+        if (!rec) throw new Error(`Parcours #${sourceId} introuvable.`);
+        return rec.parcours;
+      }
+      case 'annees': {
+        const rec = nextDb.annees.find((x) => x.id === sourceId);
+        if (!rec) throw new Error(`Année #${sourceId} introuvable.`);
+        return rec.annee;
+      }
+    }
+  };
+
+  const sourceLabel = getSourceLabel();
+  let targetId: number | null = null;
+  let targetLabel = '';
+  let createdNewTarget = false;
+
+  if (target.mode === 'existing') {
+    if (target.targetId === null) {
+      if (entity !== 'parcours') {
+        throw new Error(
+          'Vous devez choisir un élément existant ou en créer un nouveau pour rattacher les enregistrements.'
+        );
+      }
+      targetId = null;
+      targetLabel = 'Aucun parcours';
+    } else {
+      if (target.targetId === sourceId) {
+        throw new Error(
+          "Veuillez choisir un autre élément que celui en cours de suppression."
+        );
+      }
+      if (entity === 'facultes') {
+        const rec = nextDb.facultes.find((x) => x.id === target.targetId);
+        if (!rec) throw new Error('Faculté de destination introuvable.');
+        targetId = rec.id;
+        targetLabel = rec.faculte;
+      } else if (entity === 'domaines') {
+        const rec = nextDb.domaines.find((x) => x.id === target.targetId);
+        if (!rec) throw new Error('Domaine de destination introuvable.');
+        targetId = rec.id;
+        targetLabel = rec.domaine;
+      } else if (entity === 'mentions') {
+        const rec = nextDb.mentions.find((x) => x.id === target.targetId);
+        if (!rec) throw new Error('Mention / filière de destination introuvable.');
+        targetId = rec.id;
+        targetLabel = rec.mention;
+      } else if (entity === 'niveaux') {
+        const rec = nextDb.niveaux.find((x) => x.id === target.targetId);
+        if (!rec) throw new Error('Niveau de destination introuvable.');
+        targetId = rec.id;
+        targetLabel = rec.niveau;
+      } else if (entity === 'parcours') {
+        const rec = nextDb.parcours.find((x) => x.id === target.targetId);
+        if (!rec) throw new Error('Parcours de destination introuvable.');
+        targetId = rec.id;
+        targetLabel = rec.parcours;
+      } else {
+        const rec = nextDb.annees.find((x) => x.id === target.targetId);
+        if (!rec) throw new Error('Année de destination introuvable.');
+        targetId = rec.id;
+        targetLabel = rec.annee;
+      }
+    }
+  } else {
+    const cleanLabel = target.label.trim();
+    if (!cleanLabel) {
+      throw new Error(
+        'Veuillez saisir le nom du nouvel élément de rattachement.'
+      );
+    }
+    const cleanNorm = normalizeIdentityText(cleanLabel);
+    if (cleanNorm === normalizeIdentityText(sourceLabel)) {
+      throw new Error(
+        "Le nouveau nom est identique à l'élément à supprimer. Saisissez un autre nom ou modifiez l'élément existant."
+      );
+    }
+
+    if (entity === 'facultes') {
+      const existing = nextDb.facultes.find(
+        (x) => x.id !== sourceId && normalizeIdentityText(x.faculte) === cleanNorm
+      );
+      if (existing) {
+        targetId = existing.id;
+        targetLabel = existing.faculte;
+      } else {
+        const created = {
+          id: getNextId(nextDb.facultes),
+          faculte: cleanLabel,
+          logo: '/assets/logo-uu.jpg',
+        };
+        nextDb.facultes.push(created);
+        targetId = created.id;
+        targetLabel = created.faculte;
+        createdNewTarget = true;
+      }
+    } else if (entity === 'domaines') {
+      const sourceDom = nextDb.domaines.find((x) => x.id === sourceId)!;
+      const parentFacId = target.idFaculte ?? sourceDom.idFaculte;
+      if (!nextDb.facultes.some((f) => f.id === parentFacId)) {
+        throw new Error('Faculté parente introuvable pour le nouveau domaine.');
+      }
+      const existing = nextDb.domaines.find(
+        (x) =>
+          x.id !== sourceId &&
+          x.idFaculte === parentFacId &&
+          normalizeIdentityText(x.domaine) === cleanNorm
+      );
+      if (existing) {
+        targetId = existing.id;
+        targetLabel = existing.domaine;
+      } else {
+        const created = {
+          id: getNextId(nextDb.domaines),
+          domaine: cleanLabel,
+          idFaculte: parentFacId,
+        };
+        nextDb.domaines.push(created);
+        targetId = created.id;
+        targetLabel = created.domaine;
+        createdNewTarget = true;
+      }
+    } else if (entity === 'mentions') {
+      const sourceMen = nextDb.mentions.find((x) => x.id === sourceId)!;
+      const parentDomId = target.idDomaine ?? sourceMen.idDomaine;
+      if (!nextDb.domaines.some((d) => d.id === parentDomId)) {
+        throw new Error('Domaine parent introuvable pour la nouvelle filière.');
+      }
+      const existing = nextDb.mentions.find(
+        (x) =>
+          x.id !== sourceId &&
+          x.idDomaine === parentDomId &&
+          normalizeIdentityText(x.mention) === cleanNorm
+      );
+      if (existing) {
+        targetId = existing.id;
+        targetLabel = existing.mention;
+      } else {
+        const created = {
+          id: getNextId(nextDb.mentions),
+          mention: cleanLabel,
+          idDomaine: parentDomId,
+        };
+        nextDb.mentions.push(created);
+        targetId = created.id;
+        targetLabel = created.mention;
+        createdNewTarget = true;
+      }
+    } else if (entity === 'niveaux') {
+      const sourceNiv = nextDb.niveaux.find((x) => x.id === sourceId)!;
+      const existing = nextDb.niveaux.find(
+        (x) => x.id !== sourceId && normalizeIdentityText(x.niveau) === cleanNorm
+      );
+      if (existing) {
+        targetId = existing.id;
+        targetLabel = existing.niveau;
+      } else {
+        const created = {
+          id: getNextId(nextDb.niveaux),
+          niveau: cleanLabel,
+          grade: (target.grade ?? sourceNiv.grade).trim() || 'Licence',
+        };
+        nextDb.niveaux.push(created);
+        targetId = created.id;
+        targetLabel = created.niveau;
+        createdNewTarget = true;
+      }
+    } else if (entity === 'parcours') {
+      const sourcePar = nextDb.parcours.find((x) => x.id === sourceId)!;
+      const parentMenId = target.idMention ?? sourcePar.idMention;
+      const parentNivId = target.idNiveau ?? sourcePar.idNiveau;
+      if (!nextDb.mentions.some((m) => m.id === parentMenId)) {
+        throw new Error('Mention parente introuvable pour le nouveau parcours.');
+      }
+      if (!nextDb.niveaux.some((n) => n.id === parentNivId)) {
+        throw new Error('Niveau parent introuvable pour le nouveau parcours.');
+      }
+      const existing = nextDb.parcours.find(
+        (x) =>
+          x.id !== sourceId &&
+          x.idMention === parentMenId &&
+          x.idNiveau === parentNivId &&
+          normalizeIdentityText(x.parcours) === cleanNorm
+      );
+      if (existing) {
+        targetId = existing.id;
+        targetLabel = existing.parcours;
+      } else {
+        const created = {
+          id: getNextId(nextDb.parcours),
+          parcours: cleanLabel,
+          idMention: parentMenId,
+          idNiveau: parentNivId,
+        };
+        nextDb.parcours.push(created);
+        targetId = created.id;
+        targetLabel = created.parcours;
+        createdNewTarget = true;
+      }
+    } else {
+      const existing = nextDb.annees.find(
+        (x) => x.id !== sourceId && normalizeIdentityText(x.annee) === cleanNorm
+      );
+      if (existing) {
+        targetId = existing.id;
+        targetLabel = existing.annee;
+      } else {
+        const created = {
+          id: getNextId(nextDb.annees),
+          annee: cleanLabel,
+        };
+        nextDb.annees.push(created);
+        targetId = created.id;
+        targetLabel = created.annee;
+        createdNewTarget = true;
+      }
+    }
+  }
+
+  let reassignedCount = 0;
+  let reassignedSecondaryCount = 0;
+  let deduplicatedInscriptionsCount = 0;
+
+  if (entity === 'facultes') {
+    for (const d of nextDb.domaines) {
+      if (d.idFaculte === sourceId) {
+        d.idFaculte = targetId!;
+        reassignedCount++;
+      }
+    }
+    nextDb.facultes = nextDb.facultes.filter((f) => f.id !== sourceId);
+  } else if (entity === 'domaines') {
+    for (const m of nextDb.mentions) {
+      if (m.idDomaine === sourceId) {
+        m.idDomaine = targetId!;
+        reassignedCount++;
+      }
+    }
+    nextDb.domaines = nextDb.domaines.filter((d) => d.id !== sourceId);
+  } else if (entity === 'mentions') {
+    for (const p of nextDb.parcours) {
+      if (p.idMention === sourceId) {
+        p.idMention = targetId!;
+        reassignedSecondaryCount++;
+      }
+    }
+    mergeDuplicateParcoursAfterRemap(nextDb);
+    for (const ins of nextDb.inscriptions) {
+      if (ins.idMention === sourceId) {
+        ins.idMention = targetId!;
+        reassignedCount++;
+      }
+    }
+    deduplicatedInscriptionsCount = deduplicateInscriptionsByFiliere(nextDb);
+    nextDb.mentions = nextDb.mentions.filter((m) => m.id !== sourceId);
+  } else if (entity === 'niveaux') {
+    for (const p of nextDb.parcours) {
+      if (p.idNiveau === sourceId) {
+        p.idNiveau = targetId!;
+        reassignedSecondaryCount++;
+      }
+    }
+    mergeDuplicateParcoursAfterRemap(nextDb);
+    for (const ins of nextDb.inscriptions) {
+      if (ins.idNiveau === sourceId) {
+        ins.idNiveau = targetId!;
+        reassignedCount++;
+      }
+    }
+    deduplicatedInscriptionsCount = deduplicateInscriptionsByFiliere(nextDb);
+    nextDb.niveaux = nextDb.niveaux.filter((n) => n.id !== sourceId);
+  } else if (entity === 'parcours') {
+    const destParcours =
+      targetId !== null
+        ? (nextDb.parcours.find((p) => p.id === targetId) ?? null)
+        : null;
+    for (const ins of nextDb.inscriptions) {
+      if (ins.idParcours === sourceId) {
+        ins.idParcours = targetId;
+        if (destParcours) {
+          ins.idMention = destParcours.idMention;
+          ins.idNiveau = destParcours.idNiveau;
+        }
+        reassignedCount++;
+      }
+    }
+    deduplicatedInscriptionsCount = deduplicateInscriptionsByFiliere(nextDb);
+    nextDb.parcours = nextDb.parcours.filter((p) => p.id !== sourceId);
+  } else if (entity === 'annees') {
+    for (const ins of nextDb.inscriptions) {
+      if (ins.idAnnee === sourceId) {
+        ins.idAnnee = targetId!;
+        reassignedCount++;
+      }
+    }
+    deduplicatedInscriptionsCount = deduplicateInscriptionsByFiliere(nextDb);
+    nextDb.annees = nextDb.annees.filter((a) => a.id !== sourceId);
+  }
+
+  return {
+    nextDb,
+    targetId,
+    targetLabel,
+    createdNewTarget,
+    reassignedCount,
+    reassignedSecondaryCount,
+    deduplicatedInscriptionsCount,
+  };
+}
+
 export function batchReinscribe(
   db: ScolariteDatabase,
   params: {
@@ -3474,8 +3916,34 @@ export interface ParsedExcelRow {
   matchReason?: StudentMatchReason;
   /** Années scolaires où cet étudiant est déjà inscrit (base + lignes précédentes) */
   existingAnnees?: string[];
+  /** Champs académiques vides dans Excel qui ont été remplis automatiquement */
+  autoFilledFields?: string[];
   error?: string;
   warning?: string;
+}
+
+export interface ExcelImportDefaults {
+  /** Remplit automatiquement Faculté / Domaine / Filière (Mention) / Niveau / Année lorsqu'ils sont vides dans Excel */
+  autoCreateEmptyReferentials?: boolean;
+  /** Crée aussi un parcours par défaut lorsque la cellule Parcours est vide */
+  autoCreateEmptyParcours?: boolean;
+  faculte?: string;
+  domaine?: string;
+  mention?: string;
+  parcours?: string;
+  niveau?: string;
+  grade?: string;
+  annee?: string;
+}
+
+export interface ExcelReferentialsPreview {
+  facultes: string[];
+  domaines: string[];
+  mentions: string[];
+  niveaux: string[];
+  parcours: string[];
+  annees: string[];
+  totalNew: number;
 }
 
 export interface ExcelHeaderInspection {
@@ -3692,10 +4160,13 @@ function resolveExcelColumnMap(rawRows: unknown[][]): {
   );
   const looksLikeHeader =
     mappedFields.has('nom') &&
-    (mappedFields.has('mention') ||
+    (mappedFields.has('prenom') ||
+      mappedFields.has('mention') ||
       mappedFields.has('faculte') ||
       mappedFields.has('annee') ||
-      mappedFields.has('niveau'));
+      mappedFields.has('niveau') ||
+      mappedFields.has('parcours') ||
+      mappedFields.has('numInscription'));
 
   if (!looksLikeHeader) {
     return {
@@ -3765,7 +4236,8 @@ export function inspectExcelHeaders(
 export function parseExcelWorkbook(
   buffer: ArrayBuffer,
   sheetName?: string,
-  existingDb?: ScolariteDatabase
+  existingDb?: ScolariteDatabase,
+  defaults?: ExcelImportDefaults
 ): ParsedExcelRow[] {
   const wb = XLSX.read(buffer, { type: 'array' });
   const targetSheet =
@@ -3880,12 +4352,88 @@ export function parseExcelWorkbook(
     const numInscription = cell('numInscription');
     const nomPere = cell('nomPere');
     const nomMere = cell('nomMere');
-    const faculte = cell('faculte');
-    const domaine = cell('domaine');
-    const mention = cell('mention');
-    const niveau = cell('niveau');
-    const parcours = cell('parcours');
-    const annee = cell('annee');
+
+    const autoFilledFields: string[] = [];
+    const fallbackFaculte = defaults?.faculte?.trim() ?? '';
+    const fallbackDomaine = defaults?.domaine?.trim() ?? '';
+    const fallbackMention = defaults?.mention?.trim() ?? '';
+    const fallbackNiveau = defaults?.niveau?.trim() ?? '';
+    const fallbackGrade = defaults?.grade?.trim() ?? '';
+    const fallbackParcours = defaults?.parcours?.trim() ?? '';
+    const fallbackAnnee = defaults?.annee?.trim() ?? '';
+
+    let faculte = cell('faculte');
+    if (!faculte) {
+      if (fallbackFaculte) {
+        faculte = fallbackFaculte;
+        autoFilledFields.push('Faculté');
+      } else if (defaults?.autoCreateEmptyReferentials) {
+        faculte = 'Faculté à définir';
+        autoFilledFields.push('Faculté');
+      }
+    }
+
+    let domaine = cell('domaine');
+    if (!domaine) {
+      if (fallbackDomaine) {
+        domaine = fallbackDomaine;
+        autoFilledFields.push('Domaine');
+      } else if (defaults?.autoCreateEmptyReferentials) {
+        domaine =
+          faculte && faculte !== 'Faculté à définir'
+            ? `Domaine ${faculte}`
+            : 'Domaine à définir';
+        autoFilledFields.push('Domaine');
+      }
+    }
+
+    let mention = cell('mention');
+    if (!mention) {
+      if (fallbackMention) {
+        mention = fallbackMention;
+        autoFilledFields.push('Filière/Mention');
+      } else if (defaults?.autoCreateEmptyReferentials) {
+        mention = 'Filière à définir';
+        autoFilledFields.push('Filière/Mention');
+      }
+    }
+
+    let niveau = cell('niveau');
+    if (!niveau) {
+      if (fallbackNiveau) {
+        niveau = fallbackNiveau;
+        autoFilledFields.push('Niveau');
+      } else if (defaults?.autoCreateEmptyReferentials) {
+        niveau = 'Niveau à définir';
+        autoFilledFields.push('Niveau');
+      }
+    }
+
+    let parcours = cell('parcours');
+    if (!parcours || parcours === '— Aucun —') {
+      if (fallbackParcours) {
+        parcours = fallbackParcours;
+        autoFilledFields.push('Parcours');
+      } else if (defaults?.autoCreateEmptyParcours) {
+        parcours = 'Parcours général';
+        autoFilledFields.push('Parcours');
+      }
+    }
+
+    let annee = cell('annee');
+    if (!annee) {
+      if (fallbackAnnee) {
+        annee = fallbackAnnee;
+        autoFilledFields.push('Année');
+      } else if (defaults?.autoCreateEmptyReferentials) {
+        annee =
+          getLatestAnneeLabel(existingDb?.annees ?? []) ||
+          suggestNextAnneeLabel(existingDb?.annees ?? []);
+        autoFilledFields.push('Année');
+      }
+    }
+
+    const grade = cell('grade') || fallbackGrade || 'Licence';
 
     const missing: string[] = [];
     if (!nom) missing.push('Nom');
@@ -3984,7 +4532,7 @@ export function parseExcelWorkbook(
       faculte,
       domaine,
       mention,
-      grade: cell('grade') || 'Licence',
+      grade,
       niveau,
       parcours,
       annee,
@@ -3994,11 +4542,122 @@ export function parseExcelWorkbook(
       matchReason,
       existingAnnees:
         existingAnnees && existingAnnees.length > 0 ? existingAnnees : undefined,
+      autoFilledFields:
+        autoFilledFields.length > 0 ? autoFilledFields : undefined,
       error: missing.length > 0 ? `Manquant : ${missing.join(', ')}` : undefined,
       warning: dobAnomaly ?? undefined,
     });
   }
   return parsed;
+}
+
+/**
+ * Calcule la liste exacte des nouveaux référentiels (facultés, domaines,
+ * mentions/filières, niveaux, parcours, années) qui seront créés
+ * automatiquement lors de la validation de l'import Excel.
+ */
+export function previewExcelReferentialsToCreate(
+  db: ScolariteDatabase,
+  rows: ParsedExcelRow[]
+): ExcelReferentialsPreview {
+  const existingFacs = new Map<string, number>();
+  for (const f of db.facultes) {
+    existingFacs.set(normalizeIdentityText(f.faculte), f.id);
+  }
+  const existingDoms = new Map<string, number>();
+  for (const d of db.domaines) {
+    existingDoms.set(`${d.idFaculte}|${normalizeIdentityText(d.domaine)}`, d.id);
+  }
+  const existingMens = new Map<string, number>();
+  for (const m of db.mentions) {
+    existingMens.set(`${m.idDomaine}|${normalizeIdentityText(m.mention)}`, m.id);
+  }
+  const existingNivs = new Map<string, number>();
+  for (const n of db.niveaux) {
+    existingNivs.set(normalizeIdentityText(n.niveau), n.id);
+  }
+  const existingAnns = new Set<string>(
+    db.annees.map((a) => normalizeIdentityText(a.annee))
+  );
+  const existingPars = new Set<string>(
+    db.parcours.map(
+      (p) => `${p.idMention}|${p.idNiveau}|${normalizeIdentityText(p.parcours)}`
+    )
+  );
+
+  let tempId = -1;
+  const newFacultes: string[] = [];
+  const newDomaines: string[] = [];
+  const newMentions: string[] = [];
+  const newNiveaux: string[] = [];
+  const newParcours: string[] = [];
+  const newAnnees: string[] = [];
+
+  for (const r of rows) {
+    if (!r.valid) continue;
+
+    const facKey = normalizeIdentityText(r.faculte);
+    let facId = existingFacs.get(facKey);
+    if (facId === undefined) {
+      facId = tempId--;
+      existingFacs.set(facKey, facId);
+      newFacultes.push(r.faculte.trim());
+    }
+
+    const domKey = `${facId}|${normalizeIdentityText(r.domaine)}`;
+    let domId = existingDoms.get(domKey);
+    if (domId === undefined) {
+      domId = tempId--;
+      existingDoms.set(domKey, domId);
+      newDomaines.push(r.domaine.trim());
+    }
+
+    const menKey = `${domId}|${normalizeIdentityText(r.mention)}`;
+    let menId = existingMens.get(menKey);
+    if (menId === undefined) {
+      menId = tempId--;
+      existingMens.set(menKey, menId);
+      newMentions.push(r.mention.trim());
+    }
+
+    const nivKey = normalizeIdentityText(r.niveau);
+    let nivId = existingNivs.get(nivKey);
+    if (nivId === undefined) {
+      nivId = tempId--;
+      existingNivs.set(nivKey, nivId);
+      newNiveaux.push(r.niveau.trim());
+    }
+
+    const annKey = normalizeIdentityText(r.annee);
+    if (!existingAnns.has(annKey)) {
+      existingAnns.add(annKey);
+      newAnnees.push(r.annee.trim());
+    }
+
+    if (r.parcours && r.parcours !== '— Aucun —') {
+      const parKey = `${menId}|${nivId}|${normalizeIdentityText(r.parcours)}`;
+      if (!existingPars.has(parKey)) {
+        existingPars.add(parKey);
+        newParcours.push(r.parcours.trim());
+      }
+    }
+  }
+
+  return {
+    facultes: newFacultes,
+    domaines: newDomaines,
+    mentions: newMentions,
+    niveaux: newNiveaux,
+    parcours: newParcours,
+    annees: newAnnees,
+    totalNew:
+      newFacultes.length +
+      newDomaines.length +
+      newMentions.length +
+      newNiveaux.length +
+      newParcours.length +
+      newAnnees.length,
+  };
 }
 
 export function commitExcelImport(
@@ -4012,8 +4671,24 @@ export function commitExcelImport(
   doubleFiliereCount: number;
   updatedCount: number;
   skippedCount: number;
+  createdReferentials: {
+    facultes: number;
+    domaines: number;
+    mentions: number;
+    niveaux: number;
+    parcours: number;
+    annees: number;
+  };
 } {
   const next: ScolariteDatabase = structuredClone(db);
+  const initialRefCounts = {
+    facultes: next.facultes.length,
+    domaines: next.domaines.length,
+    mentions: next.mentions.length,
+    niveaux: next.niveaux.length,
+    parcours: next.parcours.length,
+    annees: next.annees.length,
+  };
   let importedCount = 0;
   let reinscriptionCount = 0;
   let doubleFiliereCount = 0;
@@ -4257,6 +4932,14 @@ export function commitExcelImport(
     doubleFiliereCount,
     updatedCount,
     skippedCount,
+    createdReferentials: {
+      facultes: next.facultes.length - initialRefCounts.facultes,
+      domaines: next.domaines.length - initialRefCounts.domaines,
+      mentions: next.mentions.length - initialRefCounts.mentions,
+      niveaux: next.niveaux.length - initialRefCounts.niveaux,
+      parcours: next.parcours.length - initialRefCounts.parcours,
+      annees: next.annees.length - initialRefCounts.annees,
+    },
   };
 }
 

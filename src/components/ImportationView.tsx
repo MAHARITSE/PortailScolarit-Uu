@@ -1,4 +1,4 @@
-import { ChangeEvent, useMemo, useState } from 'react';
+import { ChangeEvent, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -7,6 +7,7 @@ import {
   Download,
   FileSpreadsheet,
   Layers,
+  Plus,
   RefreshCw,
   Upload,
 } from 'lucide-react';
@@ -15,6 +16,7 @@ import {
   downloadExcelTemplate,
   EXCEL_IMPORT_FIELDS,
   ExcelHeaderInspection,
+  ExcelImportDefaults,
   ExcelRowStatus,
   formatDateFR,
   formatMatchReasonLabel,
@@ -22,6 +24,7 @@ import {
   inspectExcelHeaders,
   ParsedExcelRow,
   parseExcelWorkbook,
+  previewExcelReferentialsToCreate,
 } from '../services/database';
 import { ImportDuplicateMode, ScolariteDatabase } from '../types/scolarite';
 import { LoadingWaitModal, nextAnimationFrame } from './LoadingWaitModal';
@@ -35,7 +38,13 @@ interface ImportationViewProps {
 
 function formatRowObservation(r: ParsedExcelRow): string {
   if (r.error) return r.error;
-  if (r.warning) return r.warning;
+  const autoNote =
+    r.autoFilledFields && r.autoFilledFields.length > 0
+      ? `Auto-créé si vide : ${r.autoFilledFields.join(', ')}`
+      : null;
+  if (r.warning) {
+    return autoNote ? `${r.warning} · ${autoNote}` : r.warning;
+  }
   const reasonLabel = r.matchReason
     ? formatMatchReasonLabel(r.matchReason)
     : null;
@@ -53,16 +62,17 @@ function formatRowObservation(r: ParsedExcelRow): string {
   }
   if (r.status === 'double_filiere') {
     const fiche = r.matchedEtudiantId ? `Fiche #${r.matchedEtudiantId}` : 'même fichier';
-    return `Double filière · ${fiche}${reasonLabel ? ` (${reasonLabel})` : ''}`;
+    const base = `Double filière · ${fiche}${reasonLabel ? ` (${reasonLabel})` : ''}`;
+    return autoNote ? `${base} · ${autoNote}` : base;
   }
   if (r.status === 'reinscription') {
     const fiche = r.matchedEtudiantId
       ? `Fiche #${r.matchedEtudiantId}`
       : 'Rattaché (multi-années dans ce fichier)';
-    const parts = [fiche, reasonLabel, yearsSpan].filter(Boolean);
+    const parts = [fiche, reasonLabel, yearsSpan, autoNote].filter(Boolean);
     return parts.join(' · ');
   }
-  return 'Prêt (nouveau dossier)';
+  return autoNote ? `Prêt · ${autoNote}` : 'Prêt (nouveau dossier)';
 }
 
 export function ImportationView({
@@ -83,8 +93,24 @@ export function ImportationView({
   const [duplicateMode, setDuplicateMode] = useState<ImportDuplicateMode>(
     'skip_existing_inscription'
   );
+  const [importDefaults, setImportDefaults] = useState<ExcelImportDefaults>({
+    autoCreateEmptyReferentials: true,
+    autoCreateEmptyParcours: false,
+    faculte: '',
+    domaine: '',
+    mention: '',
+    parcours: '',
+    niveau: '',
+    annee: anneeActive || '',
+  });
   const [importReport, setImportReport] = useState<string | null>(null);
   const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
+
+  // Recalcule l'aperçu si l'utilisateur ajuste les valeurs par défaut (si vide)
+  useEffect(() => {
+    if (!fileBuffer || !selectedSheet) return;
+    setRows(parseExcelWorkbook(fileBuffer, selectedSheet, db, importDefaults));
+  }, [fileBuffer, selectedSheet, db, importDefaults]);
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -97,7 +123,7 @@ export function ImportationView({
       const sheets = getWorkbookSheetNames(buffer);
       const firstSheet = sheets[0] ?? '';
       const inspection = inspectExcelHeaders(buffer, firstSheet);
-      const parsed = parseExcelWorkbook(buffer, firstSheet, db);
+      const parsed = parseExcelWorkbook(buffer, firstSheet, db, importDefaults);
       setFileBuffer(buffer);
       setFileName(file.name);
       setSheetNames(sheets);
@@ -119,7 +145,7 @@ export function ImportationView({
     try {
       await nextAnimationFrame();
       setHeaderInspection(inspectExcelHeaders(fileBuffer, sheet));
-      setRows(parseExcelWorkbook(fileBuffer, sheet, db));
+      setRows(parseExcelWorkbook(fileBuffer, sheet, db, importDefaults));
       setStatusFilter('ALL');
       setImportReport(null);
     } finally {
@@ -186,8 +212,33 @@ export function ImportationView({
           `${result.doubleFiliereCount} double(s) filière(s) sur fiche existante`
         );
       }
+      const refParts: string[] = [];
+      if (result.createdReferentials.facultes > 0) {
+        refParts.push(`${result.createdReferentials.facultes} faculté(s)`);
+      }
+      if (result.createdReferentials.domaines > 0) {
+        refParts.push(`${result.createdReferentials.domaines} domaine(s)`);
+      }
+      if (result.createdReferentials.mentions > 0) {
+        refParts.push(
+          `${result.createdReferentials.mentions} filière(s)/mention(s)`
+        );
+      }
+      if (result.createdReferentials.parcours > 0) {
+        refParts.push(`${result.createdReferentials.parcours} parcours`);
+      }
+      if (result.createdReferentials.niveaux > 0) {
+        refParts.push(`${result.createdReferentials.niveaux} niveau(x)`);
+      }
+      if (result.createdReferentials.annees > 0) {
+        refParts.push(`${result.createdReferentials.annees} année(s)`);
+      }
       const detailText = details.length > 0 ? ` (dont ${details.join(', ')})` : '';
-      const msg = `Import terminé : ${result.importedCount} inscription(s) créée(s)${detailText}, ${result.updatedCount} mise(s) à jour, ${result.skippedCount} doublon(s)/erreur(s) ignoré(s).`;
+      const refText =
+        refParts.length > 0
+          ? ` Référentiels créés automatiquement : ${refParts.join(', ')}.`
+          : '';
+      const msg = `Import terminé : ${result.importedCount} inscription(s) créée(s)${detailText}, ${result.updatedCount} mise(s) à jour, ${result.skippedCount} doublon(s)/erreur(s) ignoré(s).${refText}`;
       onUpdateDb(result.nextDb, msg);
       setImportReport(msg);
       setRows([]);
@@ -208,6 +259,11 @@ export function ImportationView({
     () =>
       EXCEL_IMPORT_FIELDS.filter((f) => detectedFieldSet.has(f.key)).length,
     [detectedFieldSet]
+  );
+
+  const referentialsPreview = useMemo(
+    () => previewExcelReferentialsToCreate(db, rows),
+    [db, rows]
   );
 
   return (
@@ -359,6 +415,211 @@ export function ImportationView({
                   Tout créer comme nouvelles fiches (homonymes avérés uniquement)
                 </option>
               </select>
+            </div>
+          </div>
+        )}
+
+        {/* Création automatique des référentiels (base vide ou cellules vides dans Excel) */}
+        <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="font-semibold text-slate-800">
+                Création automatique des facultés, filières (mentions) &amp; parcours
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Les facultés, domaines, filières/mentions, niveaux, parcours et années absents de la base sont toujours créés automatiquement. Vous pouvez aussi activer le remplissage automatique lorsqu&apos;une colonne est vide dans Excel.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700 font-medium">
+              <input
+                type="checkbox"
+                checked={Boolean(importDefaults.autoCreateEmptyReferentials)}
+                onChange={(e) =>
+                  setImportDefaults((prev) => ({
+                    ...prev,
+                    autoCreateEmptyReferentials: e.target.checked,
+                  }))
+                }
+                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+              Créer automatiquement Faculté / Domaine / Filière / Niveau / Année si vide dans le fichier
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700 font-medium">
+              <input
+                type="checkbox"
+                checked={Boolean(importDefaults.autoCreateEmptyParcours)}
+                onChange={(e) =>
+                  setImportDefaults((prev) => ({
+                    ...prev,
+                    autoCreateEmptyParcours: e.target.checked,
+                  }))
+                }
+                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+              Créer aussi un parcours par défaut si la cellule Parcours est vide
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Faculté par défaut (si vide)
+              </label>
+              <input
+                type="text"
+                value={importDefaults.faculte ?? ''}
+                onChange={(e) =>
+                  setImportDefaults((prev) => ({
+                    ...prev,
+                    faculte: e.target.value,
+                  }))
+                }
+                placeholder="ex. DEGS (ou « Faculté à définir »)"
+                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Domaine par défaut (si vide)
+              </label>
+              <input
+                type="text"
+                value={importDefaults.domaine ?? ''}
+                onChange={(e) =>
+                  setImportDefaults((prev) => ({
+                    ...prev,
+                    domaine: e.target.value,
+                  }))
+                }
+                placeholder="Auto : « Domaine <Faculté> »"
+                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Filière / Mention par défaut (si vide)
+              </label>
+              <input
+                type="text"
+                value={importDefaults.mention ?? ''}
+                onChange={(e) =>
+                  setImportDefaults((prev) => ({
+                    ...prev,
+                    mention: e.target.value,
+                  }))
+                }
+                placeholder="ex. Gestion (ou « Filière à définir »)"
+                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Parcours par défaut (si vide)
+              </label>
+              <input
+                type="text"
+                value={importDefaults.parcours ?? ''}
+                onChange={(e) =>
+                  setImportDefaults((prev) => ({
+                    ...prev,
+                    parcours: e.target.value,
+                  }))
+                }
+                placeholder="Optionnel (ex. Tronc commun)"
+                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Niveau par défaut (si vide)
+              </label>
+              <input
+                type="text"
+                value={importDefaults.niveau ?? ''}
+                onChange={(e) =>
+                  setImportDefaults((prev) => ({
+                    ...prev,
+                    niveau: e.target.value,
+                  }))
+                }
+                placeholder="ex. L1 (ou « Niveau à définir »)"
+                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Année universitaire par défaut (si vide)
+              </label>
+              <input
+                type="text"
+                value={importDefaults.annee ?? ''}
+                onChange={(e) =>
+                  setImportDefaults((prev) => ({
+                    ...prev,
+                    annee: e.target.value,
+                  }))
+                }
+                placeholder={anneeActive || 'ex. 2025-2026'}
+                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Aperçu des nouveaux référentiels qui seront créés automatiquement */}
+        {rows.length > 0 && referentialsPreview.totalNew > 0 && (
+          <div className="p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-lg text-xs text-emerald-950 space-y-1.5">
+            <p className="font-semibold text-emerald-900 inline-flex items-center gap-1.5">
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              {referentialsPreview.totalNew} référentiel(s) seront créés
+              automatiquement lors de l&apos;importation :
+            </p>
+            <div className="flex flex-wrap gap-2 text-[11px]">
+              {referentialsPreview.facultes.length > 0 && (
+                <span className="px-2 py-0.5 rounded bg-white border border-emerald-200">
+                  <strong>Facultés ({referentialsPreview.facultes.length}) :</strong>{' '}
+                  {referentialsPreview.facultes.slice(0, 4).join(', ')}
+                  {referentialsPreview.facultes.length > 4 ? '…' : ''}
+                </span>
+              )}
+              {referentialsPreview.domaines.length > 0 && (
+                <span className="px-2 py-0.5 rounded bg-white border border-emerald-200">
+                  <strong>Domaines ({referentialsPreview.domaines.length}) :</strong>{' '}
+                  {referentialsPreview.domaines.slice(0, 4).join(', ')}
+                  {referentialsPreview.domaines.length > 4 ? '…' : ''}
+                </span>
+              )}
+              {referentialsPreview.mentions.length > 0 && (
+                <span className="px-2 py-0.5 rounded bg-white border border-emerald-200">
+                  <strong>Filières / Mentions ({referentialsPreview.mentions.length}) :</strong>{' '}
+                  {referentialsPreview.mentions.slice(0, 4).join(', ')}
+                  {referentialsPreview.mentions.length > 4 ? '…' : ''}
+                </span>
+              )}
+              {referentialsPreview.parcours.length > 0 && (
+                <span className="px-2 py-0.5 rounded bg-white border border-emerald-200">
+                  <strong>Parcours ({referentialsPreview.parcours.length}) :</strong>{' '}
+                  {referentialsPreview.parcours.slice(0, 4).join(', ')}
+                  {referentialsPreview.parcours.length > 4 ? '…' : ''}
+                </span>
+              )}
+              {referentialsPreview.niveaux.length > 0 && (
+                <span className="px-2 py-0.5 rounded bg-white border border-emerald-200">
+                  <strong>Niveaux ({referentialsPreview.niveaux.length}) :</strong>{' '}
+                  {referentialsPreview.niveaux.slice(0, 4).join(', ')}
+                  {referentialsPreview.niveaux.length > 4 ? '…' : ''}
+                </span>
+              )}
+              {referentialsPreview.annees.length > 0 && (
+                <span className="px-2 py-0.5 rounded bg-white border border-emerald-200">
+                  <strong>Années ({referentialsPreview.annees.length}) :</strong>{' '}
+                  {referentialsPreview.annees.slice(0, 4).join(', ')}
+                  {referentialsPreview.annees.length > 4 ? '…' : ''}
+                </span>
+              )}
             </div>
           </div>
         )}
