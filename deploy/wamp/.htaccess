@@ -1,4 +1,4 @@
-# Configuration Apache / WampServer — Portail Scolarité Uu
+# Configuration Apache / WampServer — Portail Scolarité Uu (paquet unifié deploy/wamp)
 Options -Indexes
 DirectoryIndex index.html
 
@@ -10,8 +10,26 @@ DirectoryIndex index.html
   AddType image/svg+xml .svg
 </IfModule>
 
+# Protège les fichiers d'installation / administration (schéma SQL, scripts, config Apache, guide)
+<FilesMatch "\.(sql|bat|conf|md)$">
+  Require all denied
+</FilesMatch>
+
+# Évite que index.html reste figé en cache après une mise à jour
+<IfModule mod_headers.c>
+  <Files "index.html">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </Files>
+</IfModule>
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
+
+  # Bloque l'accès HTTP direct au dossier scripts/
+  RewriteRule ^scripts(/|$) - [F,L,NC]
+
+  # Laisse api/.htaccess router /api/* vers api/index.php
+  RewriteCond %{REQUEST_URI} !^(.*/)?api(/|$) [NC]
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteRule ^ index.html [L]

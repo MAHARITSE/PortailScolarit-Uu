@@ -12,20 +12,27 @@ Portail de gestion de la scolarité, des inscriptions universitaires et d'éditi
 2. Lancer l'application : `npm run dev` (port 3000)
 3. Vérifier : `npm run lint` · `npm test` · `npm run build`
 
-## Déploiement sur un serveur local (WAMP + MySQL)
+## Déploiement local sur WampServer (`deploy/wamp/`)
 
-Pour une installation sur site (serveur universitaire, réseau local), un
-paquet complet est fourni dans [`deploy/wamp/`](deploy/wamp/GUIDE-DEPLOIEMENT.md) :
+Le dossier unique **[`deploy/wamp/`](deploy/wamp/GUIDE-DEPLOIEMENT.md)** regroupe tout ce qu'il faut pour déployer sur WampServer (Windows / réseau local), prêt à l'emploi sans Node.js :
 
+- `index.html`, `assets/`, `.htaccess` — build autonome compilé avec chemins relatifs (`./`), utilisable à la racine ou dans un sous-dossier ;
 - `schema.sql` — base **MySQL 8** : 13 tables, photos en `MEDIUMBLOB`, suivi des migrations ;
-- `api/` — API PHP (PDO) : étudiants, photos, import du JSON existant ;
+- `api/` — API PHP (PDO) : étudiants, photos, import ;
 - `apache-vhost.conf` — VirtualHost Apache ;
 - `scripts/backup.bat` + `verifier-restauration.sql` — sauvegarde quotidienne et contrôles.
+
+Mise en place rapide :
+
+1. Copier le contenu de `deploy/wamp/` dans `C:\wamp64\www\portail-scolarite\`.
+2. Ouvrir `http://localhost/portail-scolarite/` (ou configurer le VirtualHost `http://portail-scolarite.local/`).
+3. Après une modification du code source, régénérer le build dans `deploy/wamp/` avec : `npm run build:wamp` (préserve `api/`, `schema.sql` et `scripts/`).
 
 Guide pas à pas : **[deploy/wamp/GUIDE-DEPLOIEMENT.md](deploy/wamp/GUIDE-DEPLOIEMENT.md)**.
 
 > ⚠️ Les photos ne sont **jamais** stockées en base64 : elles sont converties en
-> octets JPEG bruts (`MEDIUMBLOB`). Le base64 ne sert que de format d'échange dans l'API.
+> octets JPEG bruts (`MEDIUMBLOB`). Le fichier `.htaccess` bloque l'accès HTTP
+> direct aux fichiers `.sql`, `.bat`, `.conf`, `.md` et au dossier `scripts/`.
 > `deploy/wamp/api/config.php` contient des identifiants et n'est jamais versionné.
 
 ## Déploiement sur Cloudflare (Workers Builds)
@@ -52,15 +59,7 @@ Points importants :
 - **Configuration wrangler** : `wrangler.jsonc` est **versionné** (nom du Worker, `assets.directory: ./dist`, repli SPA `not_found_handling: single-page-application`). Il est indispensable : sans lui, `wrangler deploy` tente une auto-configuration **interactive** et échoue dans un environnement de CI (message « If there is code to deploy, you can either… »).
 - **SPA fallback** : géré par `wrangler.jsonc`. **Ne pas ajouter de `public/_redirects` avec `/* /index.html 200`** : l'API Workers Assets le rejette (`Infinite loop detected`, code `100324`) et fait échouer le déploiement.
 - **Variables d'environnement** : aucune n'est requise. `GEMINI_API_KEY` (voir `.env.example`) n'est pas utilisée par le code.
-- Les assets statiques sont résolus automatiquement selon le mode de build (`/` sur Cloudflare, `./` dans `wamp/`).
-
-## Build autonome prêt à l'emploi pour WampServer (`wamp/`)
-
-Le dossier **`wamp/`** contient directement **`wamp/index.html`**, ses assets compilés (`wamp/assets/`) et `wamp/.htaccess` prêts à l'emploi sans Node.js :
-
-1. Copier le dossier `wamp/` (ou son contenu) dans `C:\wamp64\www\` (ex. `C:\wamp64\www\portail-scolarite\`).
-2. Ouvrir dans le navigateur : `http://localhost/portail-scolarite/` (ou `http://localhost/PortailScolarit-Uu/wamp/`).
-3. Après une modification du code source, régénérer le dossier avec : `npm run build:wamp`.
+- Les assets statiques sont résolus automatiquement selon le mode de build (`/` sur Cloudflare, `./` dans `deploy/wamp/`).
 
 ## Vérifier que le site déployé est à jour
 
@@ -72,9 +71,9 @@ automatiquement. Pour vérifier quelle version est réellement en ligne :
 2. **Cloudflare** → *Workers & Pages* → `portailscolarit-uu` → *Déploiements* :
    le déploiement le plus récent doit correspondre au **dernier commit de
    `main`** (et non à un commit plus ancien).
-3. Dans l'application, l'onglet **Certificats de scolarité** doit afficher les
-   boutons **« Cartes (n) »** et **« Toutes les cartes (n) »**. Si ces boutons
-   sont absents, le site sert une ancienne version : relancer le déploiement.
+3. Dans l'application, la page unifiée **Inscriptions & Certificats** doit
+   proposer les boutons **« Certificats (n) »**, **« Cartes (n) »** et
+   **« Vérifier QR »**, et l'onglet **Sauvegarde & Purge** l'export `.sql`.
 
 **Si un déploiement semble bloqué** sur un ancien commit (« Déployé
 manuellement ») : bouton *Réessayer de générer le déploiement*, ou pousser un

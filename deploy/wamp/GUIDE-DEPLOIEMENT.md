@@ -11,6 +11,9 @@ Durée estimée : **30 à 45 minutes**.
 
 ```
 deploy/wamp/
+├── index.html                    Application compilée prête à l'emploi (chemins relatifs ./)
+├── .htaccess                     Réécriture SPA (hors /api/) + protection des fichiers serveur
+├── assets/                       JS/CSS compilés, logos et modèle Excel d'importation
 ├── schema.sql                    Création complète de la base (tables, index, FK)
 ├── apache-vhost.conf             Configuration du VirtualHost Apache
 ├── api/
@@ -27,12 +30,12 @@ deploy/wamp/
 ## 2. Architecture
 
 L'application est **100 % front-end** (React) : ses données vivent aujourd'hui
-dans le `localStorage` de chaque navigateur. Ce déploiement les fait passer sur
-un vrai serveur :
+dans le `localStorage` de chaque navigateur. Le dossier unifié `deploy/wamp/`
+regroupe à la fois le build autonome prêt à servir et le paquet serveur :
 
 ```
-Apache (WAMP)
-  ├── /              → dist/  (le front React compilé, fichiers statiques)
+Apache (WAMP) — DocumentRoot → deploy/wamp/
+  ├── /              → index.html + assets/ (front React compilé, chemins ./)
   └── /api/index.php → API PHP (PDO)
                             │
                             └──→ MySQL 8  (base portail_scolarite)
@@ -76,37 +79,32 @@ Vérifier la version de MySQL : icône WAMP → *MySQL* → *Version*.
 
 ---
 
-## 4. Construire le front
+## 4. Construire ou mettre à jour le paquet WAMP
 
-Sur votre poste de développement :
+Le dossier `deploy/wamp/` est **déjà compilé et prêt à l'emploi** (aucun Node.js
+requis sur le serveur Windows).
+
+Si vous modifiez le code source sur un poste de développement, régénérez-le avec :
 
 ```bash
 git clone https://github.com/MAHARITSE/PortailScolarit-Uu.git
 cd PortailScolarit-Uu
 npm ci
-npm run build
+npm run build:wamp
 ```
 
-Le dossier `dist/` contient le site prêt à servir.
-
-> ⚠️ Le build utilise des chemins **absolus** (`/assets/logo-uu.jpg`).
-> Le site doit donc être à la **racine** du domaine, jamais dans un sous-dossier.
+Cette commande met à jour `deploy/wamp/index.html`, `deploy/wamp/assets/` et
+`deploy/wamp/.htaccess` avec des chemins relatifs (`./`), **sans toucher** à
+`api/`, `schema.sql`, `scripts/` ni `apache-vhost.conf`.
 
 ---
 
 ## 5. Copier les fichiers sur le serveur
 
-Copier **le contenu** de `dist/` (pas le dossier `dist` lui-même) vers :
+Copier **tout le contenu** de `deploy\wamp\` dans :
 
 ```
 C:\wamp64\www\portail-scolarite\
-```
-
-Puis copier l'API à côté :
-
-```
-deploy\wamp\api\*.php        →  C:\wamp64\www\portail-scolarite\api\
-deploy\wamp\api\.htaccess    →  C:\wamp64\www\portail-scolarite\api\.htaccess
 ```
 
 Résultat attendu :
@@ -114,13 +112,21 @@ Résultat attendu :
 ```
 C:\wamp64\www\portail-scolarite\
 ├── index.html
+├── .htaccess
 ├── assets\
-├── logo-uu.jpg, phoenix-logo.png, ...
-└── api\
-    ├── index.php
-    ├── config.php          ← à créer (étape 7)
-    └── .htaccess
+├── api\
+│   ├── index.php
+│   ├── config.php          ← à créer (étape 7)
+│   └── .htaccess
+├── schema.sql
+└── scripts\
 ```
+
+> Le build unifié utilisant des chemins relatifs (`./assets/...`), l'application
+> fonctionne aussi bien sur un VirtualHost (`http://portail-scolarite.local/`)
+> que dans un sous-dossier (`http://localhost/portail-scolarite/`).
+> Le fichier `.htaccess` bloque l'accès HTTP direct aux fichiers `.sql`, `.bat`,
+> `.conf`, `.md` et au dossier `scripts/`.
 
 ---
 
@@ -281,7 +287,7 @@ Puis exécuter `scripts/verifier-restauration.sql` dans phpMyAdmin : les compteu
 
 | Symptôme | Cause probable | Solution |
 |---|---|---|
-| Page blanche, logos cassés | `dist/` copié dans un sous-dossier | Servir le **contenu** de `dist/` à la racine |
+| Page blanche, logos cassés | Build `dist/` copié dans un sous-dossier au lieu de `deploy/wamp/` | Copier le contenu de `deploy/wamp/` (généré par `npm run build:wamp`) |
 | `404` sur `/api/bootstrap` | `mod_rewrite` désactivé | WAMP → Apache → modules → `rewrite_module` |
 | `SQLSTATE[HY000] [1045]` | Mauvais identifiants | Corriger `config.php` |
 | `Configuration absente` | `config.php` non créé | Copier `config.example.php` |

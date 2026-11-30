@@ -5,7 +5,7 @@ const DEFAULT_BASE_URL: string =
 
 /**
  * Résout une URL d'asset statique (ex. `/assets/logo-uu.jpg`) en tenant compte
- * du `BASE_URL` Vite (`/` en dev/Cloudflare, `./` pour le build autonome `wamp/`).
+ * du `BASE_URL` Vite (`/` en dev/Cloudflare, `./` pour le build autonome `deploy/wamp/`).
  * Préserve intactes les URLs externes (`http(s)://`), `data:` et `blob:`.
  */
 export function resolveAssetUrl(
