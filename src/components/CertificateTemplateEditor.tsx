@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { resolveAssetUrl } from '../services/assetUrl';
 import {
   ArrowDown,
   ArrowUp,
@@ -468,7 +469,7 @@ export function CertificateTemplateEditor({
                 </Field>
                 <Field label="Placement QR code">
                   <select
-                    value={template.card.qrPlacement ?? 'both'}
+                    value={template.card.qrPlacement ?? 'back'}
                     onChange={(e) =>
                       patchSection('card', {
                         qrPlacement: e.target.value as CardQrPlacement,
@@ -476,9 +477,9 @@ export function CertificateTemplateEditor({
                     }
                     className={inputClass}
                   >
+                    <option value="back">Verso uniquement (Page 2)</option>
                     <option value="both">Recto &amp; Verso</option>
                     <option value="front">Recto uniquement</option>
-                    <option value="back">Verso uniquement</option>
                     <option value="none">Masquer le QR</option>
                   </select>
                 </Field>
@@ -627,7 +628,7 @@ export function CertificateTemplateEditor({
                   >
                     {template.header.logoUrl ? (
                       <img
-                        src={template.header.logoUrl}
+                        src={resolveAssetUrl(template.header.logoUrl)}
                         alt="Logo principal"
                         className="h-full w-full object-contain p-1"
                       />
@@ -716,7 +717,7 @@ export function CertificateTemplateEditor({
                       >
                         {template.header.secondaryLogoUrl ? (
                           <img
-                            src={template.header.secondaryLogoUrl}
+                            src={resolveAssetUrl(template.header.secondaryLogoUrl)}
                             alt="Logo faculté"
                             className="h-full w-full object-contain p-1"
                           />
@@ -1775,7 +1776,7 @@ export function CertificateTemplateEditor({
                   <div className="flex items-center gap-2">
                     {template.signature.imageUrl ? (
                       <img
-                        src={template.signature.imageUrl}
+                        src={resolveAssetUrl(template.signature.imageUrl)}
                         alt="Signature"
                         className="h-10 w-20 object-contain border border-slate-200 rounded bg-white"
                       />

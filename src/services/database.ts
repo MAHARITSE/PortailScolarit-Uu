@@ -10,6 +10,7 @@ import {
   CertificateTokenEntry,
   DocumentKind,
   DocumentTemplate,
+  DocumentTemplateRow,
   DocumentTemplates,
   FieldDefinition,
   HeaderLineItem,
@@ -266,23 +267,111 @@ export function normalizeSex(raw: string | undefined | null): NormalizedSex {
   return 'Autre';
 }
 
+/**
+ * Formate progressivement un numéro de téléphone malgache selon le masque
+ * `037 43 001 41` (groupes 3-2-3-2) pendant la saisie.
+ * Sans espace final parasite afin que la touche Effacer reste fluide.
+ */
+export function formatPhoneMask(raw: string): string {
+  let digits = String(raw ?? '').replace(/\D+/g, '');
+  if (!digits) return '';
+  // Accepte un collage au format international malgache (+261 3X XX XXX XX)
+  if (digits.length >= 12 && digits.startsWith('261') && digits[3] === '3') {
+    digits = `0${digits.slice(3, 12)}`;
+  }
+  const capped = digits.slice(0, 10);
+  const parts: string[] = [];
+  if (capped.length > 0) parts.push(capped.slice(0, 3));
+  if (capped.length > 3) parts.push(capped.slice(3, 5));
+  if (capped.length > 5) parts.push(capped.slice(5, 8));
+  if (capped.length > 8) parts.push(capped.slice(8, 10));
+  return parts.join(' ');
+}
+
 export function normalizePhone(raw: unknown): string {
   const s = String(raw ?? '').trim();
   if (!s) return '';
   const digits = s.replace(/\D+/g, '');
+  // Format international malgache (+261 37 43 001 41 -> 037 43 001 41)
+  if (digits.length === 12 && digits.startsWith('261') && digits[3] === '3') {
+    return formatPhoneMask(`0${digits.slice(3)}`);
+  }
   // Excel often strips leading zero from 10-digit Madagascar numbers (373024156 -> 0373024156)
   if (digits.length === 9 && digits.startsWith('3')) {
-    const full = `0${digits}`;
-    return `${full.slice(0, 3)} ${full.slice(3, 5)} ${full.slice(5, 8)} ${full.slice(8, 10)}`;
+    return formatPhoneMask(`0${digits}`);
   }
   if (digits.length === 10 && digits.startsWith('03')) {
-    return `${digits.slice(0, 3)} ${digits.slice(3, 5)} ${digits.slice(5, 8)} ${digits.slice(8, 10)}`;
+    return formatPhoneMask(digits);
+  }
+  // Si la saisie ne contient que des chiffres/séparateurs locaux (jusqu'à 10 chiffres), conserver le masque 3-2-3-2
+  if (digits.length > 0 && digits.length <= 10 && /^[\d\s.\-()]+$/.test(s)) {
+    return formatPhoneMask(digits);
   }
   return s;
 }
 
+export const DEFAULT_NATIONALITE = 'MALAGASY';
+
+/**
+ * Normalise la nationalité : toujours en MAJUSCULES, avec `MALAGASY` par défaut
+ * lorsque la valeur est vide.
+ */
+export function normalizeNationalite(raw: unknown): string {
+  const cleaned = String(raw ?? '').trim().toLocaleUpperCase('fr-FR');
+  return cleaned || DEFAULT_NATIONALITE;
+}
+
+/** Met la nationalité en majuscules en temps réel pendant la saisie. */
+export function formatNationaliteInput(raw: string): string {
+  return String(raw ?? '').toLocaleUpperCase('fr-FR');
+}
+
+const EMPTY_DOCUMENT_VALUE_RE =
+  /^(?:—|-|–|aucun|aucune|—\s*aucun\s*—|non\s+renseign[ée]e?)$/i;
+
+/**
+ * Indique si une valeur est considérée comme vide pour l'affichage sur une
+ * carte d'étudiant ou un certificat de scolarité (vide, tiret, « — Aucun — »,
+ * « Non renseigné(e) »).
+ */
+export function isEmptyDocumentValue(value: string | null | undefined): boolean {
+  const cleaned = (value ?? '').trim();
+  if (!cleaned) return true;
+  return EMPTY_DOCUMENT_VALUE_RE.test(cleaned);
+}
+
 export function normalizeCin(raw: string | undefined | null): string {
   return (raw ?? '').replace(/\s+/g, '').trim();
+}
+
+/**
+ * Formate progressivement un numéro CIN malgache selon le masque
+ * `509 132 011 877` (12 chiffres en groupes 3-3-3-3) pendant la saisie.
+ * Sans espace final parasite afin que la touche Effacer reste fluide.
+ */
+export function formatCinMask(raw: string): string {
+  const digits = String(raw ?? '').replace(/\D+/g, '').slice(0, 12);
+  if (!digits) return '';
+  const parts: string[] = [];
+  for (let i = 0; i < digits.length; i += 3) {
+    parts.push(digits.slice(i, i + 3));
+  }
+  return parts.join(' ');
+}
+
+/**
+ * Formate un numéro CIN pour l'enregistrement et l'affichage (`509 132 011 877`)
+ * tout en préservant un identifiant alphanumérique exceptionnel s'il n'est pas
+ * composé uniquement de chiffres.
+ */
+export function formatCinDisplay(raw: string | null | undefined): string {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  const digits = s.replace(/\D+/g, '');
+  if (digits.length > 0 && digits.length <= 12 && /^[\d\s.\-/]+$/.test(s)) {
+    return formatCinMask(digits);
+  }
+  return s;
 }
 
 const NIVEAU_CYCLES = ['licence', 'master', 'doctorat'] as const;
@@ -548,7 +637,7 @@ export function enrichInscriptions(db: ScolariteDatabase): EnrichedInscription[]
       numeroCin: etu.numeroCin,
       dateCin: etu.dateCin,
       lieuDelivrance: etu.lieuDelivrance,
-      nationalite: etu.nationalite,
+      nationalite: normalizeNationalite(etu.nationalite),
       nomPere: etu.nomPere,
       nomMere: etu.nomMere,
       faculte: faculte?.faculte ?? 'Non renseignée',
@@ -1019,6 +1108,8 @@ export function getCertificateFieldValue(
     if (!iso) return '';
     return field.dateFormat === 'AAAA-MM-JJ' ? iso : formatDateFR(iso);
   };
+  const clean = (val: string | null | undefined) =>
+    isEmptyDocumentValue(val) ? '' : String(val ?? '').trim();
   switch (field.id) {
     case 'nom':
       return record.nom;
@@ -1027,37 +1118,37 @@ export function getCertificateFieldValue(
     case 'dateNaissance':
       return formatDate(record.dateNaissance);
     case 'lieuNaissance':
-      return record.lieuNaissance;
+      return clean(record.lieuNaissance);
     case 'niveau':
-      return record.niveau;
+      return clean(record.niveau);
     case 'mention':
-      return record.mention;
+      return clean(record.mention);
     case 'annee':
-      return record.annee;
+      return clean(record.annee);
     case 'matricule':
-      return record.numInscription;
+      return clean(record.numInscription);
     case 'numeroCertificat':
-      return options.numeroCertificat || record.numeroCertificat;
+      return clean(options.numeroCertificat || record.numeroCertificat);
     case 'dateDelivrance':
       return formatDate(options.dateDelivrance || record.dateDelivrance);
     case 'faculte':
-      return record.faculte;
+      return clean(record.faculte);
     case 'domaine':
-      return record.domaine;
+      return clean(record.domaine);
     case 'parcours':
-      return record.parcours === '— Aucun —' ? '' : record.parcours;
+      return clean(record.parcours);
     case 'numeroCin':
-      return record.numeroCin;
+      return formatCinDisplay(clean(record.numeroCin));
     case 'telephone':
-      return record.telephone;
+      return clean(record.telephone);
     case 'nationalite':
-      return record.nationalite;
+      return normalizeNationalite(record.nationalite);
     case 'filiation':
       return [record.nomPere, record.nomMere].filter(Boolean).join(' · ');
     case 'reference':
-      return record.reference;
+      return clean(record.reference);
     default:
-      return record.customValues?.[field.id] ?? '';
+      return clean(record.customValues?.[field.id]);
   }
 }
 
@@ -1100,10 +1191,14 @@ export function buildCertificateVariables(
   const delivrance = extra.dateDelivrance || record.dateDelivrance;
   const isFemale = (record.sexeNormalized ?? normalizeSex(record.sexe)) === 'F';
   const fieldById = new Map(template.fields.map((f) => [f.id, f]));
+  const clean = (raw: string | null | undefined) =>
+    isEmptyDocumentValue(raw) ? '' : String(raw ?? '').trim();
   const formatStd = (id: string, raw: string) => {
+    const cleaned = clean(raw);
+    if (!cleaned) return '';
     const def =
       fieldById.get(id) ?? STANDARD_FIELD_DEFINITIONS.find((f) => f.id === id);
-    return def ? formatFieldValue(def, raw) : raw;
+    return def ? formatFieldValue(def, cleaned) : cleaned;
   };
 
   const vars: Record<string, string> = {
@@ -1120,12 +1215,13 @@ export function buildCertificateVariables(
     annee: formatStd('annee', record.annee),
     matricule: formatStd('matricule', record.numInscription),
     num_inscription_administrative: formatStd('matricule', record.numInscription),
-    num_inscription_pedagogique: record.numInscriptionPedagogique || '',
-    adresse: record.adresse || '',
-    email: record.email || '',
-    grade: record.grade || '',
-    parcours: record.parcours === '— Aucun —' ? '' : record.parcours,
-    numero_certificat: numero,
+    num_inscription_pedagogique: clean(record.numInscriptionPedagogique),
+    adresse: clean(record.adresse),
+    email: clean(record.email),
+    grade: clean(record.grade),
+    parcours: clean(record.parcours),
+    nationalite: normalizeNationalite(record.nationalite),
+    numero_certificat: clean(numero),
     date_delivrance: formatStd('dateDelivrance', delivrance),
     faculte: formatStd('faculte', record.faculte),
     accord_e: isFemale ? 'e' : '',
@@ -1140,17 +1236,107 @@ export function buildCertificateVariables(
 
   for (const field of template.fields) {
     if (!field.custom) continue;
-    vars[field.id] = formatFieldValue(field, record.customValues?.[field.id] ?? '');
+    vars[field.id] = formatFieldValue(field, clean(record.customValues?.[field.id]));
   }
   return vars;
 }
 
-/** Remplace les {{variables}} du corps du certificat. */
+const ACADEMIC_VAR_LABEL_PATTERNS: Record<string, string> = {
+  parcours: '(?:parcours)',
+  faculte:
+    '(?:facult[ée]\\s*\\/\\s*[ée]tablissement|facult[ée]|[ée]tablissement|institution)',
+  domaine: '(?:domaine)',
+  mention: '(?:mention|fili[èe]re)',
+  filiere: '(?:fili[èe]re|mention)',
+  niveau: '(?:classe\\s*\\/\\s*niveau|niveau|classe)',
+  classe: '(?:classe\\s*\\/\\s*niveau|classe|niveau)',
+  grade: '(?:grade)',
+};
+
+/** Remplace les {{variables}} du corps du certificat en omettant les mentions académiques vides. */
 export function renderCertificateBody(
   bodyTemplate: string,
   variables: Record<string, string>
 ): string {
-  return (bodyTemplate ?? '').replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (match, key) => {
+  const emptyAcademicKeys = Object.keys(ACADEMIC_VAR_LABEL_PATTERNS).filter(
+    (key) => key in variables && isEmptyDocumentValue(variables[key])
+  );
+
+  let processed = bodyTemplate ?? '';
+
+  if (emptyAcademicKeys.length > 0 && processed.includes('{{')) {
+    const lines = processed.split('\n');
+    const keptLines: string[] = [];
+
+    for (const line of lines) {
+      let dropLine = false;
+      let nextLine = line;
+      let touched = false;
+
+      for (const key of emptyAcademicKeys) {
+        const varTokenRe = new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}`);
+        if (!varTokenRe.test(nextLine)) continue;
+
+        const labelPat = ACADEMIC_VAR_LABEL_PATTERNS[key];
+        const standaloneLineRe = new RegExp(
+          `^[ \\t]*(?:[-•*–—][ \\t]*)?${labelPat}[ \\t]*:?[ \\t]*\\{\\{\\s*${key}\\s*\\}\\}[ \\t.,;]*$`,
+          'i'
+        );
+        if (standaloneLineRe.test(nextLine)) {
+          dropLine = true;
+          break;
+        }
+
+        // Parenthèse contenant uniquement la mention académique vide : ex. « (parcours : {{parcours}}) »
+        nextLine = nextLine.replace(
+          new RegExp(
+            `[ \\t]*\\(\\s*(?:${labelPat}\\s*:?\\s*)?\\{\\{\\s*${key}\\s*\\}\\}\\s*\\)`,
+            'gi'
+          ),
+          ''
+        );
+        // Segment encadré ou introduit par un tiret : ex. « — mention {{mention}} »
+        nextLine = nextLine.replace(
+          new RegExp(
+            `[ \\t]*[—–-][ \\t]*${labelPat}[ \\t]*:?[ \\t]*\\{\\{\\s*${key}\\s*\\}\\}(?=[ \\t]*(?:[—–.,;)]|$))`,
+            'gi'
+          ),
+          ''
+        );
+        // Segment introduit par virgule / point-virgule / slash : ex. « , parcours : {{parcours}} »
+        nextLine = nextLine.replace(
+          new RegExp(
+            `[ \\t]*[,;/][ \\t]*${labelPat}[ \\t]*:?[ \\t]*\\{\\{\\s*${key}\\s*\\}\\}`,
+            'gi'
+          ),
+          ''
+        );
+        // Étiquette directe suivie de la variable vide : ex. « parcours : {{parcours}} »
+        nextLine = nextLine.replace(
+          new RegExp(
+            `\\b${labelPat}[ \\t]*:?[ \\t]*\\{\\{\\s*${key}\\s*\\}\\}`,
+            'gi'
+          ),
+          ''
+        );
+        touched = true;
+      }
+
+      if (dropLine) continue;
+      if (touched) {
+        nextLine = nextLine
+          .replace(/[ \t]{2,}/g, ' ')
+          .replace(/[ \t]+([,.;:)])/g, '$1')
+          .replace(/\(\s*\)/g, '')
+          .trimEnd();
+      }
+      keptLines.push(nextLine);
+    }
+
+    processed = keptLines.join('\n');
+  }
+
+  return processed.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (match, key) => {
     // Une variable connue mais vide est remplacée par une chaîne vide
     // (ex. {{accord_e}} = '' au masculin) ; une variable inconnue est conservée.
     return key in variables ? variables[key] : match;
@@ -1179,17 +1365,28 @@ export function buildCertificateQrPayload(
       .replace(/\{\{\s*annee\s*\}\}/g, record.annee);
 
   const url = fill(template.qr.urlTemplate || '');
-  const summary = [
+  const classeParts = [
+    isEmptyDocumentValue(record.niveau) ? '' : record.niveau,
+    isEmptyDocumentValue(record.mention) ? '' : record.mention,
+  ].filter(Boolean);
+  const summaryLines = [
     template.qr.header,
     `N° certificat : ${numero || '—'}`,
     `Matricule     : ${record.numInscription || '—'}`,
     `Étudiant      : ${record.nom} ${record.prenom}`.trim(),
-    `Classe        : ${record.niveau} · ${record.mention}`,
-    `Année         : ${record.annee}`,
+  ];
+  if (classeParts.length > 0) {
+    summaryLines.push(`Classe        : ${classeParts.join(' · ')}`);
+  }
+  if (!isEmptyDocumentValue(record.annee)) {
+    summaryLines.push(`Année         : ${record.annee}`);
+  }
+  summaryLines.push(
     `Émis le       : ${formatDateFR(record.dateDelivrance) || formatDateFR(new Date().toISOString().slice(0, 10))}`,
     `Jeton         : ${token || '—'}`,
-    '=========================',
-  ].join('\n');
+    '========================='
+  );
+  const summary = summaryLines.join('\n');
 
   if (template.qr.mode === 'url') return url || summary;
   if (template.qr.mode === 'both') return `${url}\n${summary}`;
@@ -1721,7 +1918,7 @@ function baseDocumentTemplate(kind: DocumentKind): DocumentTemplate {
       photoHint: 'Photo non fournie',
       photoPosition: 'left',
       photoShape: 'rounded',
-      qrPlacement: 'both',
+      qrPlacement: 'back',
       headerStyle: 'solid',
       headerColor: '#1d4ed8',
       showValidity: true,
@@ -1886,6 +2083,7 @@ export function loadDocumentTemplates(): DocumentTemplates {
     const parsed = JSON.parse(raw) as Partial<DocumentTemplates>;
     const carte = mergeDocumentTemplate('carte', parsed.carte);
     const certificat = mergeDocumentTemplate('certificat', parsed.certificat);
+    let migrated = false;
     // Migration unique : on passe les réglages d'impression jamais modifiés
     // (ancienne valeur par défaut : 1 certificat/page) au nouveau défaut
     // économique (2 par page, empilés). Tout réglage personnalisé est respecté.
@@ -1904,6 +2102,18 @@ export function loadDocumentTemplates(): DocumentTemplates {
         twoUpLayout: 'stacked',
         duplicateSame: false,
       };
+      migrated = true;
+    }
+    // Migration unique : QR code de la carte sur le verso (Page 2) uniquement
+    const cardQrMigrationKey = 'portail_scolarite_uu_card_qr_back_v1';
+    if (localStorage.getItem(cardQrMigrationKey) !== '1') {
+      if (carte.card.qrPlacement === 'both') {
+        carte.card = { ...carte.card, qrPlacement: 'back' };
+        migrated = true;
+      }
+      localStorage.setItem(cardQrMigrationKey, '1');
+    }
+    if (migrated) {
       saveDocumentTemplates({ certificat, carte });
     }
     return { certificat, carte };
@@ -2070,7 +2280,7 @@ export const DOCUMENT_THEME_PRESETS: DocumentThemePreset[] = [
         headerStyle: 'solid',
         photoPosition: 'left',
         photoShape: 'rounded',
-        qrPlacement: 'both',
+        qrPlacement: 'back',
         rounded: true,
       },
     },
@@ -2092,7 +2302,7 @@ export const DOCUMENT_THEME_PRESETS: DocumentThemePreset[] = [
         headerStyle: 'gradient',
         photoPosition: 'right',
         photoShape: 'circle',
-        qrPlacement: 'both',
+        qrPlacement: 'back',
         rounded: true,
       },
     },
@@ -2170,59 +2380,108 @@ export function buildDocumentQrPayload(
     record.reference || record.numInscription || String(record.idInscription);
   const lines = [template.qr.header];
   if (template.qr.includeName) lines.push(`NOM        : ${record.nom} ${record.prenom}`);
-  if (template.qr.includeInstitution) lines.push(`Institution : ${record.faculte}`);
-  if (template.qr.includeMention) lines.push(`Mention     : ${record.mention}`);
-  if (template.qr.includeLevel) lines.push(`Niveau      : ${record.niveau}`);
-  if (template.qr.includeYear) lines.push(`Année       : ${record.annee}`);
-  if (template.qr.includeReference) lines.push(`Référence   : ${refCode}`);
+  if (template.qr.includeInstitution && !isEmptyDocumentValue(record.faculte)) {
+    lines.push(`Institution : ${record.faculte}`);
+  }
+  if (template.qr.includeMention && !isEmptyDocumentValue(record.mention)) {
+    lines.push(`Mention     : ${record.mention}`);
+  }
+  if (template.qr.includeLevel && !isEmptyDocumentValue(record.niveau)) {
+    lines.push(`Niveau      : ${record.niveau}`);
+  }
+  if (template.qr.includeYear && !isEmptyDocumentValue(record.annee)) {
+    lines.push(`Année       : ${record.annee}`);
+  }
+  if (template.qr.includeReference && !isEmptyDocumentValue(refCode)) {
+    lines.push(`Référence   : ${refCode}`);
+  }
   lines.push('=========================');
   return lines.join('\n');
 }
 
-/** Valeur affichée pour une ligne du tableau académique ou d'une carte. */
+/** Valeur affichée pour une ligne du tableau académique ou d'une carte (chaîne vide si absente ou « — Aucun — »). */
 export function getDocumentRowValue(
   record: EnrichedInscription,
   rowId: string
 ): string {
+  const clean = (val: string | null | undefined) =>
+    isEmptyDocumentValue(val) ? '' : String(val ?? '').trim();
   switch (rowId) {
     case 'institution':
     case 'faculte':
-      return record.faculte;
+      return clean(record.faculte);
     case 'domaine':
-      return record.domaine;
+      return clean(record.domaine);
     case 'mention':
-      return record.mention;
+      return clean(record.mention);
     case 'parcours':
-      return record.parcours;
+      return clean(record.parcours);
     case 'grade':
-      return record.grade;
+      return clean(record.grade);
     case 'niveau':
-      return record.niveau;
+      return clean(record.niveau);
     case 'annee':
-      return record.annee;
+      return clean(record.annee);
     case 'numInscription':
-      return record.numInscription || '—';
+      return clean(record.numInscription);
     case 'numInscriptionPedagogique':
-      return record.numInscriptionPedagogique || '—';
+      return clean(record.numInscriptionPedagogique);
     case 'reference':
-      return record.reference || '—';
+      return clean(record.reference);
     case 'dateNaissance':
-      return formatDateFR(record.dateNaissance) || '—';
+      return clean(formatDateFR(record.dateNaissance));
     case 'lieuNaissance':
-      return record.lieuNaissance || '—';
+      return clean(record.lieuNaissance);
     case 'telephone':
-      return record.telephone || '—';
+      return clean(record.telephone);
     case 'adresse':
-      return record.adresse || '—';
+      return clean(record.adresse);
     case 'email':
-      return record.email || '—';
+      return clean(record.email);
     case 'numeroCin':
-      return record.numeroCin || '—';
+      return formatCinDisplay(clean(record.numeroCin));
     case 'nationalite':
-      return record.nationalite || '—';
+      return normalizeNationalite(record.nationalite);
     default:
-      return record.customValues?.[rowId] ?? '';
+      return clean(record.customValues?.[rowId]);
   }
+}
+
+/**
+ * Filtre les lignes d'un document (tableau académique d'un certificat ou verso
+ * d'une carte d'étudiant) pour omettre celles qui sont désactivées ou dont la
+ * valeur est vide / « — Aucun — ».
+ */
+export function getVisibleDocumentRows(
+  record: EnrichedInscription,
+  rows: readonly DocumentTemplateRow[]
+): Array<DocumentTemplateRow & { value: string }> {
+  const result: Array<DocumentTemplateRow & { value: string }> = [];
+  for (const row of rows) {
+    if (!row.enabled) continue;
+    const value = getDocumentRowValue(record, row.id);
+    if (isEmptyDocumentValue(value)) continue;
+    result.push({ ...row, value });
+  }
+  return result;
+}
+
+/**
+ * Filtre les champs affichés au recto d'une carte d'étudiant afin de ne pas
+ * mentionner les champs vides (ex. Parcours « — Aucun — », Faculté, Domaine,
+ * Mention, Niveau).
+ */
+export function getVisibleCardFrontFields(
+  record: EnrichedInscription,
+  fieldIds: readonly string[]
+): Array<{ id: string; value: string }> {
+  const result: Array<{ id: string; value: string }> = [];
+  for (const id of fieldIds) {
+    const value = getDocumentRowValue(record, id);
+    if (isEmptyDocumentValue(value)) continue;
+    result.push({ id, value });
+  }
+  return result;
 }
 
 /** Étudiant fictif utilisé pour l'aperçu des modèles dans l'administration. */
@@ -2761,9 +3020,10 @@ export function buildStudentAssistedIndex(
 
   for (const etudiant of db.etudiants) {
     const inscriptions = byStudent.get(etudiant.id) ?? [];
-    const targetYearInscription = targetAnneeId
-      ? inscriptions.find((i) => i.idAnnee === targetAnneeId) ?? null
-      : null;
+    const targetYearInscriptions = targetAnneeId
+      ? inscriptions.filter((i) => i.idAnnee === targetAnneeId)
+      : [];
+    const targetYearInscription = targetYearInscriptions[0] ?? null;
     const lastInscription =
       (targetAnneeId
         ? inscriptions.find((i) => i.idAnnee !== targetAnneeId)
@@ -2823,11 +3083,85 @@ export function buildStudentAssistedIndex(
       etudiant,
       lastInscription,
       targetYearInscription,
+      targetYearInscriptions,
       suggestedAssignment,
     });
   }
 
   return index;
+}
+
+/**
+ * Vérifie si un étudiant possède déjà une inscription strictement identique
+ * (même année, même mention, même niveau et même parcours).
+ * Autorise en revanche une double filière (mention, niveau ou parcours différent)
+ * sur la même fiche étudiant sans créer de doublon dans `db.etudiants`.
+ */
+export function findDuplicateFiliereInscription(
+  inscriptions: readonly EnrichedInscription[],
+  candidate: {
+    idEtudiant: number;
+    idAnnee: number;
+    idMention: number;
+    idNiveau: number;
+    idParcours: number | null;
+    excludeInscriptionId?: number | null;
+  }
+): EnrichedInscription | null {
+  const normParcours = candidate.idParcours ?? null;
+  return (
+    inscriptions.find(
+      (ins) =>
+        ins.idInscription !== (candidate.excludeInscriptionId ?? -1) &&
+        ins.idEtudiant === candidate.idEtudiant &&
+        ins.idAnnee === candidate.idAnnee &&
+        ins.idMention === candidate.idMention &&
+        ins.idNiveau === candidate.idNiveau &&
+        (ins.idParcours ?? null) === normParcours
+    ) ?? null
+  );
+}
+
+/**
+ * Réinitialisation lors de « Créer homonyme » : conserve uniquement le nom et
+ * le prénom saisis et efface toutes les autres informations personnelles et
+ * académiques afin d'éviter toute copie de données entre deux personnes distinctes.
+ */
+export function createHomonymFormDefaults(
+  nom: string,
+  prenom: string,
+  db: ScolariteDatabase
+) {
+  const defaults = getDefaultInitialAcademicSelection(db);
+  return {
+    nom,
+    prenom,
+    dateNaissance: '',
+    lieuNaissance: '',
+    sexe: 'M' as const,
+    telephone: '',
+    adresse: '',
+    email: '',
+    numeroCin: '',
+    dateCin: '',
+    lieuDelivrance: '',
+    nationalite: DEFAULT_NATIONALITE,
+    nomPere: '',
+    nomMere: '',
+    photo: '',
+    customValues: {} as Record<string, string>,
+    reference: '',
+    numInscription: '',
+    numInscriptionPedagogique: '',
+    numeroCertificat: '',
+    dateDelivrance: '',
+    certificateToken: '',
+    idFaculte: defaults.idFaculte,
+    idDomaine: defaults.idDomaine,
+    idMention: defaults.idMention,
+    idNiveau: defaults.idNiveau,
+    idParcours: '' as const,
+  };
 }
 
 /**
@@ -3586,7 +3920,7 @@ export function parseExcelWorkbook(
       numeroCin,
       dateCin: parseDateToISO(rawVal('dateCin')),
       lieuDelivrance: cell('lieuDelivrance'),
-      nationalite: cell('nationalite') || 'MALAGASY',
+      nationalite: normalizeNationalite(cell('nationalite')),
       nomPere: cell('nomPere'),
       nomMere: cell('nomMere'),
       faculte,
@@ -3795,7 +4129,7 @@ export function commitExcelImport(
         numeroCin: r.numeroCin,
         dateCin: r.dateCin,
         lieuDelivrance: r.lieuDelivrance,
-        nationalite: r.nationalite,
+        nationalite: normalizeNationalite(r.nationalite),
         nomPere: r.nomPere,
         nomMere: r.nomMere,
       };

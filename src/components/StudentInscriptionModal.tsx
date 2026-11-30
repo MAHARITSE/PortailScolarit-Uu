@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Check,
   GraduationCap,
+  Layers,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -15,9 +16,16 @@ import {
 } from 'lucide-react';
 import {
   buildStudentAssistedIndex,
+  createHomonymFormDefaults,
+  DEFAULT_NATIONALITE,
   enrichInscriptions,
+  findDuplicateFiliereInscription,
   formatCertificateNumber,
+  formatCinDisplay,
+  formatCinMask,
   formatDateFR,
+  formatNationaliteInput,
+  formatPhoneMask,
   generateCertificateToken,
   generateNextInscriptionCodes,
   getBirthdateAnomalyReason,
@@ -25,10 +33,11 @@ import {
   getNextId,
   loadDocumentTemplates,
   normalizeCin,
+  normalizeNationalite,
   normalizePhone,
   normalizeSex,
   resolveCompatibleParcoursId,
-   searchStudentsForAssistedEntry,
+  searchStudentsForAssistedEntry,
   sortAnneesDesc,
   syncCertificateRegistryForInscription,
 } from '../services/database';
@@ -115,8 +124,8 @@ export function StudentInscriptionModal({
   const [sexe, setSexe] = useState<'M' | 'F'>(
     normalizedInitialSex === 'F' ? 'F' : 'M'
   );
-  const [telephone, setTelephone] = useState(
-    activeEditing?.telephone ?? initialStudent?.telephone ?? ''
+  const [telephone, setTelephone] = useState(() =>
+    formatPhoneMask(activeEditing?.telephone ?? initialStudent?.telephone ?? '')
   );
   const [adresse, setAdresse] = useState(
     activeEditing?.adresse ?? initialStudent?.adresse ?? ''
@@ -124,8 +133,8 @@ export function StudentInscriptionModal({
   const [email, setEmail] = useState(
     activeEditing?.email ?? initialStudent?.email ?? ''
   );
-  const [numeroCin, setNumeroCin] = useState(
-    activeEditing?.numeroCin ?? initialStudent?.numeroCin ?? ''
+  const [numeroCin, setNumeroCin] = useState(() =>
+    formatCinDisplay(activeEditing?.numeroCin ?? initialStudent?.numeroCin ?? '')
   );
   const [dateCin, setDateCin] = useState(
     activeEditing?.dateCin ?? initialStudent?.dateCin ?? ''
@@ -133,8 +142,8 @@ export function StudentInscriptionModal({
   const [lieuDelivrance, setLieuDelivrance] = useState(
     activeEditing?.lieuDelivrance ?? initialStudent?.lieuDelivrance ?? ''
   );
-  const [nationalite, setNationalite] = useState(
-    activeEditing?.nationalite || initialStudent?.nationalite || 'MALAGASY'
+  const [nationalite, setNationalite] = useState(() =>
+    normalizeNationalite(activeEditing?.nationalite || initialStudent?.nationalite)
   );
   const [nomPere, setNomPere] = useState(
     activeEditing?.nomPere ?? initialStudent?.nomPere ?? ''
@@ -199,7 +208,9 @@ export function StudentInscriptionModal({
   const [dropdownOpen, setDropdownOpen] = useState<boolean>(false);
   const [highlightedIndex, setHighlightedIndex] = useState<number>(0);
   const [homonymDetached, setHomonymDetached] = useState<boolean>(false);
+  const [doubleFiliereMode, setDoubleFiliereMode] = useState<boolean>(false);
   const nomInputRef = useRef<HTMLInputElement | null>(null);
+  const mentionSelectRef = useRef<HTMLSelectElement | null>(null);
   const referenceInputRef = useRef<HTMLInputElement | null>(null);
   const numInscriptionInputRef = useRef<HTMLInputElement | null>(null);
   const autocompleteBoxRef = useRef<HTMLDivElement | null>(null);
@@ -299,6 +310,7 @@ export function StudentInscriptionModal({
     const stu = suggestion.etudiant;
     setSelectedExistingId(stu.id);
     setHomonymDetached(false);
+    setDoubleFiliereMode(false);
     setDropdownOpen(false);
     setErrorMsg('');
 
@@ -307,13 +319,13 @@ export function StudentInscriptionModal({
     setDateNaissance(stu.dateNaissance);
     setLieuNaissance(stu.lieuNaissance);
     setSexe(normalizeSex(stu.sexe) === 'F' ? 'F' : 'M');
-    setTelephone(stu.telephone);
+    setTelephone(formatPhoneMask(stu.telephone));
     setAdresse(stu.adresse ?? '');
     setEmail(stu.email ?? '');
-    setNumeroCin(stu.numeroCin);
+    setNumeroCin(formatCinDisplay(stu.numeroCin));
     setDateCin(stu.dateCin);
     setLieuDelivrance(stu.lieuDelivrance);
-    setNationalite(stu.nationalite || 'MALAGASY');
+    setNationalite(normalizeNationalite(stu.nationalite));
     setNomPere(stu.nomPere);
     setNomMere(stu.nomMere);
     setPhoto(stu.photo ?? '');
@@ -357,6 +369,7 @@ export function StudentInscriptionModal({
     setActiveEditing(null);
     setSelectedExistingId(null);
     setHomonymDetached(false);
+    setDoubleFiliereMode(false);
     setDropdownOpen(false);
     setErrorMsg('');
 
@@ -371,7 +384,7 @@ export function StudentInscriptionModal({
     setNumeroCin('');
     setDateCin('');
     setLieuDelivrance('');
-    setNationalite('MALAGASY');
+    setNationalite(DEFAULT_NATIONALITE);
     setNomPere('');
     setNomMere('');
     setPhoto('');
@@ -395,9 +408,65 @@ export function StudentInscriptionModal({
     });
   };
 
+  const detachAsHomonym = () => {
+    const reset = createHomonymFormDefaults(nom, prenom, localDb);
+    setSelectedExistingId(null);
+    setDoubleFiliereMode(false);
+    setHomonymDetached(true);
+    setDropdownOpen(false);
+    setErrorMsg('');
+
+    // Seuls nom et prénom sont conservés ; toutes les autres informations sont effacées
+    setNom(reset.nom);
+    setPrenom(reset.prenom);
+    setDateNaissance(reset.dateNaissance);
+    setLieuNaissance(reset.lieuNaissance);
+    setSexe(reset.sexe);
+    setTelephone(reset.telephone);
+    setAdresse(reset.adresse);
+    setEmail(reset.email);
+    setNumeroCin(reset.numeroCin);
+    setDateCin(reset.dateCin);
+    setLieuDelivrance(reset.lieuDelivrance);
+    setNationalite(reset.nationalite);
+    setNomPere(reset.nomPere);
+    setNomMere(reset.nomMere);
+    setPhoto(reset.photo);
+    setCustomValues(reset.customValues);
+
+    setReference(reset.reference);
+    setNumInscription(reset.numInscription);
+    setNumInscriptionPedagogique(reset.numInscriptionPedagogique);
+    setNumeroCertificat(reset.numeroCertificat);
+    setDateDelivrance(reset.dateDelivrance);
+    setCertificateToken(reset.certificateToken);
+
+    setIdFaculte(reset.idFaculte);
+    setIdDomaine(reset.idDomaine);
+    setIdMention(reset.idMention);
+    setIdNiveau(reset.idNiveau);
+    setIdParcours(reset.idParcours);
+  };
+
+  const startDoubleFiliere = () => {
+    setDoubleFiliereMode(true);
+    setErrorMsg('');
+    setReference('');
+    setNumInscription('');
+    setNumInscriptionPedagogique('');
+    setNumeroCertificat('');
+    setDateDelivrance('');
+    setCertificateToken('');
+    setIdParcours('');
+    requestAnimationFrame(() => {
+      mentionSelectRef.current?.focus();
+    });
+  };
+
   const switchToExistingTargetInscription = (ins: EnrichedInscription) => {
     setActiveEditing(ins);
     setSelectedExistingId(null);
+    setDoubleFiliereMode(false);
     setDropdownOpen(false);
     setErrorMsg('');
 
@@ -406,13 +475,13 @@ export function StudentInscriptionModal({
     setDateNaissance(ins.dateNaissance);
     setLieuNaissance(ins.lieuNaissance);
     setSexe(normalizeSex(ins.sexe) === 'F' ? 'F' : 'M');
-    setTelephone(ins.telephone);
+    setTelephone(formatPhoneMask(ins.telephone));
     setAdresse(ins.adresse ?? '');
     setEmail(ins.email ?? '');
-    setNumeroCin(ins.numeroCin);
+    setNumeroCin(formatCinDisplay(ins.numeroCin));
     setDateCin(ins.dateCin);
     setLieuDelivrance(ins.lieuDelivrance);
-    setNationalite(ins.nationalite || 'MALAGASY');
+    setNationalite(normalizeNationalite(ins.nationalite));
     setNomPere(ins.nomPere);
     setNomMere(ins.nomMere);
     setPhoto(ins.photo ?? '');
@@ -479,9 +548,10 @@ export function StudentInscriptionModal({
     activeEditing?.idEtudiant ?? selectedExistingId;
 
   const potentialDuplicateStudent = useMemo(() => {
-    if (activeEditing || selectedExistingId !== null || homonymDetached) {
+    if (activeEditing || selectedExistingId !== null) {
       return null;
     }
+    // Même en mode homonyme, un numéro CIN identique appartient toujours au même étudiant
     const cinNorm = normalizeCin(numeroCin);
     if (cinNorm.length >= 6) {
       const byCin = localDb.etudiants.find(
@@ -493,6 +563,9 @@ export function StudentInscriptionModal({
           reason: 'Numéro CIN identique déjà enregistré',
         };
       }
+    }
+    if (homonymDetached) {
+      return null;
     }
     if (nom.trim() && dateNaissance) {
       const byId = localDb.etudiants.find(
@@ -521,12 +594,42 @@ export function StudentInscriptionModal({
     localDb.etudiants,
   ]);
 
-  const existingTargetYearIns = useMemo<EnrichedInscription | null>(() => {
-    if (activeEditing || !currentEditingEtudiantId || !idAnnee) return null;
+  const existingTargetYearInscriptions = useMemo<EnrichedInscription[]>(() => {
+    if (activeEditing || !currentEditingEtudiantId || !idAnnee) return [];
     return (
-      assistedIndex.get(currentEditingEtudiantId)?.targetYearInscription ?? null
+      assistedIndex.get(currentEditingEtudiantId)?.targetYearInscriptions ?? []
     );
   }, [activeEditing, currentEditingEtudiantId, idAnnee, assistedIndex]);
+
+  const existingTargetYearIns = existingTargetYearInscriptions[0] ?? null;
+  const isDoubleFiliereActive =
+    !activeEditing &&
+    selectedExistingId !== null &&
+    doubleFiliereMode &&
+    existingTargetYearInscriptions.length > 0;
+
+  const exactDuplicateFiliereIns = useMemo<EnrichedInscription | null>(() => {
+    if (!currentEditingEtudiantId || !idAnnee || !effectiveMentionId || !idNiveau) {
+      return null;
+    }
+    return findDuplicateFiliereInscription(existingTargetYearInscriptions, {
+      idEtudiant: currentEditingEtudiantId,
+      idAnnee,
+      idMention: effectiveMentionId,
+      idNiveau,
+      idParcours:
+        effectiveParcoursId === '' ? null : Number(effectiveParcoursId),
+      excludeInscriptionId: activeEditing?.idInscription ?? null,
+    });
+  }, [
+    currentEditingEtudiantId,
+    idAnnee,
+    effectiveMentionId,
+    idNiveau,
+    effectiveParcoursId,
+    activeEditing?.idInscription,
+    existingTargetYearInscriptions,
+  ]);
 
   const duplicateCodeWarnings = useMemo(() => {
     const warnings: string[] = [];
@@ -694,9 +797,20 @@ export function StudentInscriptionModal({
       );
       return;
     }
-    if (!activeEditing && existingTargetYearIns) {
+    if (!activeEditing && existingTargetYearIns && !isDoubleFiliereActive) {
       setErrorMsg(
-        `Cet étudiant est déjà inscrit en ${existingTargetYearIns.annee} (${existingTargetYearIns.mention} · ${existingTargetYearIns.niveau}). Cliquez sur « Modifier l'inscription existante » pour mettre à jour son dossier.`
+        `Cet étudiant est déjà inscrit en ${existingTargetYearIns.annee} (${existingTargetYearIns.mention} · ${existingTargetYearIns.niveau}). Cliquez sur « Ajouter une double filière (même étudiant) » pour l'inscrire dans une 2e filière sans créer de doublon, ou sur « Modifier l'inscription existante ».`
+      );
+      return;
+    }
+    if (!activeEditing && isDoubleFiliereActive && exactDuplicateFiliereIns) {
+      const parcTxt =
+        exactDuplicateFiliereIns.parcours &&
+        exactDuplicateFiliereIns.parcours !== '— Aucun —'
+          ? ` · ${exactDuplicateFiliereIns.parcours}`
+          : '';
+      setErrorMsg(
+        `Cet étudiant est déjà inscrit dans cette même filière (${exactDuplicateFiliereIns.mention} · ${exactDuplicateFiliereIns.niveau}${parcTxt}) pour ${exactDuplicateFiliereIns.annee}. Choisissez une autre mention, niveau ou parcours pour une double filière, ou modifiez l'inscription existante.`
       );
       return;
     }
@@ -705,6 +819,7 @@ export function StudentInscriptionModal({
     const cleanedNom = nom.trim().toUpperCase();
     const cleanedPrenom = prenom.trim();
     const cleanedPhone = normalizePhone(telephone);
+    const cleanedCin = formatCinDisplay(numeroCin);
     const anneeLabel = next.annees.find((a) => a.id === idAnnee)?.annee ?? '';
     const niveauLabel =
       next.niveaux.find((n) => n.id === idNiveau)?.niveau ?? '';
@@ -749,10 +864,10 @@ export function StudentInscriptionModal({
           telephone: cleanedPhone,
           adresse: adresse.trim(),
           email: email.trim(),
-          numeroCin: numeroCin.trim(),
+          numeroCin: cleanedCin,
           dateCin,
           lieuDelivrance: lieuDelivrance.trim(),
-          nationalite: nationalite.trim() || 'MALAGASY',
+          nationalite: normalizeNationalite(nationalite),
           nomPere: nomPere.trim(),
           nomMere: nomMere.trim(),
           photo: cleanedPhoto || undefined,
@@ -807,10 +922,10 @@ export function StudentInscriptionModal({
           telephone: cleanedPhone,
           adresse: adresse.trim(),
           email: email.trim(),
-          numeroCin: numeroCin.trim(),
+          numeroCin: cleanedCin,
           dateCin,
           lieuDelivrance: lieuDelivrance.trim(),
-          nationalite: nationalite.trim() || 'MALAGASY',
+          nationalite: normalizeNationalite(nationalite),
           nomPere: nomPere.trim(),
           nomMere: nomMere.trim(),
           photo: cleanedPhoto || undefined,
@@ -832,7 +947,9 @@ export function StudentInscriptionModal({
         ...issueIdentity(reinscriptionId, cleanNum),
       });
 
-      const summary = `Réinscription enregistrée pour ${cleanedNom} ${cleanedPrenom} (${niveauLabel} · ${mentionLabel}, ${anneeLabel}).`;
+      const summary = isDoubleFiliereActive
+        ? `Double filière enregistrée pour ${cleanedNom} ${cleanedPrenom} (${niveauLabel} · ${mentionLabel}, ${anneeLabel}) — même fiche étudiant (#${selectedExistingId}).`
+        : `Réinscription enregistrée pour ${cleanedNom} ${cleanedPrenom} (${niveauLabel} · ${mentionLabel}, ${anneeLabel}).`;
       setLocalDb(next);
       onSave(next, summary, { keepOpen });
       if (keepOpen) {
@@ -853,10 +970,10 @@ export function StudentInscriptionModal({
       telephone: cleanedPhone,
       adresse: adresse.trim(),
       email: email.trim(),
-      numeroCin: numeroCin.trim(),
+      numeroCin: cleanedCin,
       dateCin,
       lieuDelivrance: lieuDelivrance.trim(),
-      nationalite: nationalite.trim() || 'MALAGASY',
+      nationalite: normalizeNationalite(nationalite),
       nomPere: nomPere.trim(),
       nomMere: nomMere.trim(),
       ...(cleanedPhoto ? { photo: cleanedPhoto } : {}),
@@ -1040,14 +1157,11 @@ export function StudentInscriptionModal({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedExistingId(null);
-                      setHomonymDetached(true);
-                    }}
-                    title="Conserver le texte saisi mais créer un nouvel étudiant distinct (homonyme)"
+                    onClick={detachAsHomonym}
+                    title="Effacer toutes les autres informations et ne garder que le nom et prénom pour créer un homonyme distinct"
                     className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
                   >
                     Créer homonyme
@@ -1124,10 +1238,13 @@ export function StudentInscriptionModal({
 
           {/* Mode homonyme explicite */}
           {!activeEditing && selectedExistingId === null && homonymDetached && (
-            <div className="bg-blue-50/70 border border-blue-200 rounded-md px-3.5 py-2 text-xs text-blue-900 flex items-center justify-between gap-3">
+            <div className="bg-blue-50/70 border border-blue-200 rounded-md px-3.5 py-2.5 text-xs text-blue-900 flex flex-wrap items-center justify-between gap-3">
               <span>
-                Création d&apos;une <strong>nouvelle fiche étudiant</strong>{' '}
-                (homonyme dissocié des fiches existantes).
+                Création d&apos;une <strong>nouvelle fiche étudiant (homonyme)</strong>{' '}
+                — seuls le <strong>nom et le prénom</strong> ont été conservés ;
+                toutes les autres informations ont été effacées. Pour une{' '}
+                <strong>double filière</strong> du même étudiant, réactivez la
+                saisie assistée et sélectionnez sa fiche existante.
               </span>
               <button
                 type="button"
@@ -1142,33 +1259,132 @@ export function StudentInscriptionModal({
             </div>
           )}
 
+          {/* Mode Double filière actif (même fiche étudiant, nouvelle filière dans la même année) */}
+          {isDoubleFiliereActive && (
+            <div className="bg-indigo-50 border border-indigo-300 rounded-md p-3.5 text-xs text-indigo-950 space-y-2">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-2">
+                  <Layers className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold">
+                      Double filière — même fiche étudiant (#{selectedExistingId})
+                    </p>
+                    <p className="text-indigo-800 mt-0.5">
+                      Aucun doublon ne sera créé dans la base étudiants. Choisissez une
+                      autre <strong>Mention</strong>, un autre <strong>Niveau</strong> ou
+                      un autre <strong>Parcours</strong> pour l&apos;année{' '}
+                      <strong>{activeAnneeLabel}</strong>.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDoubleFiliereMode(false);
+                    setErrorMsg('');
+                  }}
+                  className="px-2.5 py-1 text-[11px] font-medium text-indigo-900 bg-white border border-indigo-300 rounded hover:bg-indigo-100 whitespace-nowrap"
+                >
+                  Annuler double filière
+                </button>
+              </div>
+              <div className="pt-1.5 border-t border-indigo-200/80 text-[11.5px] text-indigo-900 flex flex-wrap items-center gap-1.5">
+                <span className="font-medium">Déjà inscrit(e) cette année :</span>
+                {existingTargetYearInscriptions.map((ins) => (
+                  <span
+                    key={ins.idInscription}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-indigo-200 font-medium"
+                  >
+                    {ins.mention} · {ins.niveau}
+                    {ins.parcours && ins.parcours !== '— Aucun —'
+                      ? ` (${ins.parcours})`
+                      : ''}
+                  </span>
+                ))}
+              </div>
+              {exactDuplicateFiliereIns && (
+                <p className="text-[11.5px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
+                  Cette combinaison Mention / Niveau / Parcours est identique à
+                  l&apos;inscription existante : sélectionnez une filière différente
+                  ci-dessous.
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Alerte si l'étudiant lié est déjà inscrit dans l'année cible */}
-          {existingTargetYearIns && (
-            <div className="bg-amber-50 border border-amber-300 rounded-md p-3.5 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-semibold">
-                    Cet étudiant possède déjà une inscription en{' '}
-                    {existingTargetYearIns.annee}
-                  </p>
-                  <p className="text-amber-800 mt-0.5">
-                    {existingTargetYearIns.mention} ·{' '}
-                    {existingTargetYearIns.niveau} (Réf.{' '}
-                    {existingTargetYearIns.reference || '—'} · N°{' '}
-                    {existingTargetYearIns.numInscription || '—'})
-                  </p>
+          {existingTargetYearIns && !isDoubleFiliereActive && (
+            <div className="bg-amber-50 border border-amber-300 rounded-md p-3.5 text-xs text-amber-950 space-y-2.5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold">
+                      Cet étudiant possède déjà{' '}
+                      {existingTargetYearInscriptions.length > 1
+                        ? `${existingTargetYearInscriptions.length} inscriptions`
+                        : 'une inscription'}{' '}
+                      en {existingTargetYearIns.annee}
+                    </p>
+                    <p className="text-amber-800 mt-0.5">
+                      Un étudiant peut suivre une <strong>double filière</strong> sur sa
+                      même fiche sans créer de double enregistrement dans la base.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={startDoubleFiliere}
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    Ajouter une double filière (même étudiant)
+                  </button>
+                  {existingTargetYearInscriptions.length === 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        switchToExistingTargetInscription(existingTargetYearIns)
+                      }
+                      className="px-3 py-1.5 text-xs font-semibold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-md whitespace-nowrap"
+                    >
+                      Modifier l&apos;inscription existante
+                    </button>
+                  )}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  switchToExistingTargetInscription(existingTargetYearIns)
-                }
-                className="px-3 py-1.5 text-xs font-semibold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-md whitespace-nowrap"
-              >
-                Modifier l&apos;inscription existante
-              </button>
+
+              <div className="space-y-1 pt-1.5 border-t border-amber-200/80">
+                {existingTargetYearInscriptions.map((ins) => (
+                  <div
+                    key={ins.idInscription}
+                    className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-amber-900 bg-white/70 border border-amber-200/70 rounded px-2.5 py-1.5"
+                  >
+                    <span>
+                      <strong>
+                        {ins.mention} · {ins.niveau}
+                      </strong>
+                      {ins.parcours && ins.parcours !== '— Aucun —'
+                        ? ` (${ins.parcours})`
+                        : ''}{' '}
+                      <span className="text-amber-800">
+                        · Réf. {ins.reference || '—'} · N°{' '}
+                        {ins.numInscription || '—'}
+                      </span>
+                    </span>
+                    {existingTargetYearInscriptions.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => switchToExistingTargetInscription(ins)}
+                        className="px-2 py-0.5 text-[11px] font-semibold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded whitespace-nowrap"
+                      >
+                        Modifier
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1350,8 +1566,10 @@ export function StudentInscriptionModal({
 
                               {alreadyTarget ? (
                                 <span className="inline-flex items-center px-2 py-0.5 text-[10.5px] font-semibold rounded bg-amber-100 text-amber-800">
-                                  Déjà inscrit en {alreadyTarget.annee} (
-                                  {alreadyTarget.niveau})
+                                  {item.targetYearInscriptions.length > 1
+                                    ? `${item.targetYearInscriptions.length} filières en ${alreadyTarget.annee}`
+                                    : `Déjà inscrit en ${alreadyTarget.annee} (${alreadyTarget.niveau})`}{' '}
+                                  · Double filière possible
                                 </span>
                               ) : assign ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold rounded bg-emerald-100 text-emerald-800">
@@ -1458,10 +1676,13 @@ export function StudentInscriptionModal({
                   Téléphone
                 </label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={13}
                   value={telephone}
-                  onChange={(e) => setTelephone(e.target.value)}
-                  placeholder="Ex : 038 65 473 93"
+                  onChange={(e) => setTelephone(formatPhoneMask(e.target.value))}
+                  onBlur={() => setTelephone((prev) => normalizePhone(prev))}
+                  placeholder="037 43 001 41"
                   className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                 />
               </div>
@@ -1498,8 +1719,11 @@ export function StudentInscriptionModal({
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  maxLength={15}
                   value={numeroCin}
-                  onChange={(e) => setNumeroCin(e.target.value)}
+                  onChange={(e) => setNumeroCin(formatCinMask(e.target.value))}
+                  placeholder="509 132 011 877"
                   className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                 />
               </div>
@@ -1535,8 +1759,14 @@ export function StudentInscriptionModal({
                 <input
                   type="text"
                   value={nationalite}
-                  onChange={(e) => setNationalite(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  onChange={(e) =>
+                    setNationalite(formatNationaliteInput(e.target.value))
+                  }
+                  onBlur={() =>
+                    setNationalite((prev) => normalizeNationalite(prev))
+                  }
+                  placeholder={DEFAULT_NATIONALITE}
+                  className="w-full px-3 py-2 text-sm uppercase border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                 />
               </div>
 
@@ -1723,6 +1953,7 @@ export function StudentInscriptionModal({
                   </button>
                 </div>
                 <select
+                  ref={mentionSelectRef}
                   value={effectiveMentionId}
                   onChange={(e) => setIdMention(Number(e.target.value))}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
@@ -1995,10 +2226,23 @@ export function StudentInscriptionModal({
             )}
             <button
               type="submit"
-              className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5 whitespace-nowrap"
+              className={`px-4 py-2 text-xs sm:text-sm font-medium text-white rounded-md inline-flex items-center gap-1.5 whitespace-nowrap ${
+                isDoubleFiliereActive
+                  ? 'bg-indigo-600 hover:bg-indigo-700'
+                  : 'bg-blue-600 hover:bg-blue-700'
+              }`}
             >
-              <Check className="w-4 h-4" />
-              Valider
+              {isDoubleFiliereActive ? (
+                <>
+                  <Layers className="w-4 h-4" />
+                  Enregistrer la double filière
+                </>
+              ) : (
+                <>
+                  <Check className="w-4 h-4" />
+                  Valider
+                </>
+              )}
             </button>
           </div>
         </form>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Move, Plus } from 'lucide-react';
+import { resolveAssetUrl } from '../services/assetUrl';
 import {
   DEFAULT_CERTIFICATE_PHRASE,
   DEFAULT_DOCUMENT_TEMPLATES,
@@ -7,10 +8,12 @@ import {
   buildCertificateQrPayload,
   buildCertificateVariables,
   formatDateFR,
+  formatFieldValue,
   getCertificateFieldValue,
-  getDocumentRowValue,
   getQrPixelSize,
   getResolvedHeaderLines,
+  getVisibleDocumentRows,
+  isEmptyDocumentValue,
   normalizeSex,
   renderCertificateBody,
 } from '../services/database';
@@ -200,7 +203,11 @@ export function CertificateDocument({
   const refCode =
     record.reference || record.numInscription || String(record.idInscription);
   // Le logo secondaire affiché est celui de la faculté/établissement de l'étudiant
-  const secondaryLogoSrc = record.faculteLogo || tpl.header.secondaryLogoUrl;
+  const primaryLogoSrc = resolveAssetUrl(tpl.header.logoUrl);
+  const secondaryLogoSrc = resolveAssetUrl(
+    record.faculteLogo || tpl.header.secondaryLogoUrl
+  );
+  const signatureImageSrc = resolveAssetUrl(tpl.signature.imageUrl);
   const qrPayload = buildCertificateQrPayload(record, tpl, { token });
   const qrPx = Math.round(getQrPixelSize(tpl) * qrBoost);
 
@@ -398,8 +405,20 @@ export function CertificateDocument({
         : ''
   ).replace(/\n+$/, '');
 
-  const activeFields = tpl.fields.filter((field) => field.enabled);
-  const activeRows = tpl.rows.filter((row) => row.enabled);
+  const activeFields = tpl.fields
+    .filter((field) => field.enabled)
+    .map((field) => ({
+      field,
+      value: formatFieldValue(
+        field,
+        getCertificateFieldValue(record, field, {
+          numeroCertificat: record.numeroCertificat,
+          dateDelivrance: record.dateDelivrance,
+        })
+      ),
+    }))
+    .filter(({ value }) => !isEmptyDocumentValue(value));
+  const activeRows = getVisibleDocumentRows(record, tpl.rows);
 
   const dividerColor = layout.headerDividerColor || appearance.accentColor;
   const logoSize = Math.max(32, Math.round((layout.logoSizePx || 80) * scale));
@@ -779,9 +798,9 @@ export function CertificateDocument({
           <p className="text-[0.85em]">{dateLine}</p>
         ))}
 
-      {tpl.signature.showImage && tpl.signature.imageUrl && (
+      {tpl.signature.showImage && signatureImageSrc && (
         <img
-          src={tpl.signature.imageUrl}
+          src={signatureImageSrc}
           alt="Signature et cachet"
           style={{
             height: `${Math.max(24, Math.round((layout.signatureImageHeightPx || 64) * scale))}px`,
@@ -967,9 +986,9 @@ export function CertificateDocument({
           style={dividerStyle}
         >
           <div className="flex items-center justify-center gap-4">
-            {tpl.header.showLogo && tpl.header.logoUrl && (
+            {tpl.header.showLogo && primaryLogoSrc && (
               <img
-                src={tpl.header.logoUrl}
+                src={primaryLogoSrc}
                 alt="Logo institutionnel"
                 referrerPolicy="no-referrer"
                 style={{ width: `${logoSize}px`, height: `${logoSize}px` }}
@@ -1000,9 +1019,9 @@ export function CertificateDocument({
           style={dividerStyle}
         >
           <div className="flex items-center gap-4 min-w-0 flex-1">
-            {tpl.header.showLogo && tpl.header.logoUrl && (
+            {tpl.header.showLogo && primaryLogoSrc && (
               <img
-                src={tpl.header.logoUrl}
+                src={primaryLogoSrc}
                 alt="Logo institutionnel"
                 referrerPolicy="no-referrer"
                 style={{ width: `${logoSize}px`, height: `${logoSize}px` }}
@@ -1035,9 +1054,9 @@ export function CertificateDocument({
           style={dividerStyle}
         >
           <div className="flex items-center gap-3 min-w-0">
-            {tpl.header.showLogo && tpl.header.logoUrl && (
+            {tpl.header.showLogo && primaryLogoSrc && (
               <img
-                src={tpl.header.logoUrl}
+                src={primaryLogoSrc}
                 alt="Logo institutionnel"
                 referrerPolicy="no-referrer"
                 style={{
@@ -1081,9 +1100,9 @@ export function CertificateDocument({
           style={dividerStyle}
         >
           <div className="w-24 shrink-0 flex flex-col items-center">
-            {tpl.header.showLogo && tpl.header.logoUrl && (
+            {tpl.header.showLogo && primaryLogoSrc && (
               <img
-                src={tpl.header.logoUrl}
+                src={primaryLogoSrc}
                 alt="Logo institutionnel"
                 referrerPolicy="no-referrer"
                 style={{ width: `${logoSize}px`, height: `${logoSize}px` }}
@@ -1468,27 +1487,21 @@ export function CertificateDocument({
 
                 {!phraseMode && activeFields.length > 0 && (
                   <div className="border border-slate-300 divide-y divide-slate-200 text-[0.92em]">
-                    {activeFields.map((field, index) => {
-                      const value = getCertificateFieldValue(record, field, {
-                        numeroCertificat: record.numeroCertificat,
-                        dateDelivrance: record.dateDelivrance,
-                      });
-                      return (
-                        <div
-                          key={field.id}
-                          className={`grid grid-cols-12 ${
-                            compact ? 'px-3 py-0.5' : 'px-4 py-1.5'
-                          } ${index % 2 === 1 ? 'bg-slate-50/60' : ''}`}
-                        >
-                          <span className="col-span-5 font-semibold text-slate-700">
-                            {field.label}
-                          </span>
-                          <span className="col-span-7 text-slate-900 break-words">
-                            {value || '—'}
-                          </span>
-                        </div>
-                      );
-                    })}
+                    {activeFields.map(({ field, value }, index) => (
+                      <div
+                        key={field.id}
+                        className={`grid grid-cols-12 ${
+                          compact ? 'px-3 py-0.5' : 'px-4 py-1.5'
+                        } ${index % 2 === 1 ? 'bg-slate-50/60' : ''}`}
+                      >
+                        <span className="col-span-5 font-semibold text-slate-700">
+                          {field.label}
+                        </span>
+                        <span className="col-span-7 text-slate-900 break-words">
+                          {value}
+                        </span>
+                      </div>
+                    ))}
                     {showFiliation &&
                       tpl.fields.some(
                         (f) => f.id === 'filiation' && !f.enabled
@@ -1545,7 +1558,7 @@ export function CertificateDocument({
                           : ''
                       } text-slate-900`}
                     >
-                      {getDocumentRowValue(record, row.id) || '—'}
+                      {row.value}
                     </span>
                   </div>
                 ))}

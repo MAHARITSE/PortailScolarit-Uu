@@ -157,8 +157,10 @@ export interface StudentAssistedSuggestion {
   etudiant: Etudiant;
   /** Dernière inscription connue servant de base (hors année cible en priorité) */
   lastInscription: EnrichedInscription | null;
-  /** Inscription déjà enregistrée dans l'année cible sélectionnée, le cas échéant */
+  /** Première inscription déjà enregistrée dans l'année cible sélectionnée, le cas échéant */
   targetYearInscription: EnrichedInscription | null;
+  /** Toutes les inscriptions déjà enregistrées dans l'année cible (ex. double filière) */
+  targetYearInscriptions: EnrichedInscription[];
   /** Proposition d'affectation académique calculée sur la base de la dernière inscription */
   suggestedAssignment: StudentAssistedAssignment | null;
 }

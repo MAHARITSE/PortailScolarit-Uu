@@ -25,12 +25,19 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { resolveAssetUrl } from '../services/assetUrl';
 import {
+  DEFAULT_NATIONALITE,
   enrichInscriptions,
+  formatCinDisplay,
+  formatCinMask,
   formatDateFR,
+  formatNationaliteInput,
+  formatPhoneMask,
   generateCertificateToken,
   getDependencyInfo,
   getNextId,
+  normalizeNationalite,
   normalizePhone,
   normalizeSex,
   suggestNextAnneeLabel,
@@ -278,6 +285,15 @@ export function TablesSaisieView({
     setLogoFileName('');
     setLogoError(null);
     setIsDraggingLogo(false);
+    if (activeTable === 'etudiants') {
+      setEditingRecord({
+        ...row,
+        nationalite: normalizeNationalite(row.nationalite),
+        telephone: formatPhoneMask(String(row.telephone ?? '')),
+        numeroCin: formatCinDisplay(String(row.numeroCin ?? '')),
+      });
+      return;
+    }
     setEditingRecord({ ...row });
   };
 
@@ -346,10 +362,11 @@ export function TablesSaisieView({
         nom: String(sanitized.nom ?? '').trim().toUpperCase(),
         prenom: String(sanitized.prenom ?? '').trim(),
         sexe: normSex === 'Autre' ? 'M' : normSex,
+        nationalite: normalizeNationalite(sanitized.nationalite),
         telephone: normalizePhone(String(sanitized.telephone ?? '')),
         adresse: String(sanitized.adresse ?? '').trim(),
         email: String(sanitized.email ?? '').trim(),
-        numeroCin: String(sanitized.numeroCin ?? '').trim(),
+        numeroCin: formatCinDisplay(String(sanitized.numeroCin ?? '')),
       };
     }
 
@@ -670,7 +687,7 @@ export function TablesSaisieView({
                       {activeTable === 'facultes' &&
                         (row.logo ? (
                           <img
-                            src={String(row.logo)}
+                            src={resolveAssetUrl(String(row.logo))}
                             alt={`Logo ${primary}`}
                             className="h-10 w-10 rounded border border-slate-200 bg-white object-contain p-0.5 shrink-0"
                           />
@@ -753,7 +770,7 @@ export function TablesSaisieView({
                           <div className="flex items-center gap-2.5">
                             {row.logo ? (
                               <img
-                                src={String(row.logo)}
+                                src={resolveAssetUrl(String(row.logo))}
                                 alt={`Logo ${primary}`}
                                 className="h-8 w-8 rounded border border-slate-200 bg-white object-contain p-0.5 shrink-0"
                               />
@@ -922,7 +939,7 @@ export function TablesSaisieView({
                           ) : editingRecord.logo ? (
                             <>
                               <img
-                                src={String(editingRecord.logo)}
+                                src={resolveAssetUrl(String(editingRecord.logo))}
                                 alt="Aperçu logo"
                                 className="h-full w-full object-contain p-1.5"
                               />
@@ -1298,10 +1315,23 @@ export function TablesSaisieView({
                       onChange={(e) =>
                         setEditingRecord({
                           ...editingRecord,
-                          nationalite: e.target.value,
+                          nationalite: formatNationaliteInput(e.target.value),
                         })
                       }
-                      className="w-full px-3 py-2 border border-slate-300 rounded"
+                      onBlur={() =>
+                        setEditingRecord((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                nationalite: normalizeNationalite(
+                                  prev.nationalite
+                                ),
+                              }
+                            : prev
+                        )
+                      }
+                      placeholder={DEFAULT_NATIONALITE}
+                      className="w-full px-3 py-2 border border-slate-300 rounded uppercase"
                     />
                   </div>
                   <div>
@@ -1309,13 +1339,17 @@ export function TablesSaisieView({
                       Numéro CIN
                     </label>
                     <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={15}
                       value={String(editingRecord.numeroCin ?? '')}
                       onChange={(e) =>
                         setEditingRecord({
                           ...editingRecord,
-                          numeroCin: e.target.value,
+                          numeroCin: formatCinMask(e.target.value),
                         })
                       }
+                      placeholder="509 132 011 877"
                       className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
                     />
                   </div>
@@ -1355,13 +1389,29 @@ export function TablesSaisieView({
                       Téléphone
                     </label>
                     <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={13}
                       value={String(editingRecord.telephone ?? '')}
                       onChange={(e) =>
                         setEditingRecord({
                           ...editingRecord,
-                          telephone: e.target.value,
+                          telephone: formatPhoneMask(e.target.value),
                         })
                       }
+                      onBlur={() =>
+                        setEditingRecord((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                telephone: normalizePhone(
+                                  String(prev.telephone ?? '')
+                                ),
+                              }
+                            : prev
+                        )
+                      }
+                      placeholder="037 43 001 41"
                       className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
                     />
                   </div>

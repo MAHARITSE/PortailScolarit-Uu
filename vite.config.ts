@@ -9,26 +9,59 @@ import {defineConfig} from 'vite';
 // module URL instead so the config loads on any Node version.
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
 
+const WAMP_HTACCESS = `# Configuration Apache / WampServer — Portail Scolarité Uu
+Options -Indexes
+DirectoryIndex index.html
+
+<IfModule mod_mime.c>
+  AddType application/javascript .js .mjs
+  AddType text/css .css
+  AddType image/jpeg .jpg .jpeg
+  AddType image/png .png
+  AddType image/svg+xml .svg
+</IfModule>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ index.html [L]
+</IfModule>
+`;
+
 export default defineConfig(() => {
+  let resolvedOutDir = path.resolve(rootDir, 'dist');
   return {
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Copies src/assets into the build output directory (dist/ or wamp/) so
+      // unbundled static assets still resolve in production builds, and writes
+      // wamp/.htaccess when building the standalone WAMP bundle.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
+        configResolved(config): void {
+          resolvedOutDir = path.resolve(rootDir, config.build.outDir);
+        },
         closeBundle(error?: Error): void {
           if (error) {
             return;
           }
-          const distDir = path.resolve(rootDir, 'dist');
           const srcAssets = path.resolve(rootDir, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          const outAssets = path.resolve(resolvedOutDir, 'src/assets');
+          if (fs.existsSync(resolvedOutDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, outAssets, {recursive: true, force: true});
+          }
+          if (
+            path.basename(resolvedOutDir).toLowerCase() === 'wamp' &&
+            fs.existsSync(resolvedOutDir)
+          ) {
+            fs.writeFileSync(
+              path.join(resolvedOutDir, '.htaccess'),
+              WAMP_HTACCESS,
+              'utf8'
+            );
           }
         },
       },
