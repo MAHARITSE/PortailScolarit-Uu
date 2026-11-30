@@ -9,6 +9,8 @@ import {
   LayoutTemplate,
   Mail,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Phone,
   Plus,
   Table2,
@@ -31,6 +33,10 @@ import {
   saveDatabase,
   sortAnneesDesc,
 } from './services/database';
+import {
+  loadSidebarVisible,
+  saveSidebarVisible,
+} from './services/sidebarPreference';
 import { NavigationView, ScolariteDatabase } from './types/scolarite';
 
 const NAV_ITEMS: {
@@ -55,6 +61,9 @@ export default function App() {
   );
   const [activeView, setActiveView] = useState<NavigationView>('accueil');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [sidebarVisible, setSidebarVisible] = useState<boolean>(() =>
+    loadSidebarVisible()
+  );
   const [pendingQuickFilter, setPendingQuickFilter] =
     useState<QuickFilterMode>('all');
   const [newYearModalOpen, setNewYearModalOpen] = useState<boolean>(false);
@@ -114,6 +123,14 @@ export default function App() {
     saveActiveAnnee(annee);
   }, []);
 
+  const handleToggleSidebar = useCallback(() => {
+    setSidebarVisible((prev) => {
+      const next = !prev;
+      saveSidebarVisible(next);
+      return next;
+    });
+  }, []);
+
   const anomalyCount = useMemo(() => auditDatabase(db).totalAnomalies, [db]);
 
   const currentNav =
@@ -147,92 +164,99 @@ export default function App() {
         />
       )}
 
-      {/* Sidebar (256px desktop / drawer mobile) */}
+      {/* Sidebar (256px desktop rétractable / drawer mobile) */}
       <aside
-        className={`no-print fixed lg:sticky top-0 left-0 z-50 lg:z-40 h-[100dvh] lg:h-screen w-72 max-w-[85vw] lg:w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 lg:translate-x-0 shadow-xl lg:shadow-none ${
+        id="main-sidebar"
+        className={`no-print fixed lg:sticky top-0 left-0 z-50 lg:z-40 h-[100dvh] lg:h-screen w-72 max-w-[85vw] shrink-0 bg-white border-r border-slate-200 transition-[transform,width,visibility] duration-200 ease-in-out shadow-xl lg:shadow-none lg:overflow-hidden ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        } lg:translate-x-0 ${
+          sidebarVisible
+            ? 'lg:w-64 lg:border-r lg:visible'
+            : 'lg:w-0 lg:border-r-0 lg:invisible lg:pointer-events-none'
         }`}
       >
-        {/* Brand Block */}
-        <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <img
-              src={resolveAssetUrl('/assets/logo-uu.jpg')}
-              alt="Logo Université de Toliara"
-              referrerPolicy="no-referrer"
-              className="w-10 h-10 object-contain shrink-0 rounded border border-slate-200 bg-white p-0.5"
-            />
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-900 truncate font-display">
-                Portail Scolarité Uu
-              </div>
-              <div className="text-[11px] text-slate-500 truncate">
-                Université de Toliara
+        <div className="w-full lg:w-64 h-full flex flex-col">
+          {/* Brand Block */}
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <img
+                src={resolveAssetUrl('/assets/logo-uu.jpg')}
+                alt="Logo Université de Toliara"
+                referrerPolicy="no-referrer"
+                className="w-10 h-10 object-contain shrink-0 rounded border border-slate-200 bg-white p-0.5"
+              />
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-slate-900 truncate font-display">
+                  Portail Scolarité Uu
+                </div>
+                <div className="text-[11px] text-slate-500 truncate">
+                  Université de Toliara
+                </div>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="lg:hidden p-2 -mr-1 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-md"
+              aria-label="Fermer le menu"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-2 -mr-1 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-md"
-            aria-label="Fermer le menu"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
 
-        {/* Navigation Links */}
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeView === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => {
-                  setActiveView(item.key);
-                  setMobileMenuOpen(false);
-                }}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
-                  isActive
-                    ? 'bg-blue-50 text-blue-700'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${
-                      isActive ? 'text-blue-600' : 'text-slate-400'
-                    }`}
-                  />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {item.key === 'dashboard' && anomalyCount > 0 && (
-                  <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded-full bg-amber-100 text-amber-800 shrink-0">
-                    {anomalyCount}
+          {/* Navigation Links */}
+          <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeView === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setActiveView(item.key);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
+                    isActive
+                      ? 'bg-blue-50 text-blue-700'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isActive ? 'text-blue-600' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
                   </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+                  {item.key === 'dashboard' && anomalyCount > 0 && (
+                    <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded-full bg-amber-100 text-amber-800 shrink-0">
+                      {anomalyCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
-        {/* Institutional Footer */}
-        <div className="px-4 py-3.5 pb-safe border-t border-slate-200 flex items-center gap-2.5 text-xs text-slate-500">
-          <img
-            src={resolveAssetUrl('/assets/phoenix-logo.png')}
-            alt="Phoenix"
-            referrerPolicy="no-referrer"
-            className="w-6 h-6 object-contain shrink-0"
-          />
-          <div className="min-w-0">
-            <p className="font-medium text-slate-700 truncate">
-              Scolarité Centrale
-            </p>
-            <p className="text-[11px] text-slate-400 truncate">
-              DSIN · Université de Toliara
-            </p>
+          {/* Institutional Footer */}
+          <div className="px-4 py-3.5 pb-safe border-t border-slate-200 flex items-center gap-2.5 text-xs text-slate-500">
+            <img
+              src={resolveAssetUrl('/assets/phoenix-logo.png')}
+              alt="Phoenix"
+              referrerPolicy="no-referrer"
+              className="w-6 h-6 object-contain shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="font-medium text-slate-700 truncate">
+                Scolarité Centrale
+              </p>
+              <p className="text-[11px] text-slate-400 truncate">
+                DSIN · Université de Toliara
+              </p>
+            </div>
           </div>
         </div>
       </aside>
@@ -249,6 +273,39 @@ export default function App() {
               aria-label="Ouvrir le menu"
             >
               <Menu className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleSidebar}
+              className={`hidden lg:inline-flex items-center gap-1.5 px-2 py-1.5 -ml-1 text-xs font-medium rounded-md border transition-colors shrink-0 ${
+                sidebarVisible
+                  ? 'text-slate-600 bg-white border-slate-200 hover:text-slate-900 hover:bg-slate-100'
+                  : 'text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100'
+              }`}
+              title={
+                sidebarVisible
+                  ? 'Masquer le menu latéral'
+                  : 'Afficher le menu latéral'
+              }
+              aria-label={
+                sidebarVisible
+                  ? 'Masquer le menu latéral'
+                  : 'Afficher le menu latéral'
+              }
+              aria-expanded={sidebarVisible}
+              aria-controls="main-sidebar"
+            >
+              {sidebarVisible ? (
+                <>
+                  <PanelLeftClose className="w-4 h-4 shrink-0" />
+                  <span className="hidden xl:inline">Masquer le menu</span>
+                </>
+              ) : (
+                <>
+                  <PanelLeftOpen className="w-4 h-4 shrink-0" />
+                  <span>Afficher le menu</span>
+                </>
+              )}
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-slate-400 hidden sm:inline whitespace-nowrap">
