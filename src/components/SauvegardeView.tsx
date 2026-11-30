@@ -23,7 +23,6 @@ import {
   importDatabaseJson,
   importDatabaseSql,
   listAcademicYearSummaries,
-  resetToSeedDatabase,
   restoreAcademicYearSql,
   SqlImportMode,
   SqlImportPreview,
@@ -55,7 +54,6 @@ type ConfirmModalState =
       mode: SqlImportMode;
       yearOnlySource: boolean;
     }
-  | { kind: 'reset' }
   | null;
 
 const LOCAL_STORAGE_LIMIT_KB = 5120; // ~5 Mo browser standard
@@ -437,24 +435,6 @@ export function SauvegardeView({
       });
       return;
     }
-
-    if (action.kind === 'reset') {
-      setLoadingMessage("Réinitialisation des données d'origine en cours...");
-      try {
-        await nextAnimationFrame();
-        const seeded = resetToSeedDatabase();
-        onUpdateDb(
-          seeded,
-          `Base réinitialisée aux données d'origine (${seeded.etudiants.length} étudiants).`
-        );
-        setStatusMessage({
-          type: 'success',
-          text: 'Jeu de données initial restauré avec succès.',
-        });
-      } finally {
-        setLoadingMessage(null);
-      }
-    }
   };
 
   const quotaColor =
@@ -834,21 +814,6 @@ export function SauvegardeView({
               })}
             </div>
           )}
-        </div>
-
-        {/* Maintenance secondaire : réinitialisation aux données d'origine */}
-        <div className="border-t border-red-100 pt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[11px] text-slate-500">
-            Pour revenir au jeu de données de démonstration initial :
-          </p>
-          <button
-            type="button"
-            onClick={() => setConfirmModal({ kind: 'reset' })}
-            className="px-4 py-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100 inline-flex items-center gap-2"
-          >
-            <RotateCcw className="w-4 h-4" />
-            Réinitialiser aux données initiales (727 étudiants)
-          </button>
         </div>
       </div>
 
@@ -1245,41 +1210,6 @@ export function SauvegardeView({
                     className="px-4 py-2 text-xs font-semibold text-white bg-red-600 rounded-md hover:bg-red-700"
                   >
                     Retirer l&apos;archive
-                  </button>
-                </div>
-              </>
-            )}
-
-            {confirmModal.kind === 'reset' && (
-              <>
-                <div className="flex items-start gap-3">
-                  <div className="p-2 rounded-full bg-amber-50 text-amber-600 shrink-0">
-                    <AlertTriangle className="w-5 h-5" />
-                  </div>
-                  <div className="space-y-1 text-xs">
-                    <h4 className="text-sm font-semibold text-slate-900">
-                      Réinitialiser la base ?
-                    </h4>
-                    <p className="text-slate-600">
-                      Toutes les modifications locales non sauvegardées seront
-                      remplacées par le jeu de données initial.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmModal(null)}
-                    className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmAction}
-                    className="px-4 py-2 text-xs font-semibold text-white bg-red-600 rounded-md hover:bg-red-700"
-                  >
-                    Confirmer
                   </button>
                 </div>
               </>
