@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAssetUrl } from './services/assetUrl';
 import {
+  AlertTriangle,
   BarChart3,
   CalendarRange,
   Database,
   FileSpreadsheet,
   Home,
   LayoutTemplate,
+  Loader2,
   Mail,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Phone,
   Plus,
+  RefreshCw,
+  Server,
   Table2,
   X,
 } from 'lucide-react';
@@ -25,13 +29,19 @@ import { SauvegardeView } from './components/SauvegardeView';
 import { TablesSaisieView } from './components/TablesSaisieView';
 import { ToastContainer, ToastItem } from './components/Toast';
 import {
+  WampMySqlServerInfo,
   auditDatabase,
+  clearLegacyBrowserDbCache,
+  fetchWampBootstrap,
   getLatestAnneeLabel,
+  hydrateWampSettings,
+  isWampMySqlMode,
   loadActiveAnnee,
   loadDatabase,
   saveActiveAnnee,
   saveDatabase,
   sortAnneesDesc,
+  syncWampDatabase,
 } from './services/database';
 import {
   loadSidebarVisible,
@@ -53,7 +63,17 @@ const NAV_ITEMS: {
 ];
 
 export default function App() {
+  const wampMode = isWampMySqlMode();
   const [db, setDb] = useState<ScolariteDatabase>(() => loadDatabase());
+  const [wampStatus, setWampStatus] = useState<'loading' | 'connected' | 'error'>(
+    () => (wampMode ? 'loading' : 'connected')
+  );
+  const [wampServer, setWampServer] = useState<WampMySqlServerInfo | null>(null);
+  const [wampError, setWampError] = useState<string | null>(null);
+  const [wampSyncing, setWampSyncing] = useState<boolean>(false);
+  const lastCommittedDbRef = useRef<ScolariteDatabase>(db);
+  const wampSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
+
   // L'application travaille sur une seule année universitaire à la fois.
   // Par défaut : la plus récente du référentiel.
   const [anneeActive, setAnneeActive] = useState<string>(() =>
@@ -85,10 +105,76 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const connectToWampMySql = useCallback(async () => {
+    if (!wampMode) return;
+    setWampStatus('loading');
+    setWampError(null);
+    clearLegacyBrowserDbCache();
+    try {
+      const payload = await fetchWampBootstrap();
+      hydrateWampSettings(payload.settings);
+      lastCommittedDbRef.current = payload.database;
+      setDb(payload.database);
+      setWampServer(payload.server);
+      const preferredYear =
+        payload.settings.activeAnnee &&
+        payload.database.annees.some(
+          (a) => a.annee === payload.settings.activeAnnee
+        )
+          ? payload.settings.activeAnnee
+          : getLatestAnneeLabel(payload.database.annees);
+      setAnneeActive(preferredYear);
+      setWampStatus('connected');
+    } catch (err) {
+      setWampError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de se connecter au serveur MySQL WAMP.'
+      );
+      setWampStatus('error');
+    }
+  }, [wampMode]);
+
+  useEffect(() => {
+    if (wampMode) {
+      void connectToWampMySql();
+    }
+  }, [wampMode, connectToWampMySql]);
+
   const handleUpdateDb = useCallback(
     (nextDb: ScolariteDatabase, toastMessage?: string) => {
+      if (wampMode) {
+        setDb(nextDb);
+        wampSyncQueueRef.current = wampSyncQueueRef.current.then(async () => {
+          setWampSyncing(true);
+          try {
+            const res = await syncWampDatabase(nextDb);
+            if (!res.ok) {
+              setDb(lastCommittedDbRef.current);
+              pushToast(
+                'error',
+                res.error ||
+                  "Échec de l'enregistrement dans MySQL. La modification a été annulée."
+              );
+              return;
+            }
+            lastCommittedDbRef.current = nextDb;
+            if (res.server) {
+              setWampServer(res.server);
+            }
+            if (toastMessage) {
+              pushToast('success', toastMessage);
+            }
+          } finally {
+            setWampSyncing(false);
+          }
+        });
+        return;
+      }
+
       const saveRes = saveDatabase(nextDb);
       setDb(nextDb);
+      lastCommittedDbRef.current = nextDb;
       if (!saveRes.ok) {
         pushToast(
           'error',
@@ -99,7 +185,7 @@ export default function App() {
         pushToast('success', toastMessage);
       }
     },
-    [pushToast]
+    [pushToast, wampMode]
   );
 
   const handleJumpToStudents = useCallback((filter: QuickFilterMode) => {
@@ -161,6 +247,101 @@ export default function App() {
   const isDrawerOnlyView =
     activeView === 'administration' ||
     activeView === 'sauvegarde';
+
+  // En mode WAMP (deploy/wamp/), MySQL est obligatoire : on n'affiche jamais
+  // le portail tant que le serveur MySQL n'a pas répondu.
+  if (wampMode && wampStatus !== 'connected') {
+    return (
+      <div className="min-h-screen w-full bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm max-w-lg w-full p-6 space-y-5">
+          <div className="flex items-center gap-3">
+            <img
+              src={resolveAssetUrl('/assets/logo-uu.jpg')}
+              alt="Logo Université de Toliara"
+              referrerPolicy="no-referrer"
+              className="w-11 h-11 object-contain rounded border border-slate-200 bg-white p-0.5 shrink-0"
+            />
+            <div>
+              <h1 className="text-base font-bold text-slate-900 font-display">
+                Portail Scolarité Uu · Serveur MySQL (WAMP)
+              </h1>
+              <p className="text-xs text-slate-500">
+                Université de Toliara — connexion MySQL obligatoire
+              </p>
+            </div>
+          </div>
+
+          {wampStatus === 'loading' ? (
+            <div className="flex items-center gap-3 p-4 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900">
+              <Loader2 className="w-5 h-5 animate-spin text-blue-600 shrink-0" />
+              <div>
+                <p className="font-semibold">
+                  Connexion au serveur MySQL en cours...
+                </p>
+                <p className="text-blue-800/80 mt-0.5">
+                  Vérification du moteur MySQL et chargement de la base{' '}
+                  <span className="font-mono">portail_scolarite</span>.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-start gap-3 p-4 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900">
+                <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-semibold">
+                    Connexion au serveur MySQL impossible
+                  </p>
+                  <p className="leading-relaxed">
+                    {wampError ||
+                      'Le serveur MySQL ne répond pas sur WampServer.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
+                <p className="font-semibold text-slate-800">
+                  Vérifications rapides sur WampServer :
+                </p>
+                <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-600">
+                  <li>
+                    L&apos;icône <strong>WampServer</strong> est verte et le
+                    service <strong>MySQL</strong> (pas MariaDB) écoute sur le
+                    port <span className="font-mono">3306</span>.
+                  </li>
+                  <li>
+                    Ouvrez l&apos;application via Apache (ex.{' '}
+                    <span className="font-mono">
+                      http://localhost/portail-scolarite/
+                    </span>
+                    ).
+                  </li>
+                  <li>
+                    Si votre utilisateur MySQL a un mot de passe ou un autre
+                    port, copiez{' '}
+                    <span className="font-mono">api/config.example.php</span> en{' '}
+                    <span className="font-mono">api/config.php</span> et
+                    renseignez vos identifiants.
+                  </li>
+                </ul>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => void connectToWampMySql()}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  Réessayer la connexion MySQL
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 flex print:block print:min-h-0 print:overflow-visible print:bg-white">
@@ -327,6 +508,23 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {wampMode && wampServer && (
+              <div
+                title={`Serveur ${wampServer.engine} ${wampServer.version} (${wampServer.host}:${wampServer.port}) — Base ${wampServer.database}`}
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-md border bg-emerald-50 border-emerald-200 text-emerald-800 whitespace-nowrap"
+              >
+                {wampSyncing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700 shrink-0" />
+                ) : (
+                  <Server className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                )}
+                <span>
+                  {wampSyncing
+                    ? 'Synchro MySQL...'
+                    : `MySQL · ${wampServer.database}`}
+                </span>
+              </div>
+            )}
             <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md">
               <CalendarRange className="w-3.5 h-3.5 text-blue-600 shrink-0" />
               <label
@@ -416,6 +614,7 @@ export default function App() {
             <SauvegardeView
               db={db}
               anneeActive={anneeActive}
+              wampServer={wampServer}
               onUpdateDb={handleUpdateDb}
             />
           )}

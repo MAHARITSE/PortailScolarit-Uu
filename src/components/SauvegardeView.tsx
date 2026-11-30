@@ -7,11 +7,13 @@ import {
   Download,
   HardDrive,
   RotateCcw,
+  Server,
   ShieldAlert,
   Trash2,
   Upload,
 } from 'lucide-react';
 import {
+  WampMySqlServerInfo,
   analyzeSqlImport,
   applySqlImport,
   buildAcademicYearBackup,
@@ -40,6 +42,7 @@ import { LoadingWaitModal, nextAnimationFrame } from './LoadingWaitModal';
 interface SauvegardeViewProps {
   db: ScolariteDatabase;
   anneeActive?: string;
+  wampServer?: WampMySqlServerInfo | null;
   onUpdateDb: (nextDb: ScolariteDatabase, toastMessage?: string) => void;
 }
 
@@ -73,6 +76,7 @@ function formatArchiveDate(iso: string): string {
 export function SauvegardeView({
   db,
   anneeActive,
+  wampServer = null,
   onUpdateDb,
 }: SauvegardeViewProps) {
   const [statusMessage, setStatusMessage] = useState<{
@@ -455,37 +459,60 @@ export function SauvegardeView({
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 rounded-lg bg-blue-50 text-blue-700 shrink-0">
-              <HardDrive className="w-5 h-5" />
+            <div
+              className={`p-2 rounded-lg shrink-0 ${
+                wampServer
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-blue-50 text-blue-700'
+              }`}
+            >
+              {wampServer ? (
+                <Server className="w-5 h-5" />
+              ) : (
+                <HardDrive className="w-5 h-5" />
+              )}
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-semibold text-slate-900 font-display">
-                Sauvegarde, Restauration &amp; Stockage Local
+                {wampServer
+                  ? 'Sauvegarde, Restauration & Base MySQL (WAMP)'
+                  : 'Sauvegarde, Restauration & Stockage Local'}
               </h2>
               <p className="text-xs text-slate-500">
-                Export SQL complet ou par année scolaire (compatible WampServer / MySQL / phpMyAdmin)
+                {wampServer
+                  ? `Serveur ${wampServer.engine} ${wampServer.version} (${wampServer.host}:${wampServer.port}) · Base ${wampServer.database}`
+                  : 'Export SQL complet ou par année scolaire (compatible WampServer / MySQL / phpMyAdmin)'}
               </p>
             </div>
           </div>
 
-          <div className="text-left sm:text-right text-xs">
-            <span className="font-mono font-semibold text-slate-900 tabular-nums">
-              {storageKB.toLocaleString('fr-FR')} Ko
-            </span>
-            <span className="text-slate-500">
-              {' '}
-              / {(LOCAL_STORAGE_LIMIT_KB / 1024).toFixed(0)} Mo ({storagePercent}
-              %)
-            </span>
-          </div>
+          {wampServer ? (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-full">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              MySQL connecté · {storageKB.toLocaleString('fr-FR')} Ko
+            </div>
+          ) : (
+            <div className="text-left sm:text-right text-xs">
+              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                {storageKB.toLocaleString('fr-FR')} Ko
+              </span>
+              <span className="text-slate-500">
+                {' '}
+                / {(LOCAL_STORAGE_LIMIT_KB / 1024).toFixed(0)} Mo (
+                {storagePercent}%)
+              </span>
+            </div>
+          )}
         </div>
 
-        <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
-          <div
-            className={`h-full rounded-full transition-all ${quotaColor}`}
-            style={{ width: `${storagePercent}%` }}
-          />
-        </div>
+        {!wampServer && (
+          <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${quotaColor}`}
+              style={{ width: `${storagePercent}%` }}
+            />
+          </div>
+        )}
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-1">
           <div className="p-3 bg-slate-50 rounded border border-slate-200">
@@ -514,7 +541,7 @@ export function SauvegardeView({
           </div>
         </div>
 
-        {storagePercent >= 80 && (
+        {!wampServer && storagePercent >= 80 && (
           <div className="p-3 bg-amber-50 border border-amber-200 rounded text-xs text-amber-800 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>

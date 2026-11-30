@@ -47,12 +47,19 @@ DirectoryIndex index.html
 </IfModule>
 `;
 
-export default defineConfig(() => {
+export default defineConfig(({ command, mode }) => {
   let resolvedOutDir = path.resolve(rootDir, 'dist');
   const isWampOutDir = (): boolean =>
     path.basename(resolvedOutDir).toLowerCase() === 'wamp';
+  const isWampBuild =
+    command === 'build' &&
+    (mode === 'wamp' ||
+      process.argv.some((arg) => /(?:^|=).*[/\\]?wamp\/?$/i.test(arg)));
 
   return {
+    define: {
+      __WAMP_MYSQL_MODE__: JSON.stringify(isWampBuild),
+    },
     plugins: [
       react(),
       tailwindcss(),
