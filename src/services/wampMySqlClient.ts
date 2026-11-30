@@ -27,12 +27,14 @@ export interface WampBootstrapPayload {
   database: ScolariteDatabase;
   server: WampMySqlServerInfo;
   settings: WampBootstrapSettings;
+  revision?: string;
 }
 
 export interface WampSyncResult {
   ok: boolean;
   error?: string;
   server?: WampMySqlServerInfo;
+  revision?: string;
 }
 
 export type WampSettingKey =
@@ -252,7 +254,160 @@ export async function fetchWampBootstrap(): Promise<WampBootstrapPayload> {
     database,
     server,
     settings: rawSettings,
+    revision: typeof data.revision === 'string' ? data.revision : undefined,
   };
+}
+
+/**
+ * Interroge l'empreinte légère de révision MySQL (`GET /api/version`, < 1 ms)
+ * afin de détecter automatiquement les changements effectués depuis un autre
+ * poste ou téléphone sur le réseau local sans recharger manuellement la page.
+ */
+export async function fetchWampRevision(): Promise<string> {
+  const data = await requestWampApi('/api/version', { method: 'GET' });
+  return typeof data.revision === 'string' ? data.revision : '';
+}
+
+/**
+ * Enregistre ou supprime uniquement la photo d'un étudiant dans MySQL
+ * (`POST` / `DELETE /api/students/{id}/photo`) sans réécrire toute la base.
+ * Idéal sur téléphone mobile (envoi ultra-rapide de ~20-50 Ko, aucun conflit
+ * avec les modifications simultanées faites sur un ordinateur).
+ */
+export async function saveWampStudentPhoto(
+  studentId: number,
+  dataUrl: string
+): Promise<WampSyncResult> {
+  const cleaned = dataUrl.trim();
+  try {
+    const data = cleaned
+      ? await requestWampApi(`/api/students/${studentId}/photo`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataUrl: cleaned }),
+        })
+      : await requestWampApi(`/api/students/${studentId}/photo`, {
+          method: 'DELETE',
+        });
+    const server = data._meta ? parseServerMeta(data._meta) : undefined;
+    return {
+      ok: true,
+      server,
+      revision: typeof data.revision === 'string' ? data.revision : undefined,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Erreur lors de l'enregistrement de la photo dans MySQL.",
+    };
+  }
+}
+
+/**
+ * Détecte si la transition `prevDb -> nextDb` ne modifie que la photo d'un seul
+ * étudiant (ex. ajout/prise de photo depuis un téléphone ou la fiche étudiant).
+ * Permet d'emprunter l'endpoint dédié `/api/students/{id}/photo`.
+ */
+export function detectSingleStudentPhotoChange(
+  prevDb: ScolariteDatabase,
+  nextDb: ScolariteDatabase
+): { studentId: number; photo: string } | null {
+  if (
+    prevDb.annees !== nextDb.annees ||
+    prevDb.facultes !== nextDb.facultes ||
+    prevDb.domaines !== nextDb.domaines ||
+    prevDb.mentions !== nextDb.mentions ||
+    prevDb.niveaux !== nextDb.niveaux ||
+    prevDb.parcours !== nextDb.parcours ||
+    prevDb.inscriptions !== nextDb.inscriptions ||
+    prevDb.etudiants.length !== nextDb.etudiants.length
+  ) {
+    return null;
+  }
+
+  let changed: { studentId: number; photo: string } | null = null;
+  for (let i = 0; i < prevDb.etudiants.length; i++) {
+    const a = prevDb.etudiants[i];
+    const b = nextDb.etudiants[i];
+    if (a === b) continue;
+    if (
+      a.id !== b.id ||
+      a.nom !== b.nom ||
+      a.prenom !== b.prenom ||
+      a.dateNaissance !== b.dateNaissance ||
+      a.lieuNaissance !== b.lieuNaissance ||
+      a.sexe !== b.sexe ||
+      a.telephone !== b.telephone ||
+      a.adresse !== b.adresse ||
+      a.email !== b.email ||
+      a.numeroCin !== b.numeroCin ||
+      a.dateCin !== b.dateCin ||
+      a.lieuDelivrance !== b.lieuDelivrance ||
+      a.nationalite !== b.nationalite ||
+      a.nomPere !== b.nomPere ||
+      a.nomMere !== b.nomMere
+    ) {
+      return null;
+    }
+    const prevPhoto = a.photo ?? '';
+    const nextPhoto = b.photo ?? '';
+    if (prevPhoto !== nextPhoto) {
+      if (changed !== null) return null;
+      changed = { studentId: b.id, photo: nextPhoto };
+    }
+  }
+
+  return changed;
+}
+
+/**
+ * Construit un court message informatif décrivant une mise à jour reçue depuis
+ * un autre poste / téléphone via la synchronisation automatique MySQL.
+ */
+export function describeRemoteDbDiff(
+  prevDb: ScolariteDatabase,
+  nextDb: ScolariteDatabase
+): string {
+  const prevPhotos = new Map<number, string>();
+  for (const e of prevDb.etudiants) {
+    prevPhotos.set(e.id, e.photo ?? '');
+  }
+  let addedPhotos = 0;
+  let changedPhotos = 0;
+  let removedPhotos = 0;
+  for (const e of nextDb.etudiants) {
+    const before = prevPhotos.get(e.id) ?? '';
+    const after = e.photo ?? '';
+    if (!before && after) addedPhotos++;
+    else if (before && !after) removedPhotos++;
+    else if (before !== after) changedPhotos++;
+  }
+
+  const sameCounts =
+    prevDb.etudiants.length === nextDb.etudiants.length &&
+    prevDb.inscriptions.length === nextDb.inscriptions.length &&
+    prevDb.facultes.length === nextDb.facultes.length &&
+    prevDb.mentions.length === nextDb.mentions.length &&
+    prevDb.parcours.length === nextDb.parcours.length &&
+    prevDb.annees.length === nextDb.annees.length;
+
+  const totalPhotoDiffs = addedPhotos + changedPhotos + removedPhotos;
+  if (sameCounts && totalPhotoDiffs > 0) {
+    if (addedPhotos > 0 && changedPhotos === 0 && removedPhotos === 0) {
+      return addedPhotos === 1
+        ? 'Nouvelle photo reçue et affichée automatiquement depuis MySQL.'
+        : `${addedPhotos} nouvelles photos reçues automatiquement depuis MySQL.`;
+    }
+    if (removedPhotos > 0 && addedPhotos === 0 && changedPhotos === 0) {
+      return 'Suppression de photo synchronisée automatiquement depuis MySQL.';
+    }
+    return 'Photo d’identité mise à jour automatiquement depuis MySQL.';
+  }
+
+  return 'Données actualisées automatiquement depuis MySQL.';
 }
 
 /**
@@ -268,7 +423,11 @@ export async function syncWampDatabase(
       body: JSON.stringify({ database }),
     });
     const server = data._meta ? parseServerMeta(data._meta) : undefined;
-    return { ok: true, server };
+    return {
+      ok: true,
+      server,
+      revision: typeof data.revision === 'string' ? data.revision : undefined,
+    };
   } catch (err) {
     return {
       ok: false,

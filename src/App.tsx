@@ -32,7 +32,10 @@ import {
   WampMySqlServerInfo,
   auditDatabase,
   clearLegacyBrowserDbCache,
+  describeRemoteDbDiff,
+  detectSingleStudentPhotoChange,
   fetchWampBootstrap,
+  fetchWampRevision,
   getLatestAnneeLabel,
   hydrateWampSettings,
   isWampMySqlMode,
@@ -40,6 +43,7 @@ import {
   loadDatabase,
   saveActiveAnnee,
   saveDatabase,
+  saveWampStudentPhoto,
   sortAnneesDesc,
   syncWampDatabase,
 } from './services/database';
@@ -71,7 +75,11 @@ export default function App() {
   const [wampServer, setWampServer] = useState<WampMySqlServerInfo | null>(null);
   const [wampError, setWampError] = useState<string | null>(null);
   const [wampSyncing, setWampSyncing] = useState<boolean>(false);
+  const [wampRefreshing, setWampRefreshing] = useState<boolean>(false);
   const lastCommittedDbRef = useRef<ScolariteDatabase>(db);
+  const lastKnownRevisionRef = useRef<string | null>(null);
+  const pendingWritesRef = useRef<number>(0);
+  const remoteCheckInFlightRef = useRef<boolean>(false);
   const wampSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   // L'application travaille sur une seule année universitaire à la fois.
@@ -114,6 +122,7 @@ export default function App() {
       const payload = await fetchWampBootstrap();
       hydrateWampSettings(payload.settings);
       lastCommittedDbRef.current = payload.database;
+      lastKnownRevisionRef.current = payload.revision ?? null;
       setDb(payload.database);
       setWampServer(payload.server);
       const preferredYear =
@@ -141,14 +150,122 @@ export default function App() {
     }
   }, [wampMode, connectToWampMySql]);
 
+  const syncFromWampIfChanged = useCallback(
+    async (options?: { force?: boolean; manual?: boolean }) => {
+      if (!wampMode || wampStatus !== 'connected') return;
+      if (remoteCheckInFlightRef.current || pendingWritesRef.current > 0) return;
+
+      remoteCheckInFlightRef.current = true;
+      if (options?.manual) setWampRefreshing(true);
+
+      try {
+        if (!options?.force) {
+          const remoteRevision = await fetchWampRevision();
+          if (
+            remoteRevision &&
+            lastKnownRevisionRef.current &&
+            remoteRevision === lastKnownRevisionRef.current
+          ) {
+            if (options?.manual) {
+              pushToast('success', 'Base déjà à jour avec MySQL.');
+            }
+            return;
+          }
+        }
+
+        const payload = await fetchWampBootstrap();
+        // Si l'utilisateur vient de déclencher une écriture locale pendant la lecture,
+        // on n'écrase pas son état en cours.
+        if (pendingWritesRef.current > 0) return;
+
+        const prevRevision = lastKnownRevisionRef.current;
+        const diffMsg = describeRemoteDbDiff(
+          lastCommittedDbRef.current,
+          payload.database
+        );
+        hydrateWampSettings(payload.settings);
+        lastCommittedDbRef.current = payload.database;
+        lastKnownRevisionRef.current = payload.revision ?? prevRevision;
+        setDb(payload.database);
+        setWampServer(payload.server);
+
+        if (options?.manual || (prevRevision && payload.revision !== prevRevision)) {
+          pushToast('success', diffMsg);
+        }
+      } catch (err) {
+        if (options?.manual) {
+          pushToast(
+            'error',
+            err instanceof Error
+              ? err.message
+              : 'Impossible d’actualiser depuis MySQL.'
+          );
+        }
+      } finally {
+        remoteCheckInFlightRef.current = false;
+        if (options?.manual) setWampRefreshing(false);
+      }
+    },
+    [pushToast, wampMode, wampStatus]
+  );
+
+  // Synchronisation automatique en temps réel entre appareils (téléphone <-> PC)
+  // via l'empreinte légère GET /api/version (toutes les 2,5 s + au retour sur l'onglet).
+  useEffect(() => {
+    if (!wampMode || wampStatus !== 'connected') return;
+
+    const triggerCheck = () => {
+      if (document.visibilityState === 'visible') {
+        void syncFromWampIfChanged();
+      }
+    };
+
+    const intervalId = window.setInterval(triggerCheck, 2500);
+    window.addEventListener('focus', triggerCheck);
+    window.addEventListener('online', triggerCheck);
+    document.addEventListener('visibilitychange', triggerCheck);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', triggerCheck);
+      window.removeEventListener('online', triggerCheck);
+      document.removeEventListener('visibilitychange', triggerCheck);
+    };
+  }, [wampMode, wampStatus, syncFromWampIfChanged]);
+
+  // En mode navigateur (hors WAMP), synchronise aussi automatiquement plusieurs onglets
+  useEffect(() => {
+    if (wampMode) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key && e.key !== 'portail_scolarite_uu_db_v1') return;
+      const latest = loadDatabase();
+      lastCommittedDbRef.current = latest;
+      setDb(latest);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [wampMode]);
+
   const handleUpdateDb = useCallback(
     (nextDb: ScolariteDatabase, toastMessage?: string) => {
       if (wampMode) {
         setDb(nextDb);
+        pendingWritesRef.current += 1;
+        setWampSyncing(true);
+
         wampSyncQueueRef.current = wampSyncQueueRef.current.then(async () => {
-          setWampSyncing(true);
           try {
-            const res = await syncWampDatabase(nextDb);
+            const singlePhotoChange = detectSingleStudentPhotoChange(
+              lastCommittedDbRef.current,
+              nextDb
+            );
+            const res = singlePhotoChange
+              ? await saveWampStudentPhoto(
+                  singlePhotoChange.studentId,
+                  singlePhotoChange.photo
+                )
+              : await syncWampDatabase(nextDb);
+
             if (!res.ok) {
               setDb(lastCommittedDbRef.current);
               pushToast(
@@ -159,6 +276,9 @@ export default function App() {
               return;
             }
             lastCommittedDbRef.current = nextDb;
+            if (res.revision) {
+              lastKnownRevisionRef.current = res.revision;
+            }
             if (res.server) {
               setWampServer(res.server);
             }
@@ -166,7 +286,10 @@ export default function App() {
               pushToast('success', toastMessage);
             }
           } finally {
-            setWampSyncing(false);
+            pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+            if (pendingWritesRef.current === 0) {
+              setWampSyncing(false);
+            }
           }
         });
         return;
@@ -509,21 +632,31 @@ export default function App() {
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {wampMode && wampServer && (
-              <div
-                title={`Serveur ${wampServer.engine} ${wampServer.version} (${wampServer.host}:${wampServer.port}) — Base ${wampServer.database}`}
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-md border bg-emerald-50 border-emerald-200 text-emerald-800 whitespace-nowrap"
+              <button
+                type="button"
+                onClick={() => void syncFromWampIfChanged({ force: true, manual: true })}
+                disabled={wampSyncing || wampRefreshing}
+                title={`Serveur ${wampServer.engine} ${wampServer.version} (${wampServer.host}:${wampServer.port}) — Base ${wampServer.database}. Synchronisation automatique active (cliquer pour actualiser maintenant).`}
+                className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-[11px] font-medium rounded-md border bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100 disabled:opacity-75 transition-colors whitespace-nowrap"
               >
-                {wampSyncing ? (
+                {wampSyncing || wampRefreshing ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700 shrink-0" />
                 ) : (
                   <Server className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                 )}
-                <span>
+                <span className="hidden md:inline">
                   {wampSyncing
                     ? 'Synchro MySQL...'
-                    : `MySQL · ${wampServer.database}`}
+                    : wampRefreshing
+                      ? 'Actualisation...'
+                      : `MySQL · ${wampServer.database}`}
                 </span>
-              </div>
+                <RefreshCw
+                  className={`w-3 h-3 text-emerald-700 shrink-0 ${
+                    wampRefreshing ? 'animate-spin' : ''
+                  }`}
+                />
+              </button>
             )}
             <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md">
               <CalendarRange className="w-3.5 h-3.5 text-blue-600 shrink-0" />

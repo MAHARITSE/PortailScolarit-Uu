@@ -24,9 +24,15 @@ import {
   countCardSheets,
 } from '../src/services/cardPrintLayout';
 import {
+  STUDENT_PHOTO_CROP_HEIGHT,
+  STUDENT_PHOTO_CROP_MAX_ZOOM,
+  STUDENT_PHOTO_CROP_WIDTH,
   STUDENT_PHOTO_MAX_FILE_BYTES,
   STUDENT_PHOTO_MAX_SIDE_PX,
+  computePhotoCropLayout,
   computePhotoTargetDimensions,
+  createDefaultPhotoCropState,
+  nudgePhotoCropVertical,
   validateStudentPhotoFileMeta,
 } from '../src/services/studentPhoto';
 import {
@@ -78,8 +84,11 @@ import {
   consolidateMultiYearDuplicates,
   deleteAcademicYear,
   deleteReferentialWithReassignment,
+  describeRemoteDbDiff,
+  detectSingleStudentPhotoChange,
   detectSqlBackupMetadata,
   fetchWampBootstrap,
+  fetchWampRevision,
   getAcademicYearSummary,
   getStudentLastInscription,
   getVisibleCardFrontFields,
@@ -97,6 +106,7 @@ import {
   migrateCardPrintDefaults,
   mergeDocumentTemplate,
   mergeDuplicateStudents,
+  saveWampStudentPhoto,
   setWampMySqlModeOverride,
   syncWampDatabase,
   loadActiveAnnee,
@@ -3950,6 +3960,176 @@ describe('Import auto-création (faculté/filière/parcours vides) & suppression
     assert.ok(
       parDetachRes.nextDb.inscriptions.every((i) => i.idParcours === null)
     );
+  });
+});
+
+describe('Synchronisation temps réel WAMP (téléphone <-> PC) & envoi direct de photo', () => {
+  it('détecte une modification unique de photo étudiant pour emprunter /api/students/{id}/photo', () => {
+    const db = getSeedDatabase();
+    const target = db.etudiants[0];
+    const photoUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/';
+
+    const withPhoto = updateStudentPhoto(db, target.id, photoUrl);
+    const detected = detectSingleStudentPhotoChange(db, withPhoto);
+    assert.deepEqual(detected, { studentId: target.id, photo: photoUrl });
+
+    const removed = updateStudentPhoto(withPhoto, target.id, '');
+    assert.deepEqual(detectSingleStudentPhotoChange(withPhoto, removed), {
+      studentId: target.id,
+      photo: '',
+    });
+
+    // Si un autre champ change en même temps, bascule sur la synchro complète
+    const modifiedName: ScolariteDatabase = {
+      ...db,
+      etudiants: db.etudiants.map((e) =>
+        e.id === target.id ? { ...e, nom: 'AUTRE', photo: photoUrl } : e
+      ),
+    };
+    assert.equal(detectSingleStudentPhotoChange(db, modifiedName), null);
+
+    // Messages informatifs lors d'une réception distante
+    assert.match(describeRemoteDbDiff(db, withPhoto), /Nouvelle photo reçue/i);
+    assert.match(describeRemoteDbDiff(withPhoto, removed), /Suppression de photo/i);
+  });
+
+  it('interroge GET /api/version et envoie/supprime la photo via /api/students/{id}/photo avec révision', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ url, method, body: typeof init?.body === 'string' ? init.body : undefined });
+
+      if (url.includes('/api/version')) {
+        return new Response(
+          JSON.stringify({ ok: true, revision: 'rev-abc-123' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/students/2/photo') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            bytes: 21300,
+            revision: 'rev-photo-2',
+            _meta: { engine: 'MySQL', version: '8.0.36', host: '127.0.0.1', port: '3306', database: 'portail_scolarite' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/students/2/photo') && method === 'DELETE') {
+        return new Response(
+          JSON.stringify({ ok: true, revision: 'rev-photo-del-2' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const rev = await fetchWampRevision();
+      assert.equal(rev, 'rev-abc-123');
+
+      const uploadRes = await saveWampStudentPhoto(2, 'data:image/jpeg;base64,AAAA');
+      assert.equal(uploadRes.ok, true);
+      assert.equal(uploadRes.revision, 'rev-photo-2');
+      assert.equal(calls[1].method, 'POST');
+      assert.match(calls[1].url, /\/api\/students\/2\/photo/);
+
+      const delRes = await saveWampStudentPhoto(2, '');
+      assert.equal(delRes.ok, true);
+      assert.equal(delRes.revision, 'rev-photo-del-2');
+      assert.equal(calls[2].method, 'DELETE');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("expose GET /api/version, computeDatabaseRevision et no-cache sur les photos dans deploy/wamp/api/index.php", () => {
+    const php = fs.readFileSync(
+      path.resolve('deploy/wamp/api/index.php'),
+      'utf8'
+    );
+    assert.ok(php.includes('function computeDatabaseRevision(PDO $pdo): string'));
+    assert.ok(php.includes("$path === '/api/version'"));
+    assert.ok(php.includes("'revision' => computeDatabaseRevision($pdo)"));
+    assert.ok(php.includes("header('Cache-Control: no-cache, must-revalidate');"));
+  });
+});
+
+describe('Recadrage de photo d’identité (format 3:4, zoom, remontée & rotation)', () => {
+  it('remplit le cadre 3:4 sans bordures blanches et borne les décalages X/Y selon le zoom et la rotation', () => {
+    // Photo portrait haute (600x1000) dans cadre 300x400 : marge verticale disponible dès zoom=1
+    const base = computePhotoCropLayout(
+      600,
+      1000,
+      STUDENT_PHOTO_CROP_WIDTH,
+      STUDENT_PHOTO_CROP_HEIGHT,
+      createDefaultPhotoCropState()
+    );
+    assert.equal(base.drawW, 300);
+    assert.equal(base.drawH, 500);
+    assert.equal(base.maxOffsetX, 0);
+    assert.ok(Math.abs(base.maxOffsetY - 50 / 400) < 1e-6);
+
+    // Décalage excessif borné exactement au bord de l'image
+    const clamped = computePhotoCropLayout(
+      600,
+      1000,
+      STUDENT_PHOTO_CROP_WIDTH,
+      STUDENT_PHOTO_CROP_HEIGHT,
+      { zoom: 1, offsetX: 0.9, offsetY: -0.9, rotation: 0 }
+    );
+    assert.equal(clamped.dx, 0);
+    assert.equal(clamped.dy, -50);
+
+    // Rotation 90° sur photo paysage (1000x600) -> devient portrait (600x1000)
+    const rotated = computePhotoCropLayout(
+      1000,
+      600,
+      STUDENT_PHOTO_CROP_WIDTH,
+      STUDENT_PHOTO_CROP_HEIGHT,
+      { zoom: 1, offsetX: 0, offsetY: 0, rotation: 90 }
+    );
+    assert.equal(rotated.drawW, 300);
+    assert.equal(rotated.drawH, 500);
+    assert.equal(rotated.rotation, 90);
+
+    // Zoom borné au maximum autorisé
+    const maxZoomed = computePhotoCropLayout(
+      300,
+      400,
+      STUDENT_PHOTO_CROP_WIDTH,
+      STUDENT_PHOTO_CROP_HEIGHT,
+      { zoom: 10, offsetX: 0, offsetY: 0, rotation: 0 }
+    );
+    assert.equal(maxZoomed.scale, STUDENT_PHOTO_CROP_MAX_ZOOM);
+  });
+
+  it('permet de remonter une photo déjà cadrée trop bas (zoom automatique si la photo est déjà au ratio 3:4)', () => {
+    // Photo déjà exactement 300x400 avec le visage trop bas
+    const initial = createDefaultPhotoCropState();
+    const lifted = nudgePhotoCropVertical(
+      300,
+      400,
+      STUDENT_PHOTO_CROP_WIDTH,
+      STUDENT_PHOTO_CROP_HEIGHT,
+      initial,
+      'up'
+    );
+    assert.ok(lifted.zoom > 1, 'Doit zoomer légèrement pour offrir de la marge verticale');
+    assert.ok(lifted.offsetY < 0, 'offsetY négatif décale l’image vers le haut pour remonter le visage');
+
+    const lowered = nudgePhotoCropVertical(
+      300,
+      400,
+      STUDENT_PHOTO_CROP_WIDTH,
+      STUDENT_PHOTO_CROP_HEIGHT,
+      lifted,
+      'down'
+    );
+    assert.ok(lowered.offsetY > lifted.offsetY);
   });
 });
 

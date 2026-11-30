@@ -181,8 +181,20 @@ export function AccueilView({
     return () => window.removeEventListener('afterprint', onAfterPrint);
   }, []);
 
-  const docTemplates = useMemo(() => loadDocumentTemplates(), []);
+  const docTemplates = useMemo(() => loadDocumentTemplates(), [db]);
   const allEnriched = useMemo(() => enrichInscriptions(db), [db]);
+  const liveCertificateRow = useMemo(() => {
+    if (!certificateRow) return null;
+    return (
+      allEnriched.find((r) => r.idInscription === certificateRow.idInscription) ??
+      certificateRow
+    );
+  }, [allEnriched, certificateRow]);
+  const liveBatchCardRecords = useMemo(() => {
+    if (batchCardRecords.length === 0) return batchCardRecords;
+    const byId = new Map(allEnriched.map((r) => [r.idInscription, r]));
+    return batchCardRecords.map((r) => byId.get(r.idInscription) ?? r);
+  }, [allEnriched, batchCardRecords]);
   const verifyResults = useMemo(() => {
     if (!verifyInput.trim()) return null;
     return verifyCertificateQuery(db, verifyInput);
@@ -1799,7 +1811,7 @@ export function AccueilView({
       {batchCardPrint && batchCardRecords.length > 0 && (
         <div className="hidden print:block print:mt-0">
           <StudentCardPrintSheets
-            records={batchCardRecords}
+            records={liveBatchCardRecords}
             template={docTemplates.carte}
           />
         </div>
@@ -1883,23 +1895,23 @@ export function AccueilView({
       )}
 
       {/* Single Certificate Preview & Print Modal */}
-      {certificateRow && (
+      {liveCertificateRow && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 overflow-y-auto p-2 sm:p-4 print:static print:bg-white print:p-0">
           <div className="max-w-[840px] mx-auto space-y-3 sm:space-y-4">
             <div className="no-print bg-white border border-slate-200 rounded-lg px-3.5 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-4 sticky top-2 sm:top-4 z-10 shadow-md">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-slate-900 truncate">
-                  Certificat — {certificateRow.nom} {certificateRow.prenom}
+                  Certificat — {liveCertificateRow.nom} {liveCertificateRow.prenom}
                 </p>
                 <p className="text-xs text-slate-500 truncate">
-                  {certificateRow.faculte} · {certificateRow.mention} · {certificateRow.niveau}
+                  {liveCertificateRow.faculte} · {liveCertificateRow.mention} · {liveCertificateRow.niveau}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => {
-                    setEditingRow(certificateRow);
+                    setEditingRow(liveCertificateRow);
                     setReinscribeId(null);
                     setModalOpen(true);
                   }}
@@ -1912,7 +1924,7 @@ export function AccueilView({
                 <button
                   type="button"
                   onClick={() => {
-                    const rec = certificateRow;
+                    const rec = liveCertificateRow;
                     // Imprime la feuille A4 dimensionnée (zoom auto), pas l'article de prévisualisation
                     setBatchCertRecords([rec]);
                     setBatchPrintActive(true);
@@ -1937,7 +1949,7 @@ export function AccueilView({
 
             <ResponsiveDocumentFrame naturalWidth={794}>
               <CertificateDocument
-                record={certificateRow}
+                record={liveCertificateRow}
                 settings={certSettings}
                 template={docTemplates.certificat}
               />
