@@ -104,7 +104,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const [kind, setKind] = useState<DocumentKind>('certificat');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('structure');
   const [zoom, setZoom] = useState(0.85);
-  const [savedAt, setSavedAt] = useState<string>('');
   const [showBack, setShowBack] = useState(true);
   const [showPrintSheets, setShowPrintSheets] = useState(false);
   const [activeZone, setActiveZone] = useState<DocumentZoneTarget | null>('header');
@@ -158,13 +157,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     return found ?? defaultSample;
   }, [allEnriched, defaultSample, sampleId]);
 
-  const stamp = () =>
-    new Date().toLocaleTimeString('fr-FR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-
   const updateTemplate = (
     mutate: (current: DocumentTemplate) => DocumentTemplate,
     recordHistory = true
@@ -185,7 +177,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
       saveDocumentTemplates(next);
       return next;
     });
-    setSavedAt(stamp());
   };
 
   const handleUndo = () => {
@@ -258,8 +249,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
       };
       setTemplates(next);
       saveDocumentTemplates(next);
-      setImportMessage('Modèles importés et enregistrés.');
-      setSavedAt(stamp());
+      setImportMessage('');
     } catch {
       setImportMessage('Fichier invalide : JSON attendu.');
     } finally {
@@ -858,8 +848,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 Studio de Modèles
               </h2>
               <p className="text-xs text-slate-500 truncate">
-                En-tête, texte, styles et mise en page ·{' '}
-                {savedAt ? `Enregistré à ${savedAt}` : 'Enregistrement automatique'}
+                En-tête, texte, styles et mise en page
               </p>
             </div>
           </div>

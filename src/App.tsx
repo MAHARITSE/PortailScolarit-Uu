@@ -16,7 +16,6 @@ import {
   Phone,
   Plus,
   RefreshCw,
-  Server,
   Table2,
   X,
 } from 'lucide-react';
@@ -32,7 +31,6 @@ import {
   WampMySqlServerInfo,
   auditDatabase,
   clearLegacyBrowserDbCache,
-  describeRemoteDbDiff,
   detectSingleStudentPhotoChange,
   fetchWampBootstrap,
   fetchWampRevision,
@@ -73,7 +71,6 @@ export default function App() {
     () => (wampMode ? 'loading' : 'connected')
   );
   const [wampServer, setWampServer] = useState<WampMySqlServerInfo | null>(null);
-  const [wampError, setWampError] = useState<string | null>(null);
   const [wampSyncing, setWampSyncing] = useState<boolean>(false);
   const [wampRefreshing, setWampRefreshing] = useState<boolean>(false);
   const lastCommittedDbRef = useRef<ScolariteDatabase>(db);
@@ -116,7 +113,6 @@ export default function App() {
   const connectToWampMySql = useCallback(async () => {
     if (!wampMode) return;
     setWampStatus('loading');
-    setWampError(null);
     clearLegacyBrowserDbCache();
     try {
       const payload = await fetchWampBootstrap();
@@ -134,12 +130,7 @@ export default function App() {
           : getLatestAnneeLabel(payload.database.annees);
       setAnneeActive(preferredYear);
       setWampStatus('connected');
-    } catch (err) {
-      setWampError(
-        err instanceof Error
-          ? err.message
-          : 'Impossible de se connecter au serveur MySQL WAMP.'
-      );
+    } catch {
       setWampStatus('error');
     }
   }, [wampMode]);
@@ -166,9 +157,6 @@ export default function App() {
             lastKnownRevisionRef.current &&
             remoteRevision === lastKnownRevisionRef.current
           ) {
-            if (options?.manual) {
-              pushToast('success', 'Base déjà à jour avec MySQL.');
-            }
             return;
           }
         }
@@ -179,38 +167,22 @@ export default function App() {
         if (pendingWritesRef.current > 0) return;
 
         const prevRevision = lastKnownRevisionRef.current;
-        const diffMsg = describeRemoteDbDiff(
-          lastCommittedDbRef.current,
-          payload.database
-        );
         hydrateWampSettings(payload.settings);
         lastCommittedDbRef.current = payload.database;
         lastKnownRevisionRef.current = payload.revision ?? prevRevision;
         setDb(payload.database);
         setWampServer(payload.server);
-
-        if (options?.manual || (prevRevision && payload.revision !== prevRevision)) {
-          pushToast('success', diffMsg);
-        }
-      } catch (err) {
-        if (options?.manual) {
-          pushToast(
-            'error',
-            err instanceof Error
-              ? err.message
-              : 'Impossible d’actualiser depuis MySQL.'
-          );
-        }
+      } catch {
+        // Synchronisation silencieuse en arrière-plan
       } finally {
         remoteCheckInFlightRef.current = false;
         if (options?.manual) setWampRefreshing(false);
       }
     },
-    [pushToast, wampMode, wampStatus]
+    [wampMode, wampStatus]
   );
 
-  // Synchronisation automatique en temps réel entre appareils (téléphone <-> PC)
-  // via l'empreinte légère GET /api/version (toutes les 2,5 s + au retour sur l'onglet).
+  // Synchronisation automatique silencieuse en temps réel entre appareils
   useEffect(() => {
     if (!wampMode || wampStatus !== 'connected') return;
 
@@ -233,7 +205,7 @@ export default function App() {
     };
   }, [wampMode, wampStatus, syncFromWampIfChanged]);
 
-  // En mode navigateur (hors WAMP), synchronise aussi automatiquement plusieurs onglets
+  // En mode navigateur local, synchronise silencieusement plusieurs onglets
   useEffect(() => {
     if (wampMode) return;
     const onStorage = (e: StorageEvent) => {
@@ -247,7 +219,8 @@ export default function App() {
   }, [wampMode]);
 
   const handleUpdateDb = useCallback(
-    (nextDb: ScolariteDatabase, toastMessage?: string) => {
+    (nextDb: ScolariteDatabase, _toastMessage?: string) => {
+      void _toastMessage;
       if (wampMode) {
         setDb(nextDb);
         pendingWritesRef.current += 1;
@@ -270,8 +243,7 @@ export default function App() {
               setDb(lastCommittedDbRef.current);
               pushToast(
                 'error',
-                res.error ||
-                  "Échec de l'enregistrement dans MySQL. La modification a été annulée."
+                "Impossible d’enregistrer la modification. Veuillez réessayer."
               );
               return;
             }
@@ -281,9 +253,6 @@ export default function App() {
             }
             if (res.server) {
               setWampServer(res.server);
-            }
-            if (toastMessage) {
-              pushToast('success', toastMessage);
             }
           } finally {
             pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
@@ -304,8 +273,6 @@ export default function App() {
           saveRes.error ||
             "Impossible de sauvegarder dans le stockage local (quota dépassé). Exportez une sauvegarde SQL."
         );
-      } else if (toastMessage) {
-        pushToast('success', toastMessage);
       }
     },
     [pushToast, wampMode]
@@ -371,12 +338,11 @@ export default function App() {
     activeView === 'administration' ||
     activeView === 'sauvegarde';
 
-  // En mode WAMP (deploy/wamp/), MySQL est obligatoire : on n'affiche jamais
-  // le portail tant que le serveur MySQL n'a pas répondu.
+  // En mode serveur distant, on attend la connexion avant d'afficher le portail
   if (wampMode && wampStatus !== 'connected') {
     return (
       <div className="min-h-screen w-full bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white border border-slate-200 rounded-xl shadow-sm max-w-lg w-full p-6 space-y-5">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm max-w-md w-full p-6 space-y-5">
           <div className="flex items-center gap-3">
             <img
               src={resolveAssetUrl('/assets/logo-uu.jpg')}
@@ -386,10 +352,10 @@ export default function App() {
             />
             <div>
               <h1 className="text-base font-bold text-slate-900 font-display">
-                Portail Scolarité Uu · Serveur MySQL (WAMP)
+                Portail Scolarité Uu
               </h1>
               <p className="text-xs text-slate-500">
-                Université de Toliara — connexion MySQL obligatoire
+                Université de Toliara
               </p>
             </div>
           </div>
@@ -399,11 +365,10 @@ export default function App() {
               <Loader2 className="w-5 h-5 animate-spin text-blue-600 shrink-0" />
               <div>
                 <p className="font-semibold">
-                  Connexion au serveur MySQL en cours...
+                  Chargement des données en cours...
                 </p>
                 <p className="text-blue-800/80 mt-0.5">
-                  Vérification du moteur MySQL et chargement de la base{' '}
-                  <span className="font-mono">portail_scolarite</span>.
+                  Initialisation de votre espace de gestion.
                 </p>
               </div>
             </div>
@@ -413,40 +378,14 @@ export default function App() {
                 <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <p className="font-semibold">
-                    Connexion au serveur MySQL impossible
+                    Service temporairement indisponible
                   </p>
                   <p className="leading-relaxed">
-                    {wampError ||
-                      'Le serveur MySQL ne répond pas sur WampServer.'}
+                    Impossible d&apos;établir la connexion au service de
+                    données. Veuillez réessayer ou contacter l&apos;administrateur
+                    système.
                   </p>
                 </div>
-              </div>
-
-              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
-                <p className="font-semibold text-slate-800">
-                  Vérifications rapides sur WampServer :
-                </p>
-                <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-600">
-                  <li>
-                    L&apos;icône <strong>WampServer</strong> est verte et le
-                    service <strong>MySQL</strong> (pas MariaDB) écoute sur le
-                    port <span className="font-mono">3306</span>.
-                  </li>
-                  <li>
-                    Ouvrez l&apos;application via Apache (ex.{' '}
-                    <span className="font-mono">
-                      http://localhost/portail-scolarite/
-                    </span>
-                    ).
-                  </li>
-                  <li>
-                    Si votre utilisateur MySQL a un mot de passe ou un autre
-                    port, copiez{' '}
-                    <span className="font-mono">api/config.example.php</span> en{' '}
-                    <span className="font-mono">api/config.php</span> et
-                    renseignez vos identifiants.
-                  </li>
-                </ul>
               </div>
 
               <div className="flex justify-end">
@@ -456,7 +395,7 @@ export default function App() {
                   className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md"
                 >
                   <RefreshCw className="w-4 h-4" />
-                  Réessayer la connexion MySQL
+                  Réessayer
                 </button>
               </div>
             </>
@@ -636,26 +575,21 @@ export default function App() {
                 type="button"
                 onClick={() => void syncFromWampIfChanged({ force: true, manual: true })}
                 disabled={wampSyncing || wampRefreshing}
-                title={`Serveur ${wampServer.engine} ${wampServer.version} (${wampServer.host}:${wampServer.port}) — Base ${wampServer.database}. Synchronisation automatique active (cliquer pour actualiser maintenant).`}
-                className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-[11px] font-medium rounded-md border bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100 disabled:opacity-75 transition-colors whitespace-nowrap"
+                title="Actualiser les données"
+                className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-[11px] font-medium rounded-md border bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-75 transition-colors whitespace-nowrap"
               >
                 {wampSyncing || wampRefreshing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700 shrink-0" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-600 shrink-0" />
                 ) : (
-                  <Server className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <RefreshCw className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                 )}
                 <span className="hidden md:inline">
                   {wampSyncing
-                    ? 'Synchro MySQL...'
+                    ? 'Enregistrement...'
                     : wampRefreshing
                       ? 'Actualisation...'
-                      : `MySQL · ${wampServer.database}`}
+                      : 'Actualiser'}
                 </span>
-                <RefreshCw
-                  className={`w-3 h-3 text-emerald-700 shrink-0 ${
-                    wampRefreshing ? 'animate-spin' : ''
-                  }`}
-                />
               </button>
             )}
             <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md">
@@ -747,7 +681,7 @@ export default function App() {
             <SauvegardeView
               db={db}
               anneeActive={anneeActive}
-              wampServer={wampServer}
+              serverConnected={Boolean(wampServer)}
               onUpdateDb={handleUpdateDb}
             />
           )}
@@ -850,15 +784,7 @@ export default function App() {
           onClose={() => setNewYearModalOpen(false)}
           onConfirm={(nextDb, targetAnneeLabel, created) => {
             if (created) {
-              handleUpdateDb(
-                nextDb,
-                `Année universitaire ${targetAnneeLabel} créée et activée.`
-              );
-            } else {
-              pushToast(
-                'success',
-                `Basculé vers l'année universitaire ${targetAnneeLabel}.`
-              );
+              handleUpdateDb(nextDb);
             }
             handleAnneeChange(targetAnneeLabel);
             setNewYearModalOpen(false);

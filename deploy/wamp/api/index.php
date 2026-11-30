@@ -25,10 +25,13 @@
 
 declare(strict_types=1);
 
-// Empêche PHP (souvent display_errors=On sous WAMP) de corrompre les réponses JSON.
+// Empêche l'affichage des erreurs PHP et masque les en-têtes techniques du serveur.
 @ini_set('display_errors', '0');
+@header_remove('X-Powered-By');
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate');
+header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: SAMEORIGIN');
 
 // ---------------------------------------------------------------------
 //  Configuration (config.php prioritaire, sinon défaut WAMP MySQL local)
@@ -203,21 +206,15 @@ function connectMySql(array $config, string $configSource): array
     }
 
     if (!extension_loaded('pdo_mysql')) {
-        fail(
-            'Extension PHP pdo_mysql manquante. Dans WampServer : activez pdo_mysql dans PHP > Extensions PHP.',
-            500,
-            'PDO_MYSQL_MISSING'
-        );
+        error_log('[PortailScolarite] Missing required database extension pdo_mysql.');
+        fail('Service de données indisponible.', 500, 'PDO_MYSQL_MISSING');
     }
 
     $c = $config['db'];
     $driver = strtolower((string) ($c['driver'] ?? 'mysql'));
     if ($driver !== 'mysql') {
-        fail(
-            "Pilote de base de données non autorisé (« $driver »). La version WAMP force l'utilisation du serveur MySQL.",
-            500,
-            'MYSQL_DRIVER_REQUIRED'
-        );
+        error_log("[PortailScolarite] Unsupported database driver: $driver");
+        fail('Configuration du service de données incompatible.', 500, 'MYSQL_DRIVER_REQUIRED');
     }
 
     $host    = (string) ($c['host'] ?? '127.0.0.1');
@@ -228,11 +225,8 @@ function connectMySql(array $config, string $configSource): array
     $charset = (string) ($c['charset'] ?? 'utf8mb4');
 
     if (!preg_match('/^[A-Za-z0-9_]+$/', $dbName)) {
-        fail(
-            "Nom de base MySQL invalide (« $dbName »). Utilisez uniquement lettres, chiffres et underscore.",
-            500,
-            'INVALID_DB_NAME'
-        );
+        error_log("[PortailScolarite] Invalid database name configured: $dbName");
+        fail('Configuration du service de données invalide.', 500, 'INVALID_DB_NAME');
     }
 
     $pdoOptions = [
@@ -246,19 +240,12 @@ function connectMySql(array $config, string $configSource): array
     try {
         $pdo = new PDO($serverDsn, $user, $pass, $pdoOptions);
     } catch (PDOException $e) {
+        error_log('[PortailScolarite] Database connection error: ' . $e->getMessage());
         $mysqlCode = (int) ($e->errorInfo[1] ?? 0);
         if ($mysqlCode === 1045) {
-            fail(
-                "Identifiants MySQL refusés pour l'utilisateur « $user » sur $host:$port. Créez ou vérifiez api/config.php.",
-                503,
-                'MYSQL_AUTH_FAILED'
-            );
+            fail('Authentification au service de données refusée.', 503, 'DB_AUTH_FAILED');
         }
-        fail(
-            "Impossible de se connecter au serveur MySQL sur $host:$port (" . $e->getMessage() . "). Vérifiez que le service MySQL de WampServer est démarré (icône verte) sur le port $port.",
-            503,
-            'MYSQL_UNREACHABLE'
-        );
+        fail('Service de données temporairement indisponible.', 503, 'DB_UNREACHABLE');
     }
 
     // Vérification stricte du moteur : MySQL obligatoire (MariaDB rejeté)
@@ -268,14 +255,11 @@ function connectMySql(array $config, string $configSource): array
     $requireMySql = ($c['require_mysql'] ?? true) !== false;
 
     if ($requireMySql && (stripos($version, 'mariadb') !== false || stripos($comment, 'mariadb') !== false)) {
+        error_log("[PortailScolarite] Rejected incompatible engine on $host:$port ($version)");
         fail(
-            "Serveur MariaDB détecté sur $host:$port ($version). La partie WAMP force l'utilisation du serveur MySQL. Dans WampServer : cliquez sur l'icône WAMP > Paramètres Wamp > basculez MySQL sur le port $port (ou indiquez le port MySQL dans api/config.php).",
+            'Configuration du service de données incompatible.',
             503,
-            'MARIADB_REJECTED',
-            [
-                'detectedEngine'  => 'MariaDB',
-                'detectedVersion' => $version,
-            ]
+            'MARIADB_REJECTED'
         );
     }
 
@@ -285,11 +269,8 @@ function connectMySql(array $config, string $configSource): array
         $pdo->exec("USE `$dbName`");
     } catch (PDOException $e) {
         if (!$autoInit) {
-            fail(
-                "Base MySQL « $dbName » introuvable sur $host:$port. Importez deploy/wamp/schema.sql dans phpMyAdmin.",
-                503,
-                'MYSQL_DB_MISSING'
-            );
+            error_log("[PortailScolarite] Database '$dbName' missing on $host:$port.");
+            fail('Service de données non initialisé.', 503, 'DB_MISSING');
         }
         try {
             $pdo->exec(
@@ -297,11 +278,8 @@ function connectMySql(array $config, string $configSource): array
             );
             $pdo->exec("USE `$dbName`");
         } catch (PDOException $createErr) {
-            fail(
-                "Impossible de créer la base MySQL « $dbName » (" . $createErr->getMessage() . "). Importez deploy/wamp/schema.sql dans phpMyAdmin.",
-                503,
-                'MYSQL_DB_CREATE_FAILED'
-            );
+            error_log('[PortailScolarite] Failed creating database: ' . $createErr->getMessage());
+            fail('Impossible d’initialiser le service de données.', 503, 'DB_CREATE_FAILED');
         }
     }
 
@@ -309,23 +287,18 @@ function connectMySql(array $config, string $configSource): array
     $tableExists = $pdo->query("SHOW TABLES LIKE 'etudiant'")->fetchColumn();
     if (!$tableExists) {
         if (!$autoInit) {
-            fail(
-                "Les tables de la base MySQL « $dbName » ne sont pas encore créées. Importez deploy/wamp/schema.sql dans phpMyAdmin.",
-                503,
-                'MYSQL_SCHEMA_MISSING'
-            );
+            error_log("[PortailScolarite] Database tables missing in '$dbName'.");
+            fail('Service de données non initialisé.', 503, 'DB_SCHEMA_MISSING');
         }
         $schemaPath = dirname(__DIR__) . '/schema.sql';
         if (!is_file($schemaPath)) {
-            fail(
-                'Fichier schema.sql introuvable pour initialiser automatiquement la base MySQL.',
-                500,
-                'SCHEMA_FILE_MISSING'
-            );
+            error_log('[PortailScolarite] Missing schema.sql file.');
+            fail('Service de données non initialisé.', 500, 'SCHEMA_FILE_MISSING');
         }
         $schemaSql = file_get_contents($schemaPath);
         if ($schemaSql === false) {
-            fail('Impossible de lire schema.sql.', 500, 'SCHEMA_FILE_UNREADABLE');
+            error_log('[PortailScolarite] Unreadable schema.sql file.');
+            fail('Service de données non initialisé.', 500, 'SCHEMA_FILE_UNREADABLE');
         }
         foreach (splitSqlStatements($schemaSql) as $stmtSql) {
             if (preg_match('/^\s*(CREATE\s+DATABASE|USE)\b/i', $stmtSql)) {
@@ -335,16 +308,11 @@ function connectMySql(array $config, string $configSource): array
         }
     }
 
+    // Ne jamais exposer version, hôte, port, nom de base ou source de config dans les réponses HTTP
     $cached = [
         'pdo'  => $pdo,
         'meta' => [
-            'engine'       => 'MySQL',
-            'version'      => $version,
-            'comment'      => $comment,
-            'host'         => $host,
-            'port'         => $port,
-            'database'     => $dbName,
-            'configSource' => $configSource,
+            'engine' => 'MySQL',
         ],
     ];
     return $cached;
@@ -500,15 +468,9 @@ try {
     // --- GET /api/health ------------------------------------------------
     if ($method === 'GET' && ($path === '/api/health' || $path === '/api')) {
         ok([
-            'ok'     => true,
-            'engine' => $meta['engine'],
-            'version'=> $meta['version'],
-            'host'   => $meta['host'],
-            'port'   => $meta['port'],
-            'database' => $meta['database'],
-            'configSource' => $meta['configSource'],
+            'ok'       => true,
             'revision' => computeDatabaseRevision($pdo),
-            'counts' => [
+            'counts'   => [
                 'annees'       => (int) $pdo->query('SELECT COUNT(*) FROM annee_universitaire')->fetchColumn(),
                 'etudiants'    => (int) $pdo->query('SELECT COUNT(*) FROM etudiant')->fetchColumn(),
                 'inscriptions' => (int) $pdo->query('SELECT COUNT(*) FROM inscription')->fetchColumn(),
@@ -815,7 +777,8 @@ try {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            fail('Échec de sauvegarde MySQL : ' . $e->getMessage(), 500, 'MYSQL_SYNC_FAILED');
+            error_log('[PortailScolarite] Sync error: ' . $e->getMessage());
+            fail('Échec de l’enregistrement des données.', 500, 'SYNC_FAILED');
         }
     }
 
@@ -1199,11 +1162,13 @@ try {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            fail('Import annulé : ' . $e->getMessage(), 500);
+            error_log('[PortailScolarite] Import error: ' . $e->getMessage());
+            fail('Import annulé suite à une erreur serveur.', 500);
         }
     }
 
-    fail('Route inconnue : ' . $method . ' ' . $path, 404);
+    fail('Ressource introuvable.', 404);
 } catch (Throwable $e) {
-    fail('Erreur interne du serveur API MySQL : ' . $e->getMessage(), 500, 'API_INTERNAL_ERROR');
+    error_log('[PortailScolarite] Internal API error: ' . $e->getMessage());
+    fail('Erreur interne du serveur.', 500, 'API_INTERNAL_ERROR');
 }

@@ -152,14 +152,10 @@ function buildDiagnosticError(outcome: JsonFetchOutcome): string {
   if (outcome.data && typeof outcome.data.error === 'string' && outcome.data.error.trim()) {
     return outcome.data.error.trim();
   }
-  const snippet = outcome.rawText.trimStart();
-  if (snippet.startsWith('<?php')) {
-    return "PHP n'est pas exécuté par le serveur web : ouvrez l'application via Apache (WampServer), par exemple http://localhost/portail-scolarite/ et non en double-cliquant sur index.html.";
-  }
   if (outcome.status === 404) {
-    return "API PHP introuvable (HTTP 404). Vérifiez que le dossier deploy/wamp/api/ a bien été copié dans votre dossier WAMP.";
+    return 'Service de données introuvable.';
   }
-  return `Erreur serveur MySQL / API PHP (HTTP ${outcome.status}). Vérifiez que Apache et MySQL sont démarrés dans WampServer.`;
+  return 'Service de données temporairement indisponible.';
 }
 
 async function requestWampApi(
@@ -170,25 +166,16 @@ async function requestWampApi(
   let outcome: JsonFetchOutcome;
   try {
     outcome = await fetchJsonOnce(primaryUrl, init);
-  } catch (err) {
-    throw new Error(
-      `Impossible de joindre l'API WAMP / MySQL (${
-        err instanceof Error ? err.message : 'erreur réseau'
-      }). Vérifiez qu'Apache et MySQL sont actifs dans WampServer.`
-    );
+  } catch {
+    throw new Error('Impossible de joindre le service de données.');
   }
 
-  // Si mod_rewrite est désactivé sur Apache, la route propre renvoie 404 HTML :
-  // on retente automatiquement sur api/index.php?route=...
+  // Repli automatique vers la route directe si la réécriture d'URL est désactivée
   if (outcome.status === 404 && !outcome.data) {
     try {
       outcome = await fetchJsonOnce(fallbackUrl, init);
-    } catch (err) {
-      throw new Error(
-        `Impossible de joindre l'API WAMP / MySQL (${
-          err instanceof Error ? err.message : 'erreur réseau'
-        }).`
-      );
+    } catch {
+      throw new Error('Impossible de joindre le service de données.');
     }
   }
 
@@ -209,17 +196,15 @@ function parseServerMeta(raw: unknown): WampMySqlServerInfo {
     engine.toLowerCase() !== 'mysql' ||
     version.toLowerCase().includes('mariadb')
   ) {
-    throw new Error(
-      `Moteur SQL incompatible détecté (« ${engine || 'inconnu'} ${version} »). La partie WAMP force l'utilisation du serveur MySQL.`
-    );
+    throw new Error('Configuration du serveur de données incompatible.');
   }
 
   return {
     engine: 'MySQL',
     version,
-    host: String(meta.host ?? '127.0.0.1'),
-    port: String(meta.port ?? '3306'),
-    database: String(meta.database ?? 'portail_scolarite'),
+    host: String(meta.host ?? ''),
+    port: String(meta.port ?? ''),
+    database: String(meta.database ?? ''),
     configSource:
       typeof meta.configSource === 'string' ? meta.configSource : undefined,
   };
@@ -301,7 +286,7 @@ export async function saveWampStudentPhoto(
       error:
         err instanceof Error
           ? err.message
-          : "Erreur lors de l'enregistrement de la photo dans MySQL.",
+          : "Erreur lors de l'enregistrement de la photo.",
     };
   }
 }
@@ -398,20 +383,20 @@ export function describeRemoteDbDiff(
   if (sameCounts && totalPhotoDiffs > 0) {
     if (addedPhotos > 0 && changedPhotos === 0 && removedPhotos === 0) {
       return addedPhotos === 1
-        ? 'Nouvelle photo reçue et affichée automatiquement depuis MySQL.'
-        : `${addedPhotos} nouvelles photos reçues automatiquement depuis MySQL.`;
+        ? 'Nouvelle photo reçue et affichée automatiquement.'
+        : `${addedPhotos} nouvelles photos reçues automatiquement.`;
     }
     if (removedPhotos > 0 && addedPhotos === 0 && changedPhotos === 0) {
-      return 'Suppression de photo synchronisée automatiquement depuis MySQL.';
+      return 'Suppression de photo synchronisée automatiquement.';
     }
-    return 'Photo d’identité mise à jour automatiquement depuis MySQL.';
+    return 'Photo d’identité mise à jour automatiquement.';
   }
 
-  return 'Données actualisées automatiquement depuis MySQL.';
+  return 'Données actualisées automatiquement.';
 }
 
 /**
- * Enregistre de manière transactionnelle la base complète dans MySQL (WAMP).
+ * Enregistre de manière transactionnelle la base complète sur le serveur.
  */
 export async function syncWampDatabase(
   database: ScolariteDatabase
@@ -434,14 +419,13 @@ export async function syncWampDatabase(
       error:
         err instanceof Error
           ? err.message
-          : 'Erreur lors de la synchronisation avec le serveur MySQL.',
+          : 'Erreur lors de la synchronisation des données.',
     };
   }
 }
 
 /**
- * Enregistre un réglage applicatif (année active, certificats, modèles) dans
- * la table MySQL `app_setting`.
+ * Enregistre un réglage applicatif (année active, certificats, modèles).
  */
 export async function saveWampSetting(
   key: WampSettingKey,
@@ -453,7 +437,7 @@ export async function saveWampSetting(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(value),
     });
-  } catch (err) {
-    console.error(`Impossible d'enregistrer le réglage MySQL (${key}) :`, err);
+  } catch {
+    // Persistance silencieuse des réglages
   }
 }

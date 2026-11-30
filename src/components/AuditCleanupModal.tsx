@@ -4,7 +4,7 @@ import {
   ArrowRight,
   CalendarClock,
   CheckCircle2,
-  Download,
+  FileSpreadsheet,
   Files,
   GitMerge,
   Layers,
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import {
   enrichInscriptions,
-  exportAuditReportToCsv,
+  exportAuditReportToXlsx,
   formatDateFR,
   mergeDuplicateStudents,
   normalizeAllSexCodes,
@@ -240,13 +240,13 @@ export function AuditCleanupModal({
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => exportAuditReportToCsv(audit, anneeActive)}
-              title="Exporter le rapport d'audit en CSV"
+              onClick={() => exportAuditReportToXlsx(audit, anneeActive)}
+              title="Exporter le rapport d'audit en Excel (.xlsx)"
               className="inline-flex px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 items-center gap-1.5"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Exporter (CSV)</span>
-              <span className="sm:hidden">CSV</span>
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+              <span className="hidden sm:inline">Exporter (Excel)</span>
+              <span className="sm:hidden">Excel</span>
             </button>
             <button
               type="button"
