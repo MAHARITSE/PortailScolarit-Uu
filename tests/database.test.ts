@@ -2131,7 +2131,7 @@ describe('Carte étudiant (QR Page 2 uniquement) et résolution d’assets WAMP'
     assert.equal(merged.card.qrPlacement, 'back');
   });
 
-  it('résout les URLs d’assets en relatif pour le build autonome wamp/ et conserve data:/https:', () => {
+  it('résout les URLs d’assets en relatif pour le build deploy/wamp/ et conserve data:/https:', () => {
     assert.equal(resolveAssetUrl('/assets/logo-uu.jpg', './'), './assets/logo-uu.jpg');
     assert.equal(resolveAssetUrl('./assets/phoenix-logo.png', './'), './assets/phoenix-logo.png');
     assert.equal(resolveAssetUrl('/assets/logo-uu.jpg', '/'), '/assets/logo-uu.jpg');
@@ -2150,8 +2150,26 @@ describe('Paquet de déploiement WAMP', () => {
   const root = process.cwd();
   const deploy = path.join(root, 'deploy', 'wamp');
 
-  it('fournit le schéma, l’API et le guide', () => {
+  it('fournit le paquet unifié deploy/wamp (front compilé, schéma, API et guide) sans doublon wamp/', () => {
+    assert.equal(
+      fs.existsSync(path.join(root, 'wamp')),
+      false,
+      'l’ancien dossier racine wamp/ ne doit plus exister après fusion dans deploy/wamp/'
+    );
+
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(root, 'package.json'), 'utf8')
+    ) as { scripts?: Record<string, string> };
+    assert.match(
+      pkg.scripts?.['build:wamp'] ?? '',
+      /--outDir=deploy\/wamp\b.*--emptyOutDir=false/,
+      'npm run build:wamp doit cibler deploy/wamp sans effacer api/ ni schema.sql'
+    );
+
     for (const file of [
+      'index.html',
+      '.htaccess',
+      path.join('assets', 'logo-uu.jpg'),
       'schema.sql',
       'apache-vhost.conf',
       'GUIDE-DEPLOIEMENT.md',
@@ -2167,6 +2185,24 @@ describe('Paquet de déploiement WAMP', () => {
         `fichier de déploiement manquant : ${file}`
       );
     }
+
+    // Les bundles référencés par deploy/wamp/index.html existent bien dans deploy/wamp/assets/
+    const html = fs.readFileSync(path.join(deploy, 'index.html'), 'utf8');
+    const assetRefs = [...html.matchAll(/\.\/(assets\/[^"']+)/g)].map((m) => m[1]);
+    assert.ok(assetRefs.length >= 2, 'deploy/wamp/index.html doit référencer le JS et le CSS');
+    for (const rel of assetRefs) {
+      assert.equal(
+        fs.existsSync(path.join(deploy, rel)),
+        true,
+        `asset compilé manquant dans deploy/wamp/ : ${rel}`
+      );
+    }
+
+    // .htaccess protège les fichiers serveur et exclut /api/ du repli SPA
+    const htaccess = fs.readFileSync(path.join(deploy, '.htaccess'), 'utf8');
+    assert.match(htaccess, /api\(\/\|\$\)/i);
+    assert.match(htaccess, /sql\|bat\|conf\|md/i);
+    assert.match(htaccess, /Require all denied/i);
   });
 
   it('stocke les photos en MEDIUMBLOB, jamais en TEXT ni base64', () => {

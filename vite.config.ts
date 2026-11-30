@@ -9,7 +9,7 @@ import {defineConfig} from 'vite';
 // module URL instead so the config loads on any Node version.
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
 
-const WAMP_HTACCESS = `# Configuration Apache / WampServer — Portail Scolarité Uu
+const WAMP_HTACCESS = `# Configuration Apache / WampServer — Portail Scolarité Uu (paquet unifié deploy/wamp)
 Options -Indexes
 DirectoryIndex index.html
 
@@ -21,8 +21,26 @@ DirectoryIndex index.html
   AddType image/svg+xml .svg
 </IfModule>
 
+# Protège les fichiers d'installation / administration (schéma SQL, scripts, config Apache, guide)
+<FilesMatch "\\.(sql|bat|conf|md)$">
+  Require all denied
+</FilesMatch>
+
+# Évite que index.html reste figé en cache après une mise à jour
+<IfModule mod_headers.c>
+  <Files "index.html">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </Files>
+</IfModule>
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
+
+  # Bloque l'accès HTTP direct au dossier scripts/
+  RewriteRule ^scripts(/|$) - [F,L,NC]
+
+  # Laisse api/.htaccess router /api/* vers api/index.php
+  RewriteCond %{REQUEST_URI} !^(.*/)?api(/|$) [NC]
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteRule ^ index.html [L]
@@ -31,18 +49,33 @@ DirectoryIndex index.html
 
 export default defineConfig(() => {
   let resolvedOutDir = path.resolve(rootDir, 'dist');
+  const isWampOutDir = (): boolean =>
+    path.basename(resolvedOutDir).toLowerCase() === 'wamp';
+
   return {
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into the build output directory (dist/ or wamp/) so
-      // unbundled static assets still resolve in production builds, and writes
-      // wamp/.htaccess when building the standalone WAMP bundle.
+      // Builds into dist/ or unified deploy/wamp/:
+      // - In deploy/wamp/ (built with --emptyOutDir=false so api/, schema.sql,
+      //   scripts/, apache-vhost.conf and GUIDE-DEPLOIEMENT.md are preserved),
+      //   removes stale hashed JS/CSS bundles in assets/ before writing fresh ones.
+      // - Copies src/assets if present and writes deploy/wamp/.htaccess.
       {
-        name: 'copy-unbundled-src-assets',
+        name: 'manage-wamp-bundle',
         apply: 'build',
         configResolved(config): void {
           resolvedOutDir = path.resolve(rootDir, config.build.outDir);
+        },
+        buildStart(): void {
+          if (!isWampOutDir()) return;
+          const assetsDir = path.join(resolvedOutDir, 'assets');
+          if (!fs.existsSync(assetsDir)) return;
+          for (const entry of fs.readdirSync(assetsDir)) {
+            if (/^index-[A-Za-z0-9_-]+\.(js|css|map)$/.test(entry)) {
+              fs.rmSync(path.join(assetsDir, entry), {force: true});
+            }
+          }
         },
         closeBundle(error?: Error): void {
           if (error) {
@@ -53,10 +86,7 @@ export default defineConfig(() => {
           if (fs.existsSync(resolvedOutDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, outAssets, {recursive: true, force: true});
           }
-          if (
-            path.basename(resolvedOutDir).toLowerCase() === 'wamp' &&
-            fs.existsSync(resolvedOutDir)
-          ) {
+          if (isWampOutDir() && fs.existsSync(resolvedOutDir)) {
             fs.writeFileSync(
               path.join(resolvedOutDir, '.htaccess'),
               WAMP_HTACCESS,
