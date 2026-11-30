@@ -1,6 +1,14 @@
 import * as XLSX from 'xlsx';
 import seedDataRaw from '../data/seedData.json';
 import {
+  StudentIdentityCandidate,
+  StudentIdentityIndex,
+  StudentMatchReason,
+  backfillEmptyStudentFields,
+  buildStudentIdentityIndexFromDb,
+  normalizeIdentityText,
+} from './studentDeduplication';
+import {
   AnneeUniversitaire,
   BirthdateAnomaly,
   BreakdownItem,
@@ -3408,6 +3416,9 @@ export interface ParsedExcelRow {
   valid: boolean;
   status: ExcelRowStatus;
   matchedEtudiantId?: number;
+  matchReason?: StudentMatchReason;
+  /** Années scolaires où cet étudiant est déjà inscrit (base + lignes précédentes) */
+  existingAnnees?: string[];
   error?: string;
   warning?: string;
 }
@@ -3711,56 +3722,83 @@ export function parseExcelWorkbook(
 
   const { colIndex } = resolveExcelColumnMap(rawRows);
 
-  // Build quick lookup indexes from existingDb + intra-file rows for duplicate & double-filière detection
-  const cinToKey = new Map<string, string>();
-  const identityToKey = new Map<string, string>();
-  const keyToDbEtudiantId = new Map<string, number>();
+  // Index unifié multi-années (CIN, matricule conservé sur 5-10 ans, identité
+  // insensible aux accents + naissance ou filiation) pour détecter automatiquement
+  // réinscriptions, doubles filières et doublons exacts.
+  const studentIndex = new StudentIdentityIndex<string>();
   const knownStudentAnnees = new Set<string>();
   const knownExactFilieres = new Set<string>();
 
   const normalizeParcoursKey = (raw: string): string => {
     const trimmed = raw.trim();
     if (!trimmed || trimmed === '— Aucun —') return '';
-    return trimmed.toLowerCase();
+    return normalizeIdentityText(trimmed);
   };
 
   if (existingDb) {
     const anneeById = new Map(
-      existingDb.annees.map((a) => [a.id, a.annee.trim().toLowerCase()])
+      existingDb.annees.map((a) => [a.id, a.annee.trim()])
     );
     const mentionById = new Map(
-      existingDb.mentions.map((m) => [m.id, m.mention.trim().toLowerCase()])
+      existingDb.mentions.map((m) => [m.id, normalizeIdentityText(m.mention)])
     );
     const niveauById = new Map(
-      existingDb.niveaux.map((n) => [n.id, n.niveau.trim().toLowerCase()])
+      existingDb.niveaux.map((n) => [n.id, normalizeIdentityText(n.niveau)])
     );
     const parcoursById = new Map(
       existingDb.parcours.map((p) => [p.id, normalizeParcoursKey(p.parcours)])
     );
 
-    for (const e of existingDb.etudiants) {
-      const key = `db:${e.id}`;
-      keyToDbEtudiantId.set(key, e.id);
-      const c = normalizeCin(e.numeroCin);
-      if (c && !cinToKey.has(c)) cinToKey.set(c, key);
-      const idKey = `${e.nom.trim().toLowerCase()}|${e.prenom.trim().toLowerCase()}|${e.dateNaissance}`;
-      if (e.nom.trim() && !identityToKey.has(idKey)) {
-        identityToKey.set(idKey, key);
-      }
-    }
+    const matsByStudent = new Map<number, Set<string>>();
+    const anneesByStudent = new Map<number, Set<string>>();
+
     for (const ins of existingDb.inscriptions) {
       const key = `db:${ins.idEtudiant}`;
-      const annNorm = anneeById.get(ins.idAnnee) ?? '';
+      const annLabel = anneeById.get(ins.idAnnee) ?? '';
+      const annNorm = normalizeIdentityText(annLabel);
       const menNorm = mentionById.get(ins.idMention) ?? '';
       const nivNorm = niveauById.get(ins.idNiveau) ?? '';
       const parNorm =
         ins.idParcours !== null ? (parcoursById.get(ins.idParcours) ?? '') : '';
-      if (annNorm) {
+
+      if (ins.numInscription?.trim()) {
+        let mSet = matsByStudent.get(ins.idEtudiant);
+        if (!mSet) {
+          mSet = new Set();
+          matsByStudent.set(ins.idEtudiant, mSet);
+        }
+        mSet.add(ins.numInscription.trim());
+      }
+      if (annLabel) {
+        let aSet = anneesByStudent.get(ins.idEtudiant);
+        if (!aSet) {
+          aSet = new Set();
+          anneesByStudent.set(ins.idEtudiant, aSet);
+        }
+        aSet.add(annLabel);
         knownStudentAnnees.add(`${key}|${annNorm}`);
         knownExactFilieres.add(
           `${key}|${annNorm}|${menNorm}|${nivNorm}|${parNorm}`
         );
       }
+    }
+
+    for (const e of existingDb.etudiants) {
+      studentIndex.addRecord(
+        `db:${e.id}`,
+        {
+          id: e.id,
+          nom: e.nom,
+          prenom: e.prenom,
+          dateNaissance: e.dateNaissance,
+          lieuNaissance: e.lieuNaissance,
+          numeroCin: e.numeroCin,
+          nomPere: e.nomPere,
+          nomMere: e.nomMere,
+          numInscriptions: Array.from(matsByStudent.get(e.id) ?? []),
+        },
+        anneesByStudent.get(e.id) ?? []
+      );
     }
   }
 
@@ -3783,6 +3821,10 @@ export function parseExcelWorkbook(
     const nom = cell('nom');
     const prenom = cell('prenom');
     const dateNaissance = parseDateToISO(rawVal('dateNaissance'));
+    const lieuNaissance = cell('lieuNaissance');
+    const numInscription = cell('numInscription');
+    const nomPere = cell('nomPere');
+    const nomMere = cell('nomMere');
     const faculte = cell('faculte');
     const domaine = cell('domaine');
     const mention = cell('mention');
@@ -3801,19 +3843,32 @@ export function parseExcelWorkbook(
     const normSex = normalizeSex(cell('sexe'));
     const sexe = normSex === 'Autre' ? 'M' : normSex;
     const numeroCin = cell('numeroCin');
-    const cinNorm = normalizeCin(numeroCin);
-    const idKey = `${nom.toLowerCase()}|${prenom.toLowerCase()}|${dateNaissance}`;
 
-    const matchedKey =
-      (cinNorm ? cinToKey.get(cinNorm) : undefined) ??
-      identityToKey.get(idKey);
-    const matchedEtudiantId = matchedKey
-      ? keyToDbEtudiantId.get(matchedKey)
+    const candidate: StudentIdentityCandidate = {
+      nom,
+      prenom,
+      dateNaissance,
+      lieuNaissance,
+      numeroCin,
+      nomPere,
+      nomMere,
+      numInscriptions: numInscription ? [numInscription] : [],
+    };
+
+    const match = studentIndex.findMatch(candidate, { allowIdMatch: false });
+    const matchedKey = match?.record.key;
+    const matchedEtudiantId = match?.record.id;
+    const matchReason = match?.reason;
+    const existingAnnees = match
+      ? Array.from(match.record.annees).sort((a, b) => {
+          const diff = anneeStartYear(a) - anneeStartYear(b);
+          return diff !== 0 ? diff : a.localeCompare(b);
+        })
       : undefined;
 
-    const annNorm = annee.toLowerCase();
-    const menNorm = mention.toLowerCase();
-    const nivNorm = niveau.toLowerCase();
+    const annNorm = normalizeIdentityText(annee);
+    const menNorm = normalizeIdentityText(mention);
+    const nivNorm = normalizeIdentityText(niveau);
     const parNorm = normalizeParcoursKey(parcours);
 
     const hasSameFiliere =
@@ -3841,9 +3896,10 @@ export function parseExcelWorkbook(
 
     if (missing.length === 0) {
       const effectiveKey = matchedKey ?? `file:${i}`;
-      if (!matchedKey) {
-        if (cinNorm && !cinToKey.has(cinNorm)) cinToKey.set(cinNorm, effectiveKey);
-        if (nom && !identityToKey.has(idKey)) identityToKey.set(idKey, effectiveKey);
+      if (matchedKey) {
+        studentIndex.enrichRecord(matchedKey, candidate, annee);
+      } else {
+        studentIndex.addRecord(effectiveKey, candidate, [annee]);
       }
       knownStudentAnnees.add(`${effectiveKey}|${annNorm}`);
       knownExactFilieres.add(
@@ -3854,12 +3910,12 @@ export function parseExcelWorkbook(
     parsed.push({
       rowIndex: i + 1,
       reference: cell('reference'),
-      numInscription: cell('numInscription'),
+      numInscription,
       numInscriptionPedagogique: cell('numInscriptionPedagogique'),
       nom,
       prenom,
       dateNaissance,
-      lieuNaissance: cell('lieuNaissance'),
+      lieuNaissance,
       sexe,
       telephone: normalizePhone(rawVal('telephone')),
       adresse: cell('adresse'),
@@ -3868,8 +3924,8 @@ export function parseExcelWorkbook(
       dateCin: parseDateToISO(rawVal('dateCin')),
       lieuDelivrance: cell('lieuDelivrance'),
       nationalite: normalizeNationalite(cell('nationalite')),
-      nomPere: cell('nomPere'),
-      nomMere: cell('nomMere'),
+      nomPere,
+      nomMere,
       faculte,
       domaine,
       mention,
@@ -3880,6 +3936,9 @@ export function parseExcelWorkbook(
       valid: missing.length === 0,
       status,
       matchedEtudiantId,
+      matchReason,
+      existingAnnees:
+        existingAnnees && existingAnnees.length > 0 ? existingAnnees : undefined,
       error: missing.length > 0 ? `Manquant : ${missing.join(', ')}` : undefined,
       warning: dobAnomaly ?? undefined,
     });
@@ -3894,12 +3953,14 @@ export function commitExcelImport(
 ): {
   nextDb: ScolariteDatabase;
   importedCount: number;
+  reinscriptionCount: number;
   doubleFiliereCount: number;
   updatedCount: number;
   skippedCount: number;
 } {
   const next: ScolariteDatabase = structuredClone(db);
   let importedCount = 0;
+  let reinscriptionCount = 0;
   let doubleFiliereCount = 0;
   let updatedCount = 0;
   let skippedCount = 0;
@@ -3913,19 +3974,8 @@ export function commitExcelImport(
   let nextEtuId = getNextId(next.etudiants);
   let nextInsId = getNextId(next.inscriptions);
 
-  const findExistingStudent = (r: ParsedExcelRow): Etudiant | undefined => {
-    const cinNorm = normalizeCin(r.numeroCin);
-    if (cinNorm) {
-      const byCin = next.etudiants.find((e) => normalizeCin(e.numeroCin) === cinNorm);
-      if (byCin) return byCin;
-    }
-    return next.etudiants.find(
-      (e) =>
-        e.nom.trim().toLowerCase() === r.nom.trim().toLowerCase() &&
-        e.prenom.trim().toLowerCase() === r.prenom.trim().toLowerCase() &&
-        e.dateNaissance === r.dateNaissance
-    );
-  };
+  const studentIndex = buildStudentIdentityIndexFromDb(next);
+  const studentById = new Map(next.etudiants.map((e) => [e.id, e]));
 
   for (const r of rows) {
     if (!r.valid) {
@@ -3934,8 +3984,9 @@ export function commitExcelImport(
     }
 
     // 1. Faculte
+    const facKey = normalizeIdentityText(r.faculte);
     let fac = next.facultes.find(
-      (f) => f.faculte.trim().toLowerCase() === r.faculte.trim().toLowerCase()
+      (f) => normalizeIdentityText(f.faculte) === facKey
     );
     if (!fac) {
       fac = {
@@ -3947,10 +3998,9 @@ export function commitExcelImport(
     }
 
     // 2. Domaine
+    const domKey = normalizeIdentityText(r.domaine);
     let dom = next.domaines.find(
-      (d) =>
-        d.domaine.trim().toLowerCase() === r.domaine.trim().toLowerCase() &&
-        d.idFaculte === fac!.id
+      (d) => normalizeIdentityText(d.domaine) === domKey && d.idFaculte === fac!.id
     );
     if (!dom) {
       dom = {
@@ -3962,10 +4012,9 @@ export function commitExcelImport(
     }
 
     // 3. Mention
+    const menKey = normalizeIdentityText(r.mention);
     let men = next.mentions.find(
-      (m) =>
-        m.mention.trim().toLowerCase() === r.mention.trim().toLowerCase() &&
-        m.idDomaine === dom!.id
+      (m) => normalizeIdentityText(m.mention) === menKey && m.idDomaine === dom!.id
     );
     if (!men) {
       men = {
@@ -3977,8 +4026,9 @@ export function commitExcelImport(
     }
 
     // 4. Niveau
+    const nivKey = normalizeIdentityText(r.niveau);
     let niv = next.niveaux.find(
-      (n) => n.niveau.trim().toLowerCase() === r.niveau.trim().toLowerCase()
+      (n) => normalizeIdentityText(n.niveau) === nivKey
     );
     if (!niv) {
       niv = {
@@ -3992,8 +4042,9 @@ export function commitExcelImport(
     }
 
     // 5. Annee universitaire
+    const annKey = normalizeIdentityText(r.annee);
     let ann = next.annees.find(
-      (a) => a.annee.trim().toLowerCase() === r.annee.trim().toLowerCase()
+      (a) => normalizeIdentityText(a.annee) === annKey
     );
     if (!ann) {
       ann = {
@@ -4006,9 +4057,10 @@ export function commitExcelImport(
     // 6. Parcours (optional)
     let idParcours: number | null = null;
     if (r.parcours && r.parcours !== '— Aucun —') {
+      const parKey = normalizeIdentityText(r.parcours);
       let par = next.parcours.find(
         (p) =>
-          p.parcours.trim().toLowerCase() === r.parcours.trim().toLowerCase() &&
+          normalizeIdentityText(p.parcours) === parKey &&
           p.idMention === men!.id &&
           p.idNiveau === niv!.id
       );
@@ -4025,9 +4077,24 @@ export function commitExcelImport(
     }
 
     // 7. Etudiant & Inscription according to duplicate mode
-    const existingStudent = mode !== 'create_new' ? findExistingStudent(r) : undefined;
+    const candidate: StudentIdentityCandidate = {
+      nom: r.nom,
+      prenom: r.prenom,
+      dateNaissance: r.dateNaissance,
+      lieuNaissance: r.lieuNaissance,
+      numeroCin: r.numeroCin,
+      nomPere: r.nomPere,
+      nomMere: r.nomMere,
+      numInscriptions: r.numInscription ? [r.numInscription] : [],
+    };
+    const match =
+      mode !== 'create_new'
+        ? studentIndex.findMatch(candidate, { allowIdMatch: false })
+        : null;
+    const existingStudent = match ? studentById.get(match.record.key) : undefined;
     let studentId: number;
     let isDoubleFiliereRow = false;
+    let isReinscriptionRow = false;
 
     if (existingStudent) {
       studentId = existingStudent.id;
@@ -4043,21 +4110,23 @@ export function commitExcelImport(
         (i) => i.idEtudiant === studentId && i.idAnnee === ann!.id
       );
 
-      if (mode === 'update_student') {
-        if (!existingStudent.dateNaissance && r.dateNaissance)
-          existingStudent.dateNaissance = r.dateNaissance;
-        if (!existingStudent.lieuNaissance && r.lieuNaissance)
-          existingStudent.lieuNaissance = r.lieuNaissance;
-        if (!existingStudent.telephone && r.telephone) existingStudent.telephone = r.telephone;
-        if (!existingStudent.adresse && r.adresse) existingStudent.adresse = r.adresse;
-        if (!existingStudent.email && r.email) existingStudent.email = r.email;
-        if (!existingStudent.numeroCin && r.numeroCin) existingStudent.numeroCin = r.numeroCin;
-        if (!existingStudent.dateCin && r.dateCin) existingStudent.dateCin = r.dateCin;
-        if (!existingStudent.lieuDelivrance && r.lieuDelivrance)
-          existingStudent.lieuDelivrance = r.lieuDelivrance;
-        if (!existingStudent.nomPere && r.nomPere) existingStudent.nomPere = r.nomPere;
-        if (!existingStudent.nomMere && r.nomMere) existingStudent.nomMere = r.nomMere;
+      // Enrichit automatiquement les champs vides (ex. CIN obtenu en L2, téléphone, e-mail)
+      // sans écraser les données déjà enregistrées.
+      backfillEmptyStudentFields(existingStudent, {
+        dateNaissance: r.dateNaissance,
+        lieuNaissance: r.lieuNaissance,
+        telephone: r.telephone,
+        adresse: r.adresse,
+        email: r.email,
+        numeroCin: r.numeroCin,
+        dateCin: r.dateCin,
+        lieuDelivrance: r.lieuDelivrance,
+        nomPere: r.nomPere,
+        nomMere: r.nomMere,
+      });
+      studentIndex.enrichRecord(studentId, candidate, ann.annee);
 
+      if (mode === 'update_student') {
         if (existingSameFiliere) {
           if (r.numInscription) existingSameFiliere.numInscription = r.numInscription;
           if (r.numInscriptionPedagogique)
@@ -4073,6 +4142,8 @@ export function commitExcelImport(
 
       if (hasOtherFiliereSameYear) {
         isDoubleFiliereRow = true;
+      } else {
+        isReinscriptionRow = true;
       }
     } else {
       const newEtudiant: Etudiant = {
@@ -4093,7 +4164,15 @@ export function commitExcelImport(
         nomMere: r.nomMere,
       };
       next.etudiants.push(newEtudiant);
+      studentById.set(newEtudiant.id, newEtudiant);
       studentId = newEtudiant.id;
+      if (mode !== 'create_new') {
+        studentIndex.addRecord(
+          newEtudiant.id,
+          { ...candidate, id: newEtudiant.id },
+          [ann.annee]
+        );
+      }
     }
 
     // 8. Inscription
@@ -4111,10 +4190,19 @@ export function commitExcelImport(
     importedCount++;
     if (isDoubleFiliereRow) {
       doubleFiliereCount++;
+    } else if (isReinscriptionRow) {
+      reinscriptionCount++;
     }
   }
 
-  return { nextDb: next, importedCount, doubleFiliereCount, updatedCount, skippedCount };
+  return {
+    nextDb: next,
+    importedCount,
+    reinscriptionCount,
+    doubleFiliereCount,
+    updatedCount,
+    skippedCount,
+  };
 }
 
 export function verifyCertificateQuery(
@@ -4273,8 +4361,42 @@ export function importDatabaseJson(rawText: string): ScolariteDatabase {
 }
 
 export {
+  buildAcademicYearBackupFilename,
+  detectSqlBackupMetadata,
+  downloadSqlFile,
   exportDatabaseSql,
   importDatabaseSql,
   serializeDatabaseToSql,
 } from './sqlBackup';
+
+export {
+  analyzeSqlImport,
+  applySqlImport,
+  buildAcademicYearBackup,
+  deleteAcademicYear,
+  extractAcademicYearDatabase,
+  getAcademicYearSummary,
+  listAcademicYearSummaries,
+  mergeAcademicYearBackup,
+  restoreAcademicYearSql,
+} from './yearBackup';
+export type {
+  AcademicYearBackupPayload,
+  AcademicYearDeletionResult,
+  AcademicYearRestoreResult,
+  AcademicYearSummary,
+  SqlImportApplyResult,
+  SqlImportMode,
+  SqlImportPreview,
+  SqlMatchedStudentPreview,
+} from './yearBackup';
+
+export {
+  consolidateMultiYearDuplicates,
+  formatMatchReasonLabel,
+} from './studentDeduplication';
+export type {
+  MultiYearConsolidationResult,
+  StudentMatchReason,
+} from './studentDeduplication';
 

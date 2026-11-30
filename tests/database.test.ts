@@ -72,6 +72,13 @@ import {
   getResolvedHeaderLines,
   getSampleInscription,
   getSeedDatabase,
+  analyzeSqlImport,
+  applySqlImport,
+  buildAcademicYearBackup,
+  consolidateMultiYearDuplicates,
+  deleteAcademicYear,
+  detectSqlBackupMetadata,
+  getAcademicYearSummary,
   getStudentLastInscription,
   getVisibleCardFrontFields,
   getVisibleDocumentRows,
@@ -81,12 +88,14 @@ import {
   isDoubleFiliereInscription,
   inspectExcelHeaders,
   isEmptyDocumentValue,
+  listAcademicYearSummaries,
   loadDocumentTemplates,
   migrateCardPrintDefaults,
   mergeDocumentTemplate,
   mergeDuplicateStudents,
   loadActiveAnnee,
   renderCertificateBody,
+  restoreAcademicYearSql,
   normalizeAllSexCodes,
   normalizeCin,
   normalizeNationalite,
@@ -2724,5 +2733,852 @@ describe('Affichage / masquage du menu latéral', () => {
     }
   });
 });
+
+describe('Suppression par année scolaire avec sauvegarde et restauration ultérieure', () => {
+  const buildMultiYearDb = (): ScolariteDatabase => {
+    const samplePhoto = `data:image/jpeg;base64,${Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46,
+    ]).toString('base64')}`;
+
+    return {
+      annees: [
+        { id: 1, annee: '2024-2025' },
+        { id: 2, annee: '2025-2026' },
+      ],
+      facultes: [{ id: 1, faculte: 'DEGS', logo: '/assets/logo-uu.jpg' }],
+      domaines: [{ id: 1, domaine: 'Sciences de la Société', idFaculte: 1 }],
+      mentions: [{ id: 1, mention: 'Économie', idDomaine: 1 }],
+      niveaux: [
+        { id: 1, niveau: 'L1', grade: 'Licence' },
+        { id: 2, niveau: 'L2', grade: 'Licence' },
+      ],
+      parcours: [
+        { id: 1, parcours: 'Économie Générale', idMention: 1, idNiveau: 1 },
+        { id: 2, parcours: 'Économie Générale', idMention: 1, idNiveau: 2 },
+      ],
+      etudiants: [
+        {
+          id: 1,
+          nom: 'RAKOTO',
+          prenom: 'Aina',
+          dateNaissance: '2003-04-12',
+          lieuNaissance: 'Toliara',
+          sexe: 'F',
+          telephone: '034 11 222 33',
+          adresse: 'Toliara',
+          email: 'aina@example.mg',
+          numeroCin: '501 111 222 333',
+          dateCin: '2021-06-15',
+          lieuDelivrance: 'Toliara',
+          nationalite: 'MALAGASY',
+          nomPere: 'RAKOTO Paul',
+          nomMere: 'RASOA Claire',
+          photo: samplePhoto,
+        },
+        {
+          id: 2,
+          nom: 'RABE',
+          prenom: 'Solo',
+          dateNaissance: '2002-09-01',
+          lieuNaissance: 'Toliara',
+          sexe: 'M',
+          telephone: '034 44 555 66',
+          adresse: 'Toliara',
+          email: 'solo@example.mg',
+          numeroCin: '501 444 555 666',
+          dateCin: '2020-05-10',
+          lieuDelivrance: 'Toliara',
+          nationalite: 'MALAGASY',
+          nomPere: 'RABE Jean',
+          nomMere: 'RAVA Marie',
+        },
+        {
+          id: 3,
+          nom: 'RANDRIA',
+          prenom: 'Feno',
+          dateNaissance: '2004-02-18',
+          lieuNaissance: 'Sakaraha',
+          sexe: 'M',
+          telephone: '033 12 345 67',
+          adresse: 'Toliara',
+          email: '',
+          numeroCin: '',
+          dateCin: '',
+          lieuDelivrance: '',
+          nationalite: 'MALAGASY',
+          nomPere: 'RANDRIA Luc',
+          nomMere: 'RANAIVO Lala',
+        },
+        // Deux homonymes distincts dans 2024-2025
+        {
+          id: 4,
+          nom: 'RAZAFY',
+          prenom: 'Miora',
+          dateNaissance: '2003-01-10',
+          lieuNaissance: 'Toliara',
+          sexe: 'F',
+          telephone: '032 00 000 01',
+          adresse: '',
+          email: '',
+          numeroCin: '',
+          dateCin: '',
+          lieuDelivrance: '',
+          nationalite: 'MALAGASY',
+          nomPere: 'RAZAFY A',
+          nomMere: 'RASOA A',
+        },
+        {
+          id: 5,
+          nom: 'RAZAFY',
+          prenom: 'Miora',
+          dateNaissance: '2004-11-22',
+          lieuNaissance: 'Betioky',
+          sexe: 'F',
+          telephone: '032 00 000 02',
+          adresse: '',
+          email: '',
+          numeroCin: '',
+          dateCin: '',
+          lieuDelivrance: '',
+          nationalite: 'MALAGASY',
+          nomPere: 'RAZAFY B',
+          nomMere: 'RASOA B',
+        },
+      ],
+      inscriptions: [
+        {
+          id: 10,
+          idEtudiant: 1,
+          idNiveau: 1,
+          idAnnee: 1,
+          idMention: 1,
+          idParcours: 1,
+          numInscription: '240001',
+          numInscriptionPedagogique: 'PED-24-01',
+          reference: 'REF-2024-01',
+          customValues: { bourse: 'Oui' },
+        },
+        {
+          id: 11,
+          idEtudiant: 2,
+          idNiveau: 1,
+          idAnnee: 1,
+          idMention: 1,
+          idParcours: 1,
+          numInscription: '240002',
+          reference: 'REF-2024-02',
+        },
+        {
+          id: 12,
+          idEtudiant: 4,
+          idNiveau: 1,
+          idAnnee: 1,
+          idMention: 1,
+          idParcours: 1,
+          numInscription: '240003',
+          reference: 'REF-2024-03',
+        },
+        {
+          id: 13,
+          idEtudiant: 5,
+          idNiveau: 1,
+          idAnnee: 1,
+          idMention: 1,
+          idParcours: 1,
+          numInscription: '240004',
+          reference: 'REF-2024-04',
+        },
+        // Année 2025-2026 : RABE Solo (partagé) + RANDRIA Feno (exclusif 2025-2026)
+        {
+          id: 20,
+          idEtudiant: 2,
+          idNiveau: 2,
+          idAnnee: 2,
+          idMention: 1,
+          idParcours: 2,
+          numInscription: '250001',
+          reference: 'REF-2025-01',
+        },
+        {
+          id: 21,
+          idEtudiant: 3,
+          idNiveau: 1,
+          idAnnee: 2,
+          idMention: 1,
+          idParcours: 1,
+          numInscription: '250002',
+          reference: 'REF-2025-02',
+        },
+      ],
+    };
+  };
+
+  it('calcule le bilan par année, crée une sauvegarde SQL ciblée sans DELETE FROM, puis supprime uniquement cette année', () => {
+    const db = buildMultiYearDb();
+
+    const summaries = listAcademicYearSummaries(db);
+    assert.deepEqual(
+      summaries.map((s) => s.annee.annee),
+      ['2025-2026', '2024-2025']
+    );
+
+    const sum2024 = getAcademicYearSummary(db, 1);
+    assert.ok(sum2024);
+    assert.equal(sum2024.inscriptionsCount, 4);
+    assert.equal(sum2024.etudiantsCount, 4);
+    assert.equal(sum2024.exclusiveEtudiantsCount, 3);
+    assert.equal(sum2024.sharedEtudiantsCount, 1);
+
+    const backup = buildAcademicYearBackup(db, 1, {
+      generatedAt: new Date('2026-11-30T08:00:00Z'),
+    });
+    assert.equal(backup.fileName, 'Sauvegarde_Annee_2024-2025_2026-11-30.sql');
+    assert.equal(backup.etudiantsCount, 4);
+    assert.equal(backup.inscriptionsCount, 4);
+
+    const meta = detectSqlBackupMetadata(backup.sql);
+    assert.equal(meta.scope, 'annee');
+    assert.equal(meta.anneeLabel, '2024-2025');
+    assert.doesNotMatch(backup.sql, /\bDELETE FROM\b/i);
+    assert.match(backup.sql, /INSERT IGNORE INTO `inscription`/);
+
+    const deleted = deleteAcademicYear(db, 1);
+    assert.equal(deleted.deletedAnnee.annee, '2024-2025');
+    assert.equal(deleted.removedInscriptions, 4);
+    assert.equal(deleted.removedEtudiants, 3);
+    assert.equal(deleted.keptSharedEtudiants, 1);
+
+    // Seule 2025-2026 subsiste, avec les référentiels intacts et RABE Solo conservé
+    assert.deepEqual(
+      deleted.nextDb.annees.map((a) => a.annee),
+      ['2025-2026']
+    );
+    assert.equal(deleted.nextDb.inscriptions.length, 2);
+    assert.deepEqual(
+      deleted.nextDb.etudiants.map((e) => e.id).sort((a, b) => a - b),
+      [2, 3]
+    );
+    assert.equal(deleted.nextDb.facultes.length, 1);
+    assert.equal(deleted.nextDb.mentions.length, 1);
+    assert.equal(deleted.nextDb.parcours.length, 2);
+  });
+
+  it('restaure ultérieurement une année supprimée sans effacer les autres années ni fusionner les homonymes', () => {
+    const db = buildMultiYearDb();
+    const originalPhoto = db.etudiants[0].photo;
+
+    const backup2024 = buildAcademicYearBackup(db, 1);
+    const afterDelete = deleteAcademicYear(db, 1).nextDb;
+
+    // Simule un nouvel étudiant ajouté après coup en 2025-2026 avec collision d'ID possible (id=4)
+    const dbWithNewStudent: ScolariteDatabase = {
+      ...afterDelete,
+      etudiants: [
+        ...afterDelete.etudiants,
+        {
+          id: 4,
+          nom: 'NOUVEAU',
+          prenom: 'Etudiant',
+          dateNaissance: '2005-07-07',
+          lieuNaissance: 'Toliara',
+          sexe: 'M',
+          telephone: '034 99 888 77',
+          adresse: '',
+          email: '',
+          numeroCin: '',
+          dateCin: '',
+          lieuDelivrance: '',
+          nationalite: 'MALAGASY',
+          nomPere: 'P',
+          nomMere: 'M',
+        },
+      ],
+      inscriptions: [
+        ...afterDelete.inscriptions,
+        {
+          id: 22,
+          idEtudiant: 4,
+          idNiveau: 1,
+          idAnnee: 2,
+          idMention: 1,
+          idParcours: 1,
+          numInscription: '250099',
+          reference: 'REF-2025-99',
+        },
+      ],
+    };
+
+    const restored = restoreAcademicYearSql(dbWithNewStudent, backup2024.sql);
+    assert.deepEqual(restored.restoredAnneeLabels, ['2024-2025']);
+    assert.equal(restored.addedInscriptions, 4);
+    assert.equal(restored.skippedDuplicateInscriptions, 0);
+    assert.equal(restored.addedEtudiants, 3); // Aina + 2 homonymes Miora
+    assert.equal(restored.matchedEtudiants, 1); // RABE Solo rattaché sans doublon
+
+    // Les deux années coexistent et le nouvel étudiant de 2025-2026 est intact
+    assert.equal(restored.nextDb.annees.length, 2);
+    assert.equal(restored.nextDb.etudiants.length, 6);
+    assert.equal(restored.nextDb.inscriptions.length, 7);
+
+    // Photo et customValues de RAKOTO Aina restaurés sans perte
+    const aina = restored.nextDb.etudiants.find((e) => e.nom === 'RAKOTO');
+    assert.ok(aina);
+    assert.equal(aina.photo, originalPhoto);
+    const insAina = restored.nextDb.inscriptions.find(
+      (i) => i.idEtudiant === aina.id
+    );
+    assert.deepEqual(insAina?.customValues, { bourse: 'Oui' });
+
+    // Les deux homonymes RAZAFY Miora restent bien distincts et n'écrasent pas NOUVEAU Etudiant
+    const mioras = restored.nextDb.etudiants.filter(
+      (e) => e.nom === 'RAZAFY' && e.prenom === 'Miora'
+    );
+    assert.equal(mioras.length, 2);
+    assert.ok(
+      restored.nextDb.etudiants.some(
+        (e) => e.nom === 'NOUVEAU' && e.prenom === 'Etudiant'
+      )
+    );
+
+    // Une seconde restauration de la même sauvegarde est idempotente (aucun doublon)
+    const restoredAgain = restoreAcademicYearSql(restored.nextDb, backup2024.sql);
+    assert.equal(restoredAgain.addedInscriptions, 0);
+    assert.equal(restoredAgain.skippedDuplicateInscriptions, 4);
+    assert.equal(restoredAgain.nextDb.etudiants.length, 6);
+    assert.equal(restoredAgain.nextDb.inscriptions.length, 7);
+  });
+
+  it('permet de supprimer puis restaurer toutes les années du jeu initial (727 étudiants) tout en conservant les référentiels', () => {
+    const initialDb = getSeedDatabase();
+    assert.ok(initialDb.annees.length >= 1);
+
+    const backups: string[] = [];
+    let current = initialDb;
+    for (const annee of initialDb.annees) {
+      const backup = buildAcademicYearBackup(current, annee.id);
+      backups.push(backup.sql);
+      current = deleteAcademicYear(current, annee.id).nextDb;
+    }
+
+    assert.equal(current.annees.length, 0);
+    assert.equal(current.inscriptions.length, 0);
+    assert.equal(current.etudiants.length, 0);
+    assert.equal(current.facultes.length, initialDb.facultes.length);
+    assert.equal(current.mentions.length, initialDb.mentions.length);
+
+    for (const sql of backups) {
+      current = restoreAcademicYearSql(current, sql).nextDb;
+    }
+
+    assert.equal(current.annees.length, initialDb.annees.length);
+    assert.equal(current.inscriptions.length, initialDb.inscriptions.length);
+    assert.equal(current.etudiants.length, initialDb.etudiants.length);
+  });
+});
+
+describe('Cohérence multi-années (5 à 10 ans) & détection automatique des doublons (Excel et SQL)', () => {
+  const makeExcelBuffer = (rows: Record<string, string>[]): ArrayBuffer => {
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Import');
+    return XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+  };
+
+  it('suit un même étudiant sur 10 ans via Excel (accents, CIN obtenu plus tard, matricule, filiation) sans jamais créer de doublon', () => {
+    let db = createEmptyDatabase();
+
+    // Année 1 (2016-2017) : pas encore de CIN, nom avec accent
+    const bufY1 = makeExcelBuffer([
+      {
+        Ref: 'REF-16-01',
+        'Num Inscr': '16-0042',
+        Nom: 'RAKOTO',
+        Prénoms: 'Éric',
+        'Date de naissance': '10/03/1999',
+        'Lieu de naissance': 'Toliara',
+        Sexe: 'M',
+        'Nom de mère': 'RASOA Claire',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'Économie',
+        Grade: 'Licence',
+        Niveau: 'L1',
+        'Année Universitaire': '2016-2017',
+      },
+    ]);
+    const parsedY1 = parseExcelWorkbook(bufY1, 'Import', db);
+    assert.equal(parsedY1[0].status, 'new');
+    db = commitExcelImport(db, parsedY1, 'skip_existing_inscription').nextDb;
+    assert.equal(db.etudiants.length, 1);
+    assert.equal(db.etudiants[0].numeroCin, '');
+
+    // Années 2 à 7 dans un classeur consolidé multi-années + un doublon exact
+    const bufY2to7 = makeExcelBuffer([
+      // Année 2 : sans accent et matricule changé -> match identity_dob + enrichit CIN
+      {
+        Ref: 'REF-17-01',
+        'Num Inscr': '17-0099',
+        Nom: 'RAKOTO',
+        Prénoms: 'Eric',
+        'Date de naissance': '10/03/1999',
+        CIN: '501 123 456 789',
+        Téléphone: '034 11 222 33',
+        Sexe: 'M',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Societe',
+        Mention: 'Economie',
+        Grade: 'Licence',
+        Niveau: 'L2',
+        'Année Universitaire': '2017-2018',
+      },
+      // Année 3 : redoublement L2, date de naissance omise -> match via CIN appris en année 2
+      {
+        Ref: 'REF-18-01',
+        'Num Inscr': '18-9999',
+        Nom: 'RAKOTO',
+        Prénoms: 'Eric',
+        CIN: '501123456789',
+        Sexe: 'M',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'Économie',
+        Grade: 'Licence',
+        Niveau: 'L2',
+        'Année Universitaire': '2018-2019',
+      },
+      // Année 4 : L3, matricule d'origine conservé, CIN & date omis -> match matricule
+      {
+        Ref: 'REF-19-01',
+        'Num Inscr': '16-0042',
+        Nom: 'RAKOTO',
+        Prénoms: 'Éric',
+        Sexe: 'M',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'Économie',
+        Grade: 'Licence',
+        Niveau: 'L3',
+        'Année Universitaire': '2019-2020',
+      },
+      // Année 5 : M1, reconnu via filiation (mère + lieu de naissance) sans CIN ni date ni matricule
+      {
+        Ref: 'REF-20-01',
+        'Num Inscr': '20-5555',
+        Nom: 'RAKOTO',
+        Prénoms: 'Eric',
+        'Lieu de naissance': 'Toliara',
+        'Nom de mère': 'RASOA Claire',
+        Sexe: 'M',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'Économie',
+        Grade: 'Master',
+        Niveau: 'M1',
+        'Année Universitaire': '2020-2021',
+      },
+      // Année 6 : M2
+      {
+        Ref: 'REF-21-01',
+        'Num Inscr': '16-0042',
+        Nom: 'RAKOTO',
+        Prénoms: 'Eric',
+        CIN: '501 123 456 789',
+        Sexe: 'M',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'Économie',
+        Grade: 'Master',
+        Niveau: 'M2',
+        'Année Universitaire': '2021-2022',
+      },
+      // Année 7 : M2 redoublement + doublon exact juste après
+      {
+        Ref: 'REF-22-01',
+        'Num Inscr': '16-0042',
+        Nom: 'RAKOTO',
+        Prénoms: 'Eric',
+        CIN: '501 123 456 789',
+        Sexe: 'M',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'Économie',
+        Grade: 'Master',
+        Niveau: 'M2',
+        'Année Universitaire': '2022-2023',
+      },
+      {
+        Ref: 'REF-22-01-DUP',
+        'Num Inscr': '16-0042',
+        Nom: 'RAKOTO',
+        Prénoms: 'Eric',
+        CIN: '501 123 456 789',
+        Sexe: 'M',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'Économie',
+        Grade: 'Master',
+        Niveau: 'M2',
+        'Année Universitaire': '2022-2023',
+      },
+    ]);
+
+    const parsedY2to7 = parseExcelWorkbook(bufY2to7, 'Import', db);
+    assert.equal(parsedY2to7[0].status, 'reinscription');
+    assert.equal(parsedY2to7[0].matchReason, 'identity_dob');
+    assert.equal(parsedY2to7[1].status, 'reinscription');
+    assert.equal(parsedY2to7[1].matchReason, 'cin');
+    assert.equal(parsedY2to7[2].status, 'reinscription');
+    assert.equal(parsedY2to7[2].matchReason, 'matricule');
+    assert.equal(parsedY2to7[3].status, 'reinscription');
+    assert.equal(parsedY2to7[3].matchReason, 'identity_filiation');
+    assert.equal(parsedY2to7[6].status, 'duplicate_inscription');
+
+    const commit2 = commitExcelImport(db, parsedY2to7, 'skip_existing_inscription');
+    assert.equal(commit2.importedCount, 6);
+    assert.equal(commit2.reinscriptionCount, 6);
+    assert.equal(commit2.skippedCount, 1);
+    db = commit2.nextDb;
+    assert.equal(db.etudiants.length, 1);
+    assert.equal(db.etudiants[0].numeroCin, '501 123 456 789');
+    assert.equal(db.etudiants[0].telephone, '034 11 222 33');
+    // Aucun doublon de mention/domaine créé malgré les accents différents
+    assert.equal(db.mentions.length, 1);
+    assert.equal(db.domaines.length, 1);
+
+    // Années 8 à 10 (Doctorat 2023-2024 à 2025-2026) -> 10 ans complets à l'université
+    const bufY8to10 = makeExcelBuffer([
+      {
+        Ref: 'REF-23-01',
+        'Num Inscr': '16-0042',
+        Nom: 'RAKOTO',
+        Prénoms: 'Eric',
+        Sexe: 'M',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'Économie',
+        Grade: 'Doctorat',
+        Niveau: 'D1',
+        'Année Universitaire': '2023-2024',
+      },
+      {
+        Ref: 'REF-24-01',
+        'Num Inscr': '16-0042',
+        Nom: 'RAKOTO',
+        Prénoms: 'Eric',
+        Sexe: 'M',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'Économie',
+        Grade: 'Doctorat',
+        Niveau: 'D2',
+        'Année Universitaire': '2024-2025',
+      },
+      {
+        Ref: 'REF-25-01',
+        'Num Inscr': '16-0042',
+        Nom: 'RAKOTO',
+        Prénoms: 'Eric',
+        Sexe: 'M',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'Économie',
+        Grade: 'Doctorat',
+        Niveau: 'D3',
+        'Année Universitaire': '2025-2026',
+      },
+    ]);
+    const parsedY8to10 = parseExcelWorkbook(bufY8to10, 'Import', db);
+    assert.equal(parsedY8to10[2].status, 'reinscription');
+    assert.equal(parsedY8to10[2].existingAnnees?.length, 9);
+    db = commitExcelImport(db, parsedY8to10, 'skip_existing_inscription').nextDb;
+
+    assert.equal(db.etudiants.length, 1);
+    assert.equal(db.inscriptions.length, 10);
+    assert.equal(db.annees.length, 10);
+  });
+
+  it('détecte et consolide les doublons multi-années (8 ans) lors de l’analyse et de l’importation SQL', () => {
+    // Base actuelle : années 2018-2019 à 2021-2022 (4 ans) pour RAKOTO Éric
+    const currentDb: ScolariteDatabase = {
+      annees: [
+        { id: 1, annee: '2018-2019' },
+        { id: 2, annee: '2019-2020' },
+        { id: 3, annee: '2020-2021' },
+        { id: 4, annee: '2021-2022' },
+      ],
+      facultes: [{ id: 1, faculte: 'DEGS', logo: '/assets/logo-uu.jpg' }],
+      domaines: [{ id: 1, domaine: 'Sciences de la Société', idFaculte: 1 }],
+      mentions: [{ id: 1, mention: 'Économie', idDomaine: 1 }],
+      niveaux: [
+        { id: 1, niveau: 'L1', grade: 'Licence' },
+        { id: 2, niveau: 'L2', grade: 'Licence' },
+        { id: 3, niveau: 'L3', grade: 'Licence' },
+        { id: 4, niveau: 'M1', grade: 'Master' },
+      ],
+      parcours: [],
+      etudiants: [
+        {
+          id: 10,
+          nom: 'RAKOTO',
+          prenom: 'Éric',
+          dateNaissance: '2000-05-14',
+          lieuNaissance: 'Toliara',
+          sexe: 'M',
+          telephone: '034 10 000 01',
+          adresse: '',
+          email: '',
+          numeroCin: '',
+          dateCin: '',
+          lieuDelivrance: '',
+          nationalite: 'MALAGASY',
+          nomPere: 'RAKOTO Paul',
+          nomMere: 'RASOA Claire',
+        },
+      ],
+      inscriptions: [
+        { id: 1, idEtudiant: 10, idNiveau: 1, idAnnee: 1, idMention: 1, idParcours: null, numInscription: '180077', reference: 'R18' },
+        { id: 2, idEtudiant: 10, idNiveau: 2, idAnnee: 2, idMention: 1, idParcours: null, numInscription: '180077', reference: 'R19' },
+        { id: 3, idEtudiant: 10, idNiveau: 3, idAnnee: 3, idMention: 1, idParcours: null, numInscription: '180077', reference: 'R20' },
+        { id: 4, idEtudiant: 10, idNiveau: 4, idAnnee: 4, idMention: 1, idParcours: null, numInscription: '180077', reference: 'R21' },
+      ],
+    };
+
+    // Dump SQL entrant couvrant 2021-2022 (chevauchement doublon) + 2022-2023 à 2025-2026
+    // avec le MÊME étudiant recréé sous 3 IDs différents + un homonyme distinct
+    const incomingDb: ScolariteDatabase = {
+      annees: [
+        { id: 101, annee: '2021-2022' },
+        { id: 102, annee: '2022-2023' },
+        { id: 103, annee: '2023-2024' },
+        { id: 104, annee: '2024-2025' },
+        { id: 105, annee: '2025-2026' },
+      ],
+      facultes: [{ id: 10, faculte: 'DEGS', logo: '/assets/logo-uu.jpg' }],
+      domaines: [{ id: 10, domaine: 'Sciences de la Societe', idFaculte: 10 }],
+      mentions: [{ id: 10, mention: 'Economie', idDomaine: 10 }],
+      niveaux: [
+        { id: 10, niveau: 'M1', grade: 'Master' },
+        { id: 11, niveau: 'M2', grade: 'Master' },
+        { id: 12, niveau: 'D1', grade: 'Doctorat' },
+        { id: 13, niveau: 'D2', grade: 'Doctorat' },
+        { id: 14, niveau: 'D3', grade: 'Doctorat' },
+      ],
+      parcours: [],
+      etudiants: [
+        // Fiche 501 (2021-2022 + 2022-2023) : obtient son CIN + e-mail
+        {
+          id: 501,
+          nom: 'RAKOTO',
+          prenom: 'Eric',
+          dateNaissance: '2000-05-14',
+          lieuNaissance: 'Toliara',
+          sexe: 'M',
+          telephone: '034 10 000 01',
+          adresse: 'Toliara Centre',
+          email: 'eric@univ-toliara.mg',
+          numeroCin: '501 777 888 999',
+          dateCin: '2020-02-01',
+          lieuDelivrance: 'Toliara',
+          nationalite: 'MALAGASY',
+          nomPere: 'RAKOTO Paul',
+          nomMere: 'RASOA Claire',
+        },
+        // Fiche 502 (2023-2024) : doublon interne reconnu par CIN (date manquante)
+        {
+          id: 502,
+          nom: 'RAKOTO',
+          prenom: 'Eric',
+          dateNaissance: '',
+          lieuNaissance: '',
+          sexe: 'M',
+          telephone: '',
+          adresse: '',
+          email: '',
+          numeroCin: '501777888999',
+          dateCin: '',
+          lieuDelivrance: '',
+          nationalite: 'MALAGASY',
+          nomPere: '',
+          nomMere: '',
+        },
+        // Fiche 503 (2024-2025 + 2025-2026) : doublon interne reconnu par matricule 180077
+        {
+          id: 503,
+          nom: 'RAKOTO',
+          prenom: 'Éric',
+          dateNaissance: '',
+          lieuNaissance: '',
+          sexe: 'M',
+          telephone: '',
+          adresse: '',
+          email: '',
+          numeroCin: '',
+          dateCin: '',
+          lieuDelivrance: '',
+          nationalite: 'MALAGASY',
+          nomPere: '',
+          nomMere: '',
+        },
+        // Vrai homonyme distinct (date de naissance différente, matricule différent)
+        {
+          id: 504,
+          nom: 'RAKOTO',
+          prenom: 'Eric',
+          dateNaissance: '2004-12-01',
+          lieuNaissance: 'Morondava',
+          sexe: 'M',
+          telephone: '032 99 000 00',
+          adresse: '',
+          email: '',
+          numeroCin: '509 000 111 222',
+          dateCin: '',
+          lieuDelivrance: '',
+          nationalite: 'MALAGASY',
+          nomPere: 'RAKOTO Autre',
+          nomMere: 'RABE Autre',
+        },
+      ],
+      inscriptions: [
+        // Doublon exact avec currentDb (2021-2022 M1)
+        { id: 1001, idEtudiant: 501, idNiveau: 10, idAnnee: 101, idMention: 10, idParcours: null, numInscription: '180077', reference: 'R21' },
+        // Nouvelles années 2022-2023 à 2025-2026
+        { id: 1002, idEtudiant: 501, idNiveau: 11, idAnnee: 102, idMention: 10, idParcours: null, numInscription: '180077', reference: 'R22' },
+        { id: 1003, idEtudiant: 502, idNiveau: 12, idAnnee: 103, idMention: 10, idParcours: null, numInscription: '230099', reference: 'R23' },
+        { id: 1004, idEtudiant: 503, idNiveau: 13, idAnnee: 104, idMention: 10, idParcours: null, numInscription: '180077', reference: 'R24' },
+        { id: 1005, idEtudiant: 503, idNiveau: 14, idAnnee: 105, idMention: 10, idParcours: null, numInscription: '180077', reference: 'R25' },
+        // Homonyme en 2025-2026
+        { id: 1006, idEtudiant: 504, idNiveau: 10, idAnnee: 105, idMention: 10, idParcours: null, numInscription: '250888', reference: 'R25-H' },
+      ],
+    };
+
+    const incomingSql = serializeDatabaseToSql(incomingDb);
+    const preview = analyzeSqlImport(currentDb, incomingSql, 'dump_2021_2026.sql');
+
+    assert.equal(preview.recommendedMode, 'merge_deduplicate');
+    assert.equal(preview.intraFileDuplicateStudents, 2); // 502 et 503 consolidés sur 501
+    assert.equal(preview.matchedExistingStudents, 1); // rattaché à l'étudiant #10 existant
+    assert.equal(preview.addedStudentsInMerge, 1); // seul le vrai homonyme est ajouté
+    assert.equal(preview.skippedDuplicateInscriptionsInMerge, 1); // 2021-2022 M1 ignoré
+    assert.equal(preview.addedInscriptionsInMerge, 5); // 4 nouvelles années d'Éric + 1 homonyme
+    assert.equal(preview.maxMultiYearSpan, 8); // 2018-2019 -> 2025-2026 = 8 ans continus
+
+    const applied = applySqlImport(currentDb, incomingSql, 'merge_deduplicate');
+    assert.equal(applied.nextDb.etudiants.length, 2); // Éric + son homonyme uniquement
+    assert.equal(applied.nextDb.inscriptions.length, 9); // 8 pour Éric + 1 pour l'homonyme
+    assert.equal(applied.nextDb.annees.length, 8);
+
+    // La fiche d'Éric a été enrichie automatiquement avec son CIN et son e-mail
+    const eric = applied.nextDb.etudiants.find((e) => e.id === 10);
+    assert.ok(eric);
+    assert.equal(eric.numeroCin, '501 777 888 999');
+    assert.equal(eric.email, 'eric@univ-toliara.mg');
+    assert.equal(
+      applied.nextDb.inscriptions.filter((i) => i.idEtudiant === 10).length,
+      8
+    );
+
+    // Mode replace_deduplicate sur base vide consolide également les doublons multi-années internes
+    const replaced = applySqlImport(
+      createEmptyDatabase(),
+      incomingSql,
+      'replace_deduplicate'
+    );
+    assert.equal(replaced.consolidatedIntraFileStudents, 2);
+    assert.equal(replaced.nextDb.etudiants.length, 2);
+    assert.equal(replaced.nextDb.inscriptions.length, 6);
+
+    // Vérifie aussi consolidateMultiYearDuplicates directement
+    const direct = consolidateMultiYearDuplicates(incomingDb);
+    assert.equal(direct.mergedStudentCount, 2);
+    assert.equal(direct.nextDb.etudiants.length, 2);
+  });
+
+  it('ne fusionne jamais deux vrais homonymes (dates de naissance ou CIN différents) ni en Excel ni en SQL', () => {
+    let db = createEmptyDatabase();
+
+    // Import Excel avec deux homonymes RAZAFY Miora ayant des dates de naissance différentes
+    const buf = makeExcelBuffer([
+      {
+        Ref: 'H-1',
+        'Num Inscr': '24-1001',
+        Nom: 'RAZAFY',
+        Prénoms: 'Miora',
+        'Date de naissance': '01/02/2001',
+        'Lieu de naissance': 'Toliara',
+        CIN: '501 111 111 111',
+        Sexe: 'F',
+        'Nom de mère': 'RABE Solo',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'Gestion',
+        Grade: 'Licence',
+        Niveau: 'L1',
+        'Année Universitaire': '2024-2025',
+      },
+      {
+        Ref: 'H-2',
+        'Num Inscr': '24-1002',
+        Nom: 'RAZAFY',
+        Prénoms: 'Miora',
+        'Date de naissance': '15/09/2003',
+        'Lieu de naissance': 'Fianarantsoa',
+        CIN: '501 222 222 222',
+        Sexe: 'F',
+        'Nom de mère': 'RANDRIA Voahangy',
+        Faculté: 'DEGS',
+        Domaine: 'Sciences de la Société',
+        Mention: 'Gestion',
+        Grade: 'Licence',
+        Niveau: 'L1',
+        'Année Universitaire': '2024-2025',
+      },
+    ]);
+
+    const parsed = parseExcelWorkbook(buf, 'Import', db);
+    assert.equal(parsed[0].status, 'new');
+    assert.equal(parsed[1].status, 'new');
+    db = commitExcelImport(db, parsed, 'skip_existing_inscription').nextDb;
+    assert.equal(db.etudiants.length, 2);
+    assert.equal(db.inscriptions.length, 2);
+
+    // Import SQL de l'année suivante : seul le 2e homonyme se réinscrit -> 2 étudiants conservés, 3 inscriptions
+    const nextYearDb: ScolariteDatabase = {
+      ...db,
+      annees: [{ id: 99, annee: '2025-2026' }],
+      etudiants: [{ ...db.etudiants[1], id: 900 }],
+      inscriptions: [
+        {
+          id: 900,
+          idEtudiant: 900,
+          idNiveau: db.niveaux[0].id,
+          idAnnee: 99,
+          idMention: db.mentions[0].id,
+          idParcours: null,
+          numInscription: '24-1002',
+          reference: 'H-2-2025',
+        },
+      ],
+    };
+    const sql = serializeDatabaseToSql(nextYearDb);
+    const preview = analyzeSqlImport(db, sql, 'homonymes_2025.sql');
+    assert.equal(preview.matchedExistingStudents, 1);
+    assert.equal(preview.addedStudentsInMerge, 0);
+    assert.equal(preview.addedInscriptionsInMerge, 1);
+
+    const applied = applySqlImport(db, sql, 'merge_deduplicate');
+    assert.equal(applied.nextDb.etudiants.length, 2);
+    assert.equal(applied.nextDb.inscriptions.length, 3);
+    assert.equal(
+      applied.nextDb.inscriptions.filter((i) => i.idEtudiant === db.etudiants[0].id).length,
+      1
+    );
+    assert.equal(
+      applied.nextDb.inscriptions.filter((i) => i.idEtudiant === db.etudiants[1].id).length,
+      2
+    );
+  });
+});
+
+
 
 

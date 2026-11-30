@@ -112,9 +112,17 @@ export default function App() {
 
   // Si l'année de travail a disparu du référentiel, on retombe sur la plus récente
   useEffect(() => {
-    if (db.annees.length === 0) return;
+    if (db.annees.length === 0) {
+      if (anneeActive !== '') {
+        setAnneeActive('');
+        saveActiveAnnee('');
+      }
+      return;
+    }
     if (!db.annees.some((a) => a.annee === anneeActive)) {
-      setAnneeActive(getLatestAnneeLabel(db.annees));
+      const next = getLatestAnneeLabel(db.annees);
+      setAnneeActive(next);
+      saveActiveAnnee(next);
     }
   }, [db.annees, anneeActive]);
 
@@ -334,11 +342,15 @@ export default function App() {
                 title="Année universitaire de travail"
                 className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer max-w-[92px] sm:max-w-none"
               >
-                {anneeOptions.map((a) => (
-                  <option key={a.id} value={a.annee}>
-                    {a.annee}
-                  </option>
-                ))}
+                {anneeOptions.length === 0 ? (
+                  <option value="">Aucune année</option>
+                ) : (
+                  anneeOptions.map((a) => (
+                    <option key={a.id} value={a.annee}>
+                      {a.annee}
+                    </option>
+                  ))
+                )}
               </select>
               <button
                 type="button"
@@ -401,7 +413,11 @@ export default function App() {
             />
           )}
           {activeView === 'sauvegarde' && (
-            <SauvegardeView db={db} onUpdateDb={handleUpdateDb} />
+            <SauvegardeView
+              db={db}
+              anneeActive={anneeActive}
+              onUpdateDb={handleUpdateDb}
+            />
           )}
         </main>
 
