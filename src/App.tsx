@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { resolveAssetUrl } from './services/assetUrl';
 import {
   BarChart3,
   CalendarRange,
@@ -161,7 +162,7 @@ export default function App() {
         <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src="/assets/logo-uu.jpg"
+              src={resolveAssetUrl('/assets/logo-uu.jpg')}
               alt="Logo Université de Toliara"
               referrerPolicy="no-referrer"
               className="w-10 h-10 object-contain shrink-0 rounded border border-slate-200 bg-white p-0.5"
@@ -225,7 +226,7 @@ export default function App() {
         {/* Institutional Footer */}
         <div className="px-4 py-3.5 pb-safe border-t border-slate-200 flex items-center gap-2.5 text-xs text-slate-500">
           <img
-            src="/assets/phoenix-logo.png"
+            src={resolveAssetUrl('/assets/phoenix-logo.png')}
             alt="Phoenix"
             referrerPolicy="no-referrer"
             className="w-6 h-6 object-contain shrink-0"

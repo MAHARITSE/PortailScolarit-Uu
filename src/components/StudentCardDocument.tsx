@@ -1,9 +1,12 @@
+import { resolveAssetUrl } from '../services/assetUrl';
 import {
   CARD_FRONT_FIELD_OPTIONS,
   DEFAULT_CARD_FRONT_FIELDS,
   DEFAULT_DOCUMENT_TEMPLATES,
   buildDocumentQrPayload,
-  getDocumentRowValue,
+  getVisibleCardFrontFields,
+  getVisibleDocumentRows,
+  isEmptyDocumentValue,
 } from '../services/database';
 import { DocumentTemplate, EnrichedInscription } from '../types/scolarite';
 import { DocumentZoneTarget } from './CertificateDocument';
@@ -46,9 +49,10 @@ export function StudentCardDocument({
   const { header, texts, appearance, card, blocks } = tpl;
   const layout = tpl.layout ?? DEFAULT_DOCUMENT_TEMPLATES.carte.layout;
 
-  const qrSize = Math.max(44, Math.round(tpl.qr.size * 0.72));
+  const frontQrSize = Math.max(46, Math.round(tpl.qr.size * 0.72));
+  const backQrSize = Math.max(68, Math.round(tpl.qr.size * 0.92));
   const qrPayload = buildDocumentQrPayload(record, tpl);
-  const activeRows = tpl.rows.filter((row) => row.enabled);
+  const activeRows = getVisibleDocumentRows(record, tpl.rows);
   const validityStart = record.annee ? record.annee.split('-')[0] : '';
   const validityEnd =
     validityStart && card.validityYears > 0
@@ -57,7 +61,7 @@ export function StudentCardDocument({
 
   const photoPosition = card.photoPosition ?? 'left';
   const photoShape = card.photoShape ?? 'rounded';
-  const qrPlacement = card.qrPlacement ?? 'both';
+  const qrPlacement = card.qrPlacement ?? 'back';
   const headerStyle = card.headerStyle ?? 'solid';
   const frontFieldIds =
     card.frontFields && card.frontFields.length > 0
@@ -122,7 +126,7 @@ export function StudentCardDocument({
     >
       {header.showLogo && header.logoUrl && (
         <img
-          src={header.logoUrl}
+          src={resolveAssetUrl(header.logoUrl)}
           alt="Logo"
           referrerPolicy="no-referrer"
           className="w-[7mm] h-[7mm] object-contain rounded-[1mm] bg-white/90 p-[0.4mm]"
@@ -159,12 +163,18 @@ export function StudentCardDocument({
     </div>
   );
 
-  const photoShapeClass =
-    photoShape === 'circle'
-      ? 'rounded-full w-[17mm] h-[17mm]'
+  // Photo agrandie au recto (encore plus généreuse lorsque le QR est uniquement au verso / Page 2)
+  const photoShapeClass = showFrontQr
+    ? photoShape === 'circle'
+      ? 'rounded-full w-[20mm] h-[20mm]'
       : photoShape === 'rect'
-        ? 'rounded-none w-[16mm] h-[20mm]'
-        : 'rounded-[1mm] w-[16mm] h-[20mm]';
+        ? 'rounded-none w-[19mm] h-[25mm]'
+        : 'rounded-[1.2mm] w-[19mm] h-[25mm]'
+    : photoShape === 'circle'
+      ? 'rounded-full w-[24mm] h-[24mm]'
+      : photoShape === 'rect'
+        ? 'rounded-none w-[23mm] h-[30mm]'
+        : 'rounded-[1.4mm] w-[23mm] h-[30mm]';
 
   const photoElement = card.showPhoto && (
     <div
@@ -201,7 +211,15 @@ export function StudentCardDocument({
     return CARD_FRONT_FIELD_OPTIONS.find((o) => o.id === id)?.label ?? id;
   };
 
-  const frontFieldList = frontFieldIds.slice(0, 6);
+  const visibleFrontFields = getVisibleCardFrontFields(
+    record,
+    frontFieldIds
+  ).slice(0, 6);
+  const footerLeftText = card.footerText?.trim()
+    ? card.footerText
+    : !isEmptyDocumentValue(record.faculte)
+      ? record.faculte
+      : '';
 
   return (
     <div className={`${FONT_CLASS[appearance.fontFamily]} space-y-[6mm]`}>
@@ -230,25 +248,29 @@ export function StudentCardDocument({
 
           {blocks.header && headerBand}
 
-          <div className="flex gap-[2.5mm] px-[3mm] py-[2mm] flex-1">
+          <div className="flex items-center gap-[2.5mm] px-[3mm] py-[1.8mm] flex-1 min-h-0">
             {photoPosition === 'left' && photoElement}
 
-            <div className="min-w-0 flex-1 space-y-[1mm]">
+            <div className="min-w-0 flex-1 space-y-[1.1mm]">
               <div>
                 <p className="text-[5pt] uppercase tracking-wide text-slate-500 leading-none">
                   Nom et prénom(s)
                 </p>
-                <p className="text-[8.4pt] font-bold leading-tight truncate">
+                <p className="text-[8.6pt] font-bold leading-tight truncate">
                   {record.nom} {record.prenom}
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-x-[2mm] gap-y-[0.7mm] text-[5.4pt] leading-tight">
-                {frontFieldList.map((fieldId) => {
-                  const full = fieldId === 'mention' || fieldId === 'faculte' || fieldId === 'parcours' || fieldId === 'domaine';
+              <div className="grid grid-cols-2 gap-x-[2mm] gap-y-[0.8mm] text-[5.6pt] leading-tight">
+                {visibleFrontFields.map(({ id: fieldId, value }) => {
+                  const full =
+                    fieldId === 'mention' ||
+                    fieldId === 'faculte' ||
+                    fieldId === 'parcours' ||
+                    fieldId === 'domaine';
                   return (
                     <div key={fieldId} className={full ? 'col-span-2' : ''}>
-                      <p className="text-[4.4pt] uppercase text-slate-500 leading-none truncate">
+                      <p className="text-[4.5pt] uppercase text-slate-500 leading-none truncate">
                         {fieldLabelFor(fieldId)}
                       </p>
                       <p
@@ -260,18 +282,25 @@ export function StudentCardDocument({
                               : ''
                         }`}
                       >
-                        {getDocumentRowValue(record, fieldId) || '—'}
+                        {value}
                       </p>
                     </div>
                   );
                 })}
               </div>
 
-              {blocks.signature && (
-                <p className="text-[4.6pt] text-slate-500 leading-tight pt-[0.4mm] truncate">
-                  {tpl.signature.title}
-                </p>
-              )}
+              <div className="flex items-center justify-between gap-[1.5mm] pt-[0.3mm]">
+                {blocks.signature && (
+                  <p className="text-[4.6pt] text-slate-500 leading-tight truncate">
+                    {tpl.signature.title}
+                  </p>
+                )}
+                {!showFrontQr && card.showValidity && validityEnd && (
+                  <p className="text-[4.6pt] font-mono text-slate-600 leading-tight shrink-0">
+                    Valable {validityStart}–{validityEnd}
+                  </p>
+                )}
+              </div>
             </div>
 
             {photoPosition === 'right' && photoElement}
@@ -286,7 +315,7 @@ export function StudentCardDocument({
                 }}
               >
                 <div className="bg-white p-[0.6mm] rounded-[0.8mm]">
-                  <QrCodeCanvas value={qrPayload} size={qrSize} />
+                  <QrCodeCanvas value={qrPayload} size={frontQrSize} />
                 </div>
                 {card.showValidity && validityEnd && (
                   <p className="text-[4.4pt] text-slate-600 text-center leading-tight mt-[0.6mm]">
@@ -303,9 +332,7 @@ export function StudentCardDocument({
             className="px-[3mm] py-[1mm] text-[4.6pt] flex items-center justify-between gap-[2mm]"
             style={{ backgroundColor: `${card.headerColor}12` }}
           >
-            <span className="truncate">
-              {card.footerText?.trim() ? card.footerText : record.faculte}
-            </span>
+            <span className="truncate">{footerLeftText}</span>
             <span className="font-mono tabular-nums shrink-0">
               {record.reference ? `Réf. ${record.reference}` : ''}
             </span>
@@ -351,9 +378,7 @@ export function StudentCardDocument({
                   <span className="text-slate-500 shrink-0 w-[14mm] truncate">
                     {row.label}
                   </span>
-                  <span className="font-semibold truncate">
-                    {getDocumentRowValue(record, row.id) || '—'}
-                  </span>
+                  <span className="font-semibold truncate">{row.value}</span>
                 </div>
               ))}
               {blocks.filiation && (record.nomPere || record.nomMere) && (
@@ -370,26 +395,35 @@ export function StudentCardDocument({
               )}
             </div>
 
-            <div className="shrink-0 flex flex-col items-center justify-between w-[18mm]">
+            <div className="shrink-0 flex flex-col items-center justify-between w-[23mm]">
               {showBackQr && (
                 <div
-                  className="bg-white p-[0.6mm] rounded-[0.8mm]"
+                  className="bg-white p-[0.8mm] rounded-[1mm] border border-slate-200/80"
                   onClick={(e) => {
                     if (!onSelectZone) return;
                     e.stopPropagation();
                     onSelectZone('qr');
                   }}
                 >
-                  <QrCodeCanvas value={`${qrPayload}\nVERSO`} size={qrSize} />
+                  <QrCodeCanvas
+                    value={`${qrPayload}\nVERSO`}
+                    size={backQrSize}
+                    className="w-[21mm] h-[21mm]"
+                  />
                 </div>
               )}
+              {showBackQr && card.showValidity && validityEnd && (
+                <p className="text-[4.2pt] font-mono text-slate-600 text-center leading-tight mt-[0.5mm]">
+                  Valable {validityStart}–{validityEnd}
+                </p>
+              )}
               {blocks.signature && (
-                <div className="text-center leading-tight mt-[0.8mm]">
-                  <p className="text-[4.4pt] text-slate-500">
+                <div className="text-center leading-tight mt-[0.6mm] w-full">
+                  <p className="text-[4.2pt] text-slate-500 truncate">
                     {tpl.signature.title}
                   </p>
                   <div
-                    className="mt-[2mm] pt-[0.6mm] text-[4.6pt] font-semibold"
+                    className="mt-[1.6mm] pt-[0.5mm] text-[4.4pt] font-semibold truncate"
                     style={{ borderTop: `0.2mm solid ${appearance.textColor}55` }}
                   >
                     {tpl.signature.name || 'Signature & cachet'}

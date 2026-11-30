@@ -52,7 +52,15 @@ Points importants :
 - **Configuration wrangler** : `wrangler.jsonc` est **versionné** (nom du Worker, `assets.directory: ./dist`, repli SPA `not_found_handling: single-page-application`). Il est indispensable : sans lui, `wrangler deploy` tente une auto-configuration **interactive** et échoue dans un environnement de CI (message « If there is code to deploy, you can either… »).
 - **SPA fallback** : géré par `wrangler.jsonc`. **Ne pas ajouter de `public/_redirects` avec `/* /index.html 200`** : l'API Workers Assets le rejette (`Infinite loop detected`, code `100324`) et fait échouer le déploiement.
 - **Variables d'environnement** : aucune n'est requise. `GEMINI_API_KEY` (voir `.env.example`) n'est pas utilisée par le code.
-- Les assets statiques sont référencés en chemins absolus (`/assets/...`) : le site doit être servi à la racine du domaine, pas dans un sous-dossier.
+- Les assets statiques sont résolus automatiquement selon le mode de build (`/` sur Cloudflare, `./` dans `wamp/`).
+
+## Build autonome prêt à l'emploi pour WampServer (`wamp/`)
+
+Le dossier **`wamp/`** contient directement **`wamp/index.html`**, ses assets compilés (`wamp/assets/`) et `wamp/.htaccess` prêts à l'emploi sans Node.js :
+
+1. Copier le dossier `wamp/` (ou son contenu) dans `C:\wamp64\www\` (ex. `C:\wamp64\www\portail-scolarite\`).
+2. Ouvrir dans le navigateur : `http://localhost/portail-scolarite/` (ou `http://localhost/PortailScolarit-Uu/wamp/`).
+3. Après une modification du code source, régénérer le dossier avec : `npm run build:wamp`.
 
 ## Vérifier que le site déployé est à jour
 

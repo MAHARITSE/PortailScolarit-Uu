@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { resolveAssetUrl } from '../services/assetUrl';
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -1517,7 +1518,7 @@ export function AccueilView({
       {!isCertificatePrinting && (
         <div className="hidden print:block">
           <div className="flex items-center justify-between border-b-2 border-slate-800 pb-3 mb-4">
-            <img src="/assets/logo-uu.jpg" alt="Logo" className="w-12 h-12 object-contain" />
+            <img src={resolveAssetUrl('/assets/logo-uu.jpg')} alt="Logo" className="w-12 h-12 object-contain" />
             <div className="text-center">
               <p className="text-[11px] uppercase font-semibold text-slate-700">
                 Université de Toliara · Scolarité Centrale

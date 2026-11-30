@@ -14,9 +14,12 @@ import {
 import {
   calculateAge,
   enrichInscriptions,
+  formatCinDisplay,
   formatDateFR,
   getBirthdateAnomalyReason,
   loadDocumentTemplates,
+  normalizeNationalite,
+  normalizePhone,
   normalizeSex,
   updateStudentPhoto,
 } from '../services/database';
@@ -58,6 +61,14 @@ export function StudentDetailModal({
       .filter((r) => r.idEtudiant === etudiantId)
       .sort((a, b) => b.annee.localeCompare(a.annee, 'fr'));
   }, [db, etudiantId]);
+
+  const inscriptionsPerYearCount = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const ins of history) {
+      counts.set(ins.idAnnee, (counts.get(ins.idAnnee) ?? 0) + 1);
+    }
+    return counts;
+  }, [history]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -223,7 +234,7 @@ export function StudentDetailModal({
                 <span className="text-slate-500">Téléphone :</span>
                 <p className="font-mono font-medium text-slate-900 mt-0.5 flex items-center gap-1.5 tabular-nums">
                   <Phone className="w-3.5 h-3.5 text-slate-400" />
-                  {etudiant.telephone || 'Non renseigné'}
+                  {normalizePhone(etudiant.telephone) || 'Non renseigné'}
                 </p>
               </div>
 
@@ -244,7 +255,7 @@ export function StudentDetailModal({
               <div>
                 <span className="text-slate-500">CIN :</span>
                 <p className="font-mono font-medium text-slate-900 mt-0.5 tabular-nums">
-                  {etudiant.numeroCin || 'Non renseigné'}
+                  {formatCinDisplay(etudiant.numeroCin) || 'Non renseigné'}
                 </p>
               </div>
 
@@ -258,8 +269,8 @@ export function StudentDetailModal({
 
               <div>
                 <span className="text-slate-500">Nationalité :</span>
-                <p className="font-medium text-slate-900 mt-0.5">
-                  {etudiant.nationalite || 'MALAGASY'}
+                <p className="font-medium text-slate-900 mt-0.5 uppercase">
+                  {normalizeNationalite(etudiant.nationalite)}
                 </p>
               </div>
 
@@ -289,7 +300,7 @@ export function StudentDetailModal({
                 className="px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 inline-flex items-center gap-1.5"
               >
                 <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                Réinscrire
+                Réinscrire / Double filière
               </button>
             </div>
 
@@ -309,6 +320,11 @@ export function StudentDetailModal({
                         <span className="px-2 py-0.5 text-xs font-bold font-mono bg-blue-50 text-blue-700 border border-blue-200 rounded">
                           {ins.annee}
                         </span>
+                        {(inscriptionsPerYearCount.get(ins.idAnnee) ?? 0) > 1 && (
+                          <span className="px-2 py-0.5 text-[10.5px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 rounded">
+                            Double filière
+                          </span>
+                        )}
                         <span className="text-sm font-semibold text-slate-900">
                           {ins.mention} · {ins.niveau}
                         </span>

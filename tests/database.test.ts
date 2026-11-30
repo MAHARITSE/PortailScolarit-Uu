@@ -9,6 +9,7 @@ import {
   buildCertificatePrintSheets,
   computeCertificatePrintLayout,
 } from '../src/services/certificatePrintLayout';
+import { resolveAssetUrl } from '../src/services/assetUrl';
 import {
   CARD_MM,
   CARD_PER_SHEET_OPTIONS,
@@ -25,6 +26,8 @@ import {
 } from '../src/services/studentPhoto';
 import {
   DEFAULT_DOCUMENT_TEMPLATES,
+  DEFAULT_NATIONALITE,
+  STANDARD_FIELD_DEFINITIONS,
   auditDatabase,
   batchReinscribe,
   buildAuditReportCsv,
@@ -40,14 +43,21 @@ import {
   commitExcelImport,
   computeDashboardStats,
   createAcademicYear,
+  createHomonymFormDefaults,
   enrichInscriptions,
   ensureCertificateIdentitiesBatch,
+  findDuplicateFiliereInscription,
   findNextNiveauId,
   formatCertificateNumber,
+  formatCinDisplay,
+  formatCinMask,
   formatDateFR,
   formatFieldValue,
+  formatNationaliteInput,
+  formatPhoneMask,
   generateNextInscriptionCodes,
   getBirthdateAnomalyReason,
+  getCertificateFieldValue,
   getDefaultInitialAcademicSelection,
   getDependencyInfo,
   getDocumentRowValue,
@@ -58,9 +68,12 @@ import {
   getSampleInscription,
   getSeedDatabase,
   getStudentLastInscription,
+  getVisibleCardFrontFields,
+  getVisibleDocumentRows,
   getWorkbookSheetNames,
   importDatabaseJson,
   inspectExcelHeaders,
+  isEmptyDocumentValue,
   loadDocumentTemplates,
   migrateCardPrintDefaults,
   mergeDocumentTemplate,
@@ -69,6 +82,7 @@ import {
   renderCertificateBody,
   normalizeAllSexCodes,
   normalizeCin,
+  normalizeNationalite,
   normalizeNiveauKey,
   normalizePhone,
   normalizeSex,
@@ -1734,6 +1748,296 @@ describe("Photo d'identité de l'étudiant", () => {
   });
 });
 
+describe('Masque téléphone 037 43 001 41, nationalité MALAGASY majuscules et omission des champs vides', () => {
+  it('applique progressivement le masque 037 43 001 41 pendant la saisie sans bloquer l’effacement', () => {
+    assert.equal(formatPhoneMask(''), '');
+    assert.equal(formatPhoneMask('0'), '0');
+    assert.equal(formatPhoneMask('03'), '03');
+    assert.equal(formatPhoneMask('037'), '037');
+    assert.equal(formatPhoneMask('0374'), '037 4');
+    assert.equal(formatPhoneMask('03743'), '037 43');
+    assert.equal(formatPhoneMask('037430'), '037 43 0');
+    assert.equal(formatPhoneMask('03743001'), '037 43 001');
+    assert.equal(formatPhoneMask('037430014'), '037 43 001 4');
+    assert.equal(formatPhoneMask('0374300141'), '037 43 001 41');
+    // Ignore les caractères non numériques et plafonne à 10 chiffres
+    assert.equal(formatPhoneMask('037-43.001/41999'), '037 43 001 41');
+    // Effacement fluide : retirer le dernier chiffre après un espace ne laisse aucun espace final
+    assert.equal(formatPhoneMask('037 '), '037');
+    assert.equal(formatPhoneMask('037 43 '), '037 43');
+    assert.equal(formatPhoneMask('037 43 001 '), '037 43 001');
+    // Accepte le collage au format international malgache
+    assert.equal(formatPhoneMask('+261 37 43 001 41'), '037 43 001 41');
+    assert.equal(normalizePhone('+261374300141'), '037 43 001 41');
+    assert.equal(normalizePhone('374300141'), '037 43 001 41');
+    assert.equal(normalizePhone('0374300141'), '037 43 001 41');
+  });
+
+  it('met la nationalité à MALAGASY par défaut et toujours en majuscules', () => {
+    assert.equal(DEFAULT_NATIONALITE, 'MALAGASY');
+    assert.equal(normalizeNationalite(''), 'MALAGASY');
+    assert.equal(normalizeNationalite('   '), 'MALAGASY');
+    assert.equal(normalizeNationalite(undefined), 'MALAGASY');
+    assert.equal(normalizeNationalite('malagasy'), 'MALAGASY');
+    assert.equal(normalizeNationalite('  Française '), 'FRANÇAISE');
+    assert.equal(formatNationaliteInput('comorienne'), 'COMORIENNE');
+
+    // enrichInscriptions normalise aussi les fiches existantes en minuscules ou vides
+    const db = getSeedDatabase();
+    const mutated = {
+      ...db,
+      etudiants: db.etudiants.map((e, i) =>
+        i === 0
+          ? { ...e, nationalite: 'malagasy' }
+          : i === 1
+            ? { ...e, nationalite: '' }
+            : i === 2
+              ? { ...e, nationalite: 'française' }
+              : e
+      ),
+    };
+    const enriched = enrichInscriptions(mutated);
+    assert.equal(
+      enriched.find((r) => r.idEtudiant === db.etudiants[0].id)?.nationalite,
+      'MALAGASY'
+    );
+    assert.equal(
+      enriched.find((r) => r.idEtudiant === db.etudiants[1].id)?.nationalite,
+      'MALAGASY'
+    );
+    assert.equal(
+      enriched.find((r) => r.idEtudiant === db.etudiants[2].id)?.nationalite,
+      'FRANÇAISE'
+    );
+
+    // Import Excel : normalise la nationalité vide ou en minuscules
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['N° Inscription', 'Nom', 'Prénom', 'Date Naissance', 'Sexe', 'Nationalité', 'Faculté', 'Domaine', 'Mention', 'Niveau', 'Année'],
+      ['NAT-001', 'RABE', 'Solo', '2003-05-12', 'M', '', 'Faculté des Sciences', 'Sciences', 'Informatique', 'L1', '2025-2026'],
+      ['NAT-002', 'DUPONT', 'Claire', '2003-06-14', 'F', 'française', 'Faculté des Sciences', 'Sciences', 'Informatique', 'L1', '2025-2026'],
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Etudiants');
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const rows = parseExcelWorkbook(buf, 'Etudiants', db);
+    assert.equal(rows[0]?.nationalite, 'MALAGASY');
+    assert.equal(rows[1]?.nationalite, 'FRANÇAISE');
+  });
+
+  it('omet les champs académiques vides ou « — Aucun — » sur la carte et le certificat', () => {
+    const db = getSeedDatabase();
+    const base = getSampleInscription(db);
+    const sparse = {
+      ...base,
+      faculte: 'Non renseignée',
+      domaine: '',
+      mention: 'Informatique',
+      niveau: 'L1',
+      parcours: '— Aucun —',
+      grade: '',
+    };
+
+    assert.equal(isEmptyDocumentValue(''), true);
+    assert.equal(isEmptyDocumentValue('—'), true);
+    assert.equal(isEmptyDocumentValue('— Aucun —'), true);
+    assert.equal(isEmptyDocumentValue('Non renseignée'), true);
+    assert.equal(isEmptyDocumentValue('Non renseigné'), true);
+    assert.equal(isEmptyDocumentValue('Informatique'), false);
+
+    // getDocumentRowValue ne renvoie jamais « — Aucun — » ni « Non renseignée »
+    assert.equal(getDocumentRowValue(sparse, 'parcours'), '');
+    assert.equal(getDocumentRowValue(sparse, 'faculte'), '');
+    assert.equal(getDocumentRowValue(sparse, 'institution'), '');
+    assert.equal(getDocumentRowValue(sparse, 'domaine'), '');
+    assert.equal(getDocumentRowValue(sparse, 'grade'), '');
+    assert.equal(getDocumentRowValue(sparse, 'mention'), 'Informatique');
+    assert.equal(getDocumentRowValue(sparse, 'niveau'), 'L1');
+
+    // Verso carte & tableau académique du certificat : seules les lignes non vides apparaissent
+    const visibleRows = getVisibleDocumentRows(
+      sparse,
+      DEFAULT_DOCUMENT_TEMPLATES.carte.rows
+    );
+    const visibleRowIds = visibleRows.map((r) => r.id);
+    assert.equal(visibleRowIds.includes('parcours'), false);
+    assert.equal(visibleRowIds.includes('institution'), false);
+    assert.equal(visibleRowIds.includes('domaine'), false);
+    assert.equal(visibleRowIds.includes('grade'), false);
+    assert.equal(visibleRowIds.includes('mention'), true);
+    assert.equal(visibleRowIds.includes('niveau'), true);
+
+    // Recto carte : omet Parcours, Faculté et Domaine vides
+    const visibleFront = getVisibleCardFrontFields(sparse, [
+      'numInscription',
+      'faculte',
+      'domaine',
+      'mention',
+      'niveau',
+      'parcours',
+    ]);
+    assert.deepEqual(
+      visibleFront.map((f) => f.id),
+      ['numInscription', 'mention', 'niveau']
+    );
+
+    // Champs du certificat en mode tableau : valeur vide pour Parcours / Faculté / Domaine
+    const parcoursField = STANDARD_FIELD_DEFINITIONS.find((f) => f.id === 'parcours')!;
+    const faculteField = STANDARD_FIELD_DEFINITIONS.find((f) => f.id === 'faculte')!;
+    const domaineField = STANDARD_FIELD_DEFINITIONS.find((f) => f.id === 'domaine')!;
+    assert.equal(getCertificateFieldValue(sparse, parcoursField), '');
+    assert.equal(getCertificateFieldValue(sparse, faculteField), '');
+    assert.equal(getCertificateFieldValue(sparse, domaineField), '');
+
+    // Corps du certificat en mode phrase : supprime les lignes/clauses académiques vides
+    const vars = buildCertificateVariables(sparse, DEFAULT_DOCUMENT_TEMPLATES.certificat);
+    const multiLineTemplate = [
+      'Faculté / Établissement : {{faculte}}',
+      'Domaine : {{domaine}}',
+      'Mention : {{mention}}',
+      'Niveau : {{niveau}}',
+      'Parcours : {{parcours}}',
+    ].join('\n');
+    assert.equal(
+      renderCertificateBody(multiLineTemplate, vars),
+      'Mention : Informatique\nNiveau : L1'
+    );
+
+    const inlineTemplate =
+      'Inscrit en {{classe}}, mention {{mention}}, parcours {{parcours}} (domaine : {{domaine}}) au titre de {{annee_scolaire}}.';
+    assert.equal(
+      renderCertificateBody(inlineTemplate, vars),
+      `Inscrit en L1, mention Informatique au titre de ${sparse.annee}.`
+    );
+
+    // QR codes : pas de ligne Institution lorsque la faculté est vide
+    const docQr = buildDocumentQrPayload(sparse, DEFAULT_DOCUMENT_TEMPLATES.carte);
+    assert.equal(docQr.includes('Institution'), false);
+    assert.equal(docQr.includes('Non renseignée'), false);
+    assert.equal(docQr.includes('Mention     : Informatique'), true);
+  });
+});
+
+describe('Masque CIN 509 132 011 877, homonyme épuré et alternative double filière', () => {
+  it('applique progressivement le masque CIN 509 132 011 877 (groupes 3-3-3-3) sans bloquer l’effacement', () => {
+    assert.equal(formatCinMask(''), '');
+    assert.equal(formatCinMask('5'), '5');
+    assert.equal(formatCinMask('509'), '509');
+    assert.equal(formatCinMask('5091'), '509 1');
+    assert.equal(formatCinMask('509132'), '509 132');
+    assert.equal(formatCinMask('5091320'), '509 132 0');
+    assert.equal(formatCinMask('509132011'), '509 132 011');
+    assert.equal(formatCinMask('5091320118'), '509 132 011 8');
+    assert.equal(formatCinMask('509132011877'), '509 132 011 877');
+    // Ignore les caractères non numériques et plafonne à 12 chiffres
+    assert.equal(formatCinMask('509-132.011/877999'), '509 132 011 877');
+    // Effacement fluide sans espace final
+    assert.equal(formatCinMask('509 '), '509');
+    assert.equal(formatCinMask('509 132 '), '509 132');
+    assert.equal(formatCinMask('509 132 011 '), '509 132 011');
+    // Affichage unifié & compatibilité normalizeCin
+    assert.equal(formatCinDisplay('509132011877'), '509 132 011 877');
+    assert.equal(formatCinDisplay('509 132 011 877'), '509 132 011 877');
+    assert.equal(normalizeCin('509 132 011 877'), '509132011877');
+    // Documents (carte / certificat) formatent aussi un CIN stocké sans espaces
+    const db = getSeedDatabase();
+    const rec = { ...getSampleInscription(db), numeroCin: '509132011877' };
+    assert.equal(getDocumentRowValue(rec, 'numeroCin'), '509 132 011 877');
+    const cinField = STANDARD_FIELD_DEFINITIONS.find((f) => f.id === 'numeroCin')!;
+    assert.equal(getCertificateFieldValue(rec, cinField), '509 132 011 877');
+  });
+
+  it('ne conserve que le nom et le prénom lors de « Créer homonyme »', () => {
+    const db = getSeedDatabase();
+    const reset = createHomonymFormDefaults('RAKOTO', 'Jean Michel', db);
+    assert.equal(reset.nom, 'RAKOTO');
+    assert.equal(reset.prenom, 'Jean Michel');
+    assert.equal(reset.dateNaissance, '');
+    assert.equal(reset.lieuNaissance, '');
+    assert.equal(reset.sexe, 'M');
+    assert.equal(reset.telephone, '');
+    assert.equal(reset.adresse, '');
+    assert.equal(reset.email, '');
+    assert.equal(reset.numeroCin, '');
+    assert.equal(reset.dateCin, '');
+    assert.equal(reset.lieuDelivrance, '');
+    assert.equal(reset.nationalite, 'MALAGASY');
+    assert.equal(reset.nomPere, '');
+    assert.equal(reset.nomMere, '');
+    assert.equal(reset.photo, '');
+    assert.deepEqual(reset.customValues, {});
+    assert.equal(reset.reference, '');
+    assert.equal(reset.numInscription, '');
+    assert.equal(reset.numInscriptionPedagogique, '');
+    assert.equal(reset.numeroCertificat, '');
+    assert.equal(reset.dateDelivrance, '');
+    assert.equal(reset.certificateToken, '');
+    assert.equal(reset.idParcours, '');
+  });
+
+  it('autorise une double filière sur la même fiche étudiant sans doublon et détecte une filière strictement identique', () => {
+    const db = getSeedDatabase();
+    const firstIns = db.inscriptions[0];
+    const otherMention = db.mentions.find((m) => m.id !== firstIns.idMention);
+    assert.ok(otherMention, 'une autre mention existe dans la base de test');
+    if (!otherMention) return;
+
+    // 1. Avant double filière : 1 inscription pour l'étudiant dans l'année cible
+    const indexBefore = buildStudentAssistedIndex(db, firstIns.idAnnee);
+    const beforeProfile = indexBefore.get(firstIns.idEtudiant);
+    assert.ok(beforeProfile);
+    assert.equal(beforeProfile?.targetYearInscriptions.length, 1);
+
+    // 2. Même année + même mention + même niveau + même parcours => doublon exact bloqué
+    const exactDup = findDuplicateFiliereInscription(
+      beforeProfile!.targetYearInscriptions,
+      {
+        idEtudiant: firstIns.idEtudiant,
+        idAnnee: firstIns.idAnnee,
+        idMention: firstIns.idMention,
+        idNiveau: firstIns.idNiveau,
+        idParcours: firstIns.idParcours,
+      }
+    );
+    assert.ok(exactDup, 'une filière strictement identique doit être détectée');
+
+    // 3. Même étudiant + même année + autre mention => autorisé (double filière)
+    const doubleFiliereAllowed = findDuplicateFiliereInscription(
+      beforeProfile!.targetYearInscriptions,
+      {
+        idEtudiant: firstIns.idEtudiant,
+        idAnnee: firstIns.idAnnee,
+        idMention: otherMention.id,
+        idNiveau: firstIns.idNiveau,
+        idParcours: null,
+      }
+    );
+    assert.equal(doubleFiliereAllowed, null);
+
+    // 4. Ajout de la 2e filière sur la MÊME fiche étudiant (aucun doublon dans db.etudiants)
+    const withDouble = {
+      ...db,
+      inscriptions: [
+        ...db.inscriptions,
+        {
+          ...firstIns,
+          id: Math.max(...db.inscriptions.map((i) => i.id)) + 1,
+          idMention: otherMention.id,
+          idParcours: null,
+          reference: 'DF-REF-001',
+          numInscription: 'DF-NUM-001',
+        },
+      ],
+    };
+    assert.equal(withDouble.etudiants.length, db.etudiants.length);
+    const indexAfter = buildStudentAssistedIndex(withDouble, firstIns.idAnnee);
+    const afterProfile = indexAfter.get(firstIns.idEtudiant);
+    assert.equal(afterProfile?.targetYearInscriptions.length, 2);
+    assert.equal(
+      auditDatabase(withDouble).duplicateStudents.length,
+      auditDatabase(db).duplicateStudents.length
+    );
+  });
+});
 
 describe('Cohérence des dépendances et du lockfile', () => {
   const root = process.cwd();
@@ -1791,6 +2095,28 @@ describe('Cohérence des dépendances et du lockfile', () => {
       workspace?.devDependencies ?? {},
       pkg.devDependencies ?? {},
       'devDependencies de package.json et package-lock.json doivent être identiques'
+    );
+  });
+});
+
+describe('Carte étudiant (QR Page 2 uniquement) et résolution d’assets WAMP', () => {
+  it('place par défaut le QR code de la carte sur le verso (Page 2) uniquement', () => {
+    assert.equal(DEFAULT_DOCUMENT_TEMPLATES.carte.card.qrPlacement, 'back');
+    const merged = mergeDocumentTemplate('carte', {});
+    assert.equal(merged.card.qrPlacement, 'back');
+  });
+
+  it('résout les URLs d’assets en relatif pour le build autonome wamp/ et conserve data:/https:', () => {
+    assert.equal(resolveAssetUrl('/assets/logo-uu.jpg', './'), './assets/logo-uu.jpg');
+    assert.equal(resolveAssetUrl('./assets/phoenix-logo.png', './'), './assets/phoenix-logo.png');
+    assert.equal(resolveAssetUrl('/assets/logo-uu.jpg', '/'), '/assets/logo-uu.jpg');
+    assert.equal(
+      resolveAssetUrl('data:image/jpeg;base64,ABC', './'),
+      'data:image/jpeg;base64,ABC'
+    );
+    assert.equal(
+      resolveAssetUrl('https://example.com/logo.png', './'),
+      'https://example.com/logo.png'
     );
   });
 });
