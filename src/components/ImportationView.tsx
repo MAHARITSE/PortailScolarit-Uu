@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  Layers,
   RefreshCw,
   Upload,
 } from 'lucide-react';
@@ -96,17 +97,20 @@ export function ImportationView({
   const summary = useMemo(() => {
     let newCount = 0;
     let reinscCount = 0;
+    let doubleFiliereCount = 0;
     let dupCount = 0;
     let errCount = 0;
     for (const r of rows) {
       if (r.status === 'new') newCount++;
       else if (r.status === 'reinscription') reinscCount++;
+      else if (r.status === 'double_filiere') doubleFiliereCount++;
       else if (r.status === 'duplicate_inscription') dupCount++;
       else errCount++;
     }
     return {
       newCount,
       reinscCount,
+      doubleFiliereCount,
       dupCount,
       errCount,
       total: rows.length,
@@ -120,9 +124,14 @@ export function ImportationView({
 
   const actionableCount = useMemo(() => {
     if (duplicateMode === 'skip_existing_inscription') {
-      return summary.newCount + summary.reinscCount;
+      return summary.newCount + summary.reinscCount + summary.doubleFiliereCount;
     }
-    return summary.newCount + summary.reinscCount + summary.dupCount;
+    return (
+      summary.newCount +
+      summary.reinscCount +
+      summary.doubleFiliereCount +
+      summary.dupCount
+    );
   }, [duplicateMode, summary]);
 
   const handleCommit = async () => {
@@ -133,7 +142,11 @@ export function ImportationView({
     try {
       await nextAnimationFrame();
       const result = commitExcelImport(db, rows, duplicateMode);
-      const msg = `Import terminé : ${result.importedCount} inscription(s) créée(s), ${result.updatedCount} mise(s) à jour, ${result.skippedCount} ignorée(s).`;
+      const doubleInfo =
+        result.doubleFiliereCount > 0
+          ? ` (dont ${result.doubleFiliereCount} double(s) filière(s) sur fiche existante)`
+          : '';
+      const msg = `Import terminé : ${result.importedCount} inscription(s) créée(s)${doubleInfo}, ${result.updatedCount} mise(s) à jour, ${result.skippedCount} ignorée(s).`;
       onUpdateDb(result.nextDb, msg);
       setImportReport(msg);
       setRows([]);
@@ -296,10 +309,10 @@ export function ImportationView({
                 className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white"
               >
                 <option value="skip_existing_inscription">
-                  Ignorer les inscriptions déjà présentes sur la même année (recommandé)
+                  Ignorer les filières identiques déjà présentes (autorise les doubles filières — recommandé)
                 </option>
                 <option value="update_student">
-                  Mettre à jour la fiche étudiant &amp; l&apos;inscription existante
+                  Mettre à jour la fiche étudiant &amp; l&apos;inscription identique (ajoute les doubles filières)
                 </option>
                 <option value="create_new">
                   Tout créer comme nouvelles fiches (homonymes avérés)
@@ -330,8 +343,13 @@ export function ImportationView({
                     'bg-blue-600 text-white',
                   ],
                   [
+                    'double_filiere',
+                    `Double filière (${summary.doubleFiliereCount})`,
+                    'bg-indigo-600 text-white',
+                  ],
+                  [
                     'duplicate_inscription',
-                    `Déjà inscrits (${summary.dupCount})`,
+                    `Même filière (${summary.dupCount})`,
                     'bg-amber-600 text-white',
                   ],
                   [
@@ -384,9 +402,14 @@ export function ImportationView({
                       <RefreshCw className="w-3 h-3" /> Réinscription
                     </span>
                   )}
+                  {r.status === 'double_filiere' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-medium text-[11px]">
+                      <Layers className="w-3 h-3" /> Double filière
+                    </span>
+                  )}
                   {r.status === 'duplicate_inscription' && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-medium text-[11px]">
-                      <AlertTriangle className="w-3 h-3" /> Déjà inscrit
+                      <AlertTriangle className="w-3 h-3" /> Même filière
                     </span>
                   )}
                   {r.status === 'error' && (
@@ -497,9 +520,14 @@ export function ImportationView({
                           <RefreshCw className="w-3 h-3" /> Réinscription
                         </span>
                       )}
+                      {r.status === 'double_filiere' && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-medium">
+                          <Layers className="w-3 h-3" /> Double filière
+                        </span>
+                      )}
                       {r.status === 'duplicate_inscription' && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-medium">
-                          <AlertTriangle className="w-3 h-3" /> Déjà inscrit
+                          <AlertTriangle className="w-3 h-3" /> Même filière
                         </span>
                       )}
                       {r.status === 'error' && (

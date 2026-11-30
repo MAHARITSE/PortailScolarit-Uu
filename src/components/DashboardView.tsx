@@ -4,6 +4,7 @@ import {
   BarChart3,
   CalendarRange,
   CheckCircle2,
+  Layers,
   ShieldCheck,
   Sparkles,
   Users,
@@ -91,6 +92,16 @@ export function DashboardView({
             {stats.uniqueStudents.toLocaleString('fr-FR')} étudiant(s) ·{' '}
             {stats.multiYearStudents} réinscrit(s)
           </p>
+          {stats.doubleFiliereStudents > 0 && (
+            <button
+              type="button"
+              onClick={() => onJumpToStudents('double_filiere')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full hover:bg-indigo-100 transition-colors"
+            >
+              <Layers className="w-3 h-3 shrink-0" />
+              {stats.doubleFiliereStudents} double filière
+            </button>
+          )}
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-5 space-y-2 min-w-0">
@@ -344,6 +355,19 @@ export function DashboardView({
                   <strong className="font-semibold">{chip.count}</strong> {chip.label}
                 </span>
               ))}
+              {audit.doubleFiliereEntries.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setAuditTab('double_filiere')}
+                  className="px-2 py-0.5 text-[11px] rounded-full border tabular-nums bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100 inline-flex items-center gap-1"
+                >
+                  <Layers className="w-3 h-3 shrink-0" />
+                  <strong className="font-semibold">
+                    {audit.doubleFiliereEntries.length}
+                  </strong>{' '}
+                  double(s) filière(s)
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -16,6 +16,7 @@ import {
   HeaderLineItem,
   QrSize,
   DatabaseAuditReport,
+  DoubleFiliereEntry,
   DuplicateCodeEntry,
   DuplicateStudentGroup,
   EnrichedInscription,
@@ -685,6 +686,29 @@ function buildBreakdown(
   return Array.from(map.values()).sort((a, b) => b.total - a.total);
 }
 
+/**
+ * Compte, pour chaque couple `(idEtudiant, idAnnee)`, le nombre d'inscriptions
+ * enregistrées afin d'identifier rapidement les étudiants en double filière.
+ */
+export function buildDoubleFiliereCountMap(
+  inscriptions: readonly { idEtudiant: number; idAnnee: number }[]
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const ins of inscriptions) {
+    const key = `${ins.idEtudiant}:${ins.idAnnee}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** Indique si une inscription appartient à un étudiant inscrit dans au moins 2 filières la même année. */
+export function isDoubleFiliereInscription(
+  countMap: Map<string, number>,
+  row: { idEtudiant: number; idAnnee: number }
+): boolean {
+  return (countMap.get(`${row.idEtudiant}:${row.idAnnee}`) ?? 0) > 1;
+}
+
 export function computeDashboardStats(
   db: ScolariteDatabase,
   filterAnnee = 'ALL'
@@ -696,6 +720,14 @@ export function computeDashboardStats(
       : allRows.filter((r) => r.annee === filterAnnee);
 
   const uniqueStudentIds = new Set(rows.map((r) => r.idEtudiant));
+  const doubleFiliereMap = buildDoubleFiliereCountMap(rows);
+  const doubleFiliereStudentSet = new Set<number>();
+  for (const r of rows) {
+    if (isDoubleFiliereInscription(doubleFiliereMap, r)) {
+      doubleFiliereStudentSet.add(r.idEtudiant);
+    }
+  }
+  const doubleFiliereStudents = doubleFiliereStudentSet.size;
   const studentYearsMap = new Map<number, Set<number>>();
   for (const ins of db.inscriptions) {
     if (!studentYearsMap.has(ins.idEtudiant)) {
@@ -739,6 +771,7 @@ export function computeDashboardStats(
     totalInscriptions: rows.length,
     uniqueStudents: uniqueStudentIds.size,
     multiYearStudents,
+    doubleFiliereStudents,
     maleCount,
     femaleCount,
     otherSexCount,
@@ -826,8 +859,9 @@ export function auditDatabase(
   // Check duplicate references / numInscription within same academic year
   const anneeMap = new Map(db.annees.map((a) => [a.id, a.annee]));
   const refGroups = new Map<string, number[]>();
-  const numGroups = new Map<string, number[]>();
+  const numGroups = new Map<string, { inscriptionIds: number[]; studentIds: Set<number> }>();
 
+  const etuMap = new Map(db.etudiants.map((e) => [e.id, e]));
   const etuIds = new Set(db.etudiants.map((e) => e.id));
   const menIds = new Set(db.mentions.map((m) => m.id));
   const nivIds = new Set(db.niveaux.map((n) => n.id));
@@ -850,8 +884,13 @@ export function auditDatabase(
     }
     if (ins.numInscription.trim()) {
       const k = `${ins.idAnnee}::${ins.numInscription.trim().toLowerCase()}`;
-      if (!numGroups.has(k)) numGroups.set(k, []);
-      numGroups.get(k)!.push(ins.id);
+      let grp = numGroups.get(k);
+      if (!grp) {
+        grp = { inscriptionIds: [], studentIds: new Set<number>() };
+        numGroups.set(k, grp);
+      }
+      grp.inscriptionIds.push(ins.id);
+      grp.studentIds.add(ins.idEtudiant);
     }
   }
 
@@ -868,16 +907,46 @@ export function auditDatabase(
   }
 
   const duplicateNumInscriptions: DuplicateCodeEntry[] = [];
-  for (const [k, ids] of numGroups.entries()) {
-    if (ids.length > 1) {
+  for (const [k, grp] of numGroups.entries()) {
+    // Un même étudiant en double filière peut partager son matricule administratif
+    // entre ses deux filières : on ne signale un doublon que s'il concerne deux étudiants distincts.
+    if (grp.inscriptionIds.length > 1 && grp.studentIds.size > 1) {
       const [idAnneeStr, value] = k.split('::');
       duplicateNumInscriptions.push({
         value,
         annee: anneeMap.get(Number(idAnneeStr)) ?? idAnneeStr,
-        inscriptionIds: ids,
+        inscriptionIds: grp.inscriptionIds,
       });
     }
   }
+
+  // Synthèse informative des étudiants inscrits en double filière (même année, même fiche étudiant)
+  const enrichedByStudentYear = new Map<string, EnrichedInscription[]>();
+  for (const row of enrichInscriptions(db)) {
+    const k = `${row.idEtudiant}:${row.idAnnee}`;
+    const list = enrichedByStudentYear.get(k);
+    if (list) list.push(row);
+    else enrichedByStudentYear.set(k, [row]);
+  }
+  const doubleFiliereEntries: DoubleFiliereEntry[] = [];
+  for (const list of enrichedByStudentYear.values()) {
+    if (list.length < 2) continue;
+    const first = list[0];
+    const etudiant = etuMap.get(first.idEtudiant);
+    if (!etudiant) continue;
+    doubleFiliereEntries.push({
+      etudiant,
+      idAnnee: first.idAnnee,
+      annee: first.annee,
+      inscriptions: list,
+    });
+  }
+  doubleFiliereEntries.sort(
+    (a, b) =>
+      b.annee.localeCompare(a.annee, 'fr', { numeric: true }) ||
+      a.etudiant.nom.localeCompare(b.etudiant.nom, 'fr', { sensitivity: 'base' }) ||
+      a.etudiant.prenom.localeCompare(b.etudiant.prenom, 'fr', { sensitivity: 'base' })
+  );
 
   const totalAnomalies =
     duplicateStudents.length +
@@ -889,6 +958,7 @@ export function auditDatabase(
 
   return {
     duplicateStudents,
+    doubleFiliereEntries,
     suspiciousBirthdates,
     nonStandardSex,
     missingCin,
@@ -2788,7 +2858,8 @@ export function batchReinscribe(
         i.idEtudiant === idEtudiant &&
         i.idAnnee === params.idAnnee &&
         i.idMention === params.idMention &&
-        i.idNiveau === params.idNiveau
+        i.idNiveau === params.idNiveau &&
+        (i.idParcours ?? null) === (params.idParcours ?? null)
     );
     if (alreadyEnrolled) {
       skippedCount++;
@@ -3496,7 +3567,12 @@ export function exportInscriptionsToCsv(
   URL.revokeObjectURL(url);
 }
 
-export type ExcelRowStatus = 'new' | 'reinscription' | 'duplicate_inscription' | 'error';
+export type ExcelRowStatus =
+  | 'new'
+  | 'reinscription'
+  | 'double_filiere'
+  | 'duplicate_inscription'
+  | 'error';
 
 export interface ExcelImportFieldInfo {
   key: string;
@@ -3863,26 +3939,56 @@ export function parseExcelWorkbook(
 
   const { colIndex } = resolveExcelColumnMap(rawRows);
 
-  // Build quick lookup indexes from existingDb for duplicate detection
-  const cinToEtudiant = new Map<string, number>();
-  const identityToEtudiant = new Map<string, number>();
-  const anneeByLabel = new Map<string, number>();
-  const existingEtudiantAnnees = new Set<string>();
+  // Build quick lookup indexes from existingDb + intra-file rows for duplicate & double-filière detection
+  const cinToKey = new Map<string, string>();
+  const identityToKey = new Map<string, string>();
+  const keyToDbEtudiantId = new Map<string, number>();
+  const knownStudentAnnees = new Set<string>();
+  const knownExactFilieres = new Set<string>();
+
+  const normalizeParcoursKey = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === '— Aucun —') return '';
+    return trimmed.toLowerCase();
+  };
 
   if (existingDb) {
+    const anneeById = new Map(
+      existingDb.annees.map((a) => [a.id, a.annee.trim().toLowerCase()])
+    );
+    const mentionById = new Map(
+      existingDb.mentions.map((m) => [m.id, m.mention.trim().toLowerCase()])
+    );
+    const niveauById = new Map(
+      existingDb.niveaux.map((n) => [n.id, n.niveau.trim().toLowerCase()])
+    );
+    const parcoursById = new Map(
+      existingDb.parcours.map((p) => [p.id, normalizeParcoursKey(p.parcours)])
+    );
+
     for (const e of existingDb.etudiants) {
+      const key = `db:${e.id}`;
+      keyToDbEtudiantId.set(key, e.id);
       const c = normalizeCin(e.numeroCin);
-      if (c && !cinToEtudiant.has(c)) cinToEtudiant.set(c, e.id);
+      if (c && !cinToKey.has(c)) cinToKey.set(c, key);
       const idKey = `${e.nom.trim().toLowerCase()}|${e.prenom.trim().toLowerCase()}|${e.dateNaissance}`;
-      if (e.nom.trim() && !identityToEtudiant.has(idKey)) {
-        identityToEtudiant.set(idKey, e.id);
+      if (e.nom.trim() && !identityToKey.has(idKey)) {
+        identityToKey.set(idKey, key);
       }
     }
-    for (const a of existingDb.annees) {
-      anneeByLabel.set(a.annee.trim().toLowerCase(), a.id);
-    }
     for (const ins of existingDb.inscriptions) {
-      existingEtudiantAnnees.add(`${ins.idEtudiant}:${ins.idAnnee}`);
+      const key = `db:${ins.idEtudiant}`;
+      const annNorm = anneeById.get(ins.idAnnee) ?? '';
+      const menNorm = mentionById.get(ins.idMention) ?? '';
+      const nivNorm = niveauById.get(ins.idNiveau) ?? '';
+      const parNorm =
+        ins.idParcours !== null ? (parcoursById.get(ins.idParcours) ?? '') : '';
+      if (annNorm) {
+        knownStudentAnnees.add(`${key}|${annNorm}`);
+        knownExactFilieres.add(
+          `${key}|${annNorm}|${menNorm}|${nivNorm}|${parNorm}`
+        );
+      }
     }
   }
 
@@ -3909,6 +4015,7 @@ export function parseExcelWorkbook(
     const domaine = cell('domaine');
     const mention = cell('mention');
     const niveau = cell('niveau');
+    const parcours = cell('parcours');
     const annee = cell('annee');
 
     const missing: string[] = [];
@@ -3925,25 +4032,51 @@ export function parseExcelWorkbook(
     const cinNorm = normalizeCin(numeroCin);
     const idKey = `${nom.toLowerCase()}|${prenom.toLowerCase()}|${dateNaissance}`;
 
-    const matchedEtudiantId =
-      (cinNorm ? cinToEtudiant.get(cinNorm) : undefined) ??
-      identityToEtudiant.get(idKey);
+    const matchedKey =
+      (cinNorm ? cinToKey.get(cinNorm) : undefined) ??
+      identityToKey.get(idKey);
+    const matchedEtudiantId = matchedKey
+      ? keyToDbEtudiantId.get(matchedKey)
+      : undefined;
 
-    const matchedAnneeId = anneeByLabel.get(annee.toLowerCase());
-    const hasExistingInscription =
-      matchedEtudiantId !== undefined &&
-      matchedAnneeId !== undefined &&
-      existingEtudiantAnnees.has(`${matchedEtudiantId}:${matchedAnneeId}`);
+    const annNorm = annee.toLowerCase();
+    const menNorm = mention.toLowerCase();
+    const nivNorm = niveau.toLowerCase();
+    const parNorm = normalizeParcoursKey(parcours);
+
+    const hasSameFiliere =
+      matchedKey !== undefined &&
+      knownExactFilieres.has(
+        `${matchedKey}|${annNorm}|${menNorm}|${nivNorm}|${parNorm}`
+      );
+    const hasSameYearOtherFiliere =
+      matchedKey !== undefined &&
+      !hasSameFiliere &&
+      knownStudentAnnees.has(`${matchedKey}|${annNorm}`);
 
     const dobAnomaly = getBirthdateAnomalyReason(dateNaissance);
 
     let status: ExcelRowStatus = 'new';
     if (missing.length > 0) {
       status = 'error';
-    } else if (hasExistingInscription) {
+    } else if (hasSameFiliere) {
       status = 'duplicate_inscription';
-    } else if (matchedEtudiantId !== undefined) {
+    } else if (hasSameYearOtherFiliere) {
+      status = 'double_filiere';
+    } else if (matchedKey !== undefined) {
       status = 'reinscription';
+    }
+
+    if (missing.length === 0) {
+      const effectiveKey = matchedKey ?? `file:${i}`;
+      if (!matchedKey) {
+        if (cinNorm && !cinToKey.has(cinNorm)) cinToKey.set(cinNorm, effectiveKey);
+        if (nom && !identityToKey.has(idKey)) identityToKey.set(idKey, effectiveKey);
+      }
+      knownStudentAnnees.add(`${effectiveKey}|${annNorm}`);
+      knownExactFilieres.add(
+        `${effectiveKey}|${annNorm}|${menNorm}|${nivNorm}|${parNorm}`
+      );
     }
 
     parsed.push({
@@ -3970,7 +4103,7 @@ export function parseExcelWorkbook(
       mention,
       grade: cell('grade') || 'Licence',
       niveau,
-      parcours: cell('parcours'),
+      parcours,
       annee,
       valid: missing.length === 0,
       status,
@@ -3989,11 +4122,13 @@ export function commitExcelImport(
 ): {
   nextDb: ScolariteDatabase;
   importedCount: number;
+  doubleFiliereCount: number;
   updatedCount: number;
   skippedCount: number;
 } {
   const next: ScolariteDatabase = structuredClone(db);
   let importedCount = 0;
+  let doubleFiliereCount = 0;
   let updatedCount = 0;
   let skippedCount = 0;
 
@@ -4120,10 +4255,19 @@ export function commitExcelImport(
     // 7. Etudiant & Inscription according to duplicate mode
     const existingStudent = mode !== 'create_new' ? findExistingStudent(r) : undefined;
     let studentId: number;
+    let isDoubleFiliereRow = false;
 
     if (existingStudent) {
       studentId = existingStudent.id;
-      const existingIns = next.inscriptions.find(
+      const existingSameFiliere = next.inscriptions.find(
+        (i) =>
+          i.idEtudiant === studentId &&
+          i.idAnnee === ann!.id &&
+          i.idMention === men!.id &&
+          i.idNiveau === niv!.id &&
+          (i.idParcours ?? null) === idParcours
+      );
+      const hasOtherFiliereSameYear = next.inscriptions.some(
         (i) => i.idEtudiant === studentId && i.idAnnee === ann!.id
       );
 
@@ -4142,20 +4286,21 @@ export function commitExcelImport(
         if (!existingStudent.nomPere && r.nomPere) existingStudent.nomPere = r.nomPere;
         if (!existingStudent.nomMere && r.nomMere) existingStudent.nomMere = r.nomMere;
 
-        if (existingIns) {
-          existingIns.idMention = men.id;
-          existingIns.idNiveau = niv.id;
-          existingIns.idParcours = idParcours;
-          if (r.numInscription) existingIns.numInscription = r.numInscription;
+        if (existingSameFiliere) {
+          if (r.numInscription) existingSameFiliere.numInscription = r.numInscription;
           if (r.numInscriptionPedagogique)
-            existingIns.numInscriptionPedagogique = r.numInscriptionPedagogique;
-          if (r.reference) existingIns.reference = r.reference;
+            existingSameFiliere.numInscriptionPedagogique = r.numInscriptionPedagogique;
+          if (r.reference) existingSameFiliere.reference = r.reference;
           updatedCount++;
           continue;
         }
-      } else if (existingIns) {
+      } else if (existingSameFiliere) {
         skippedCount++;
         continue;
+      }
+
+      if (hasOtherFiliereSameYear) {
+        isDoubleFiliereRow = true;
       }
     } else {
       const newEtudiant: Etudiant = {
@@ -4192,9 +4337,12 @@ export function commitExcelImport(
       reference: r.reference,
     });
     importedCount++;
+    if (isDoubleFiliereRow) {
+      doubleFiliereCount++;
+    }
   }
 
-  return { nextDb: next, importedCount, updatedCount, skippedCount };
+  return { nextDb: next, importedCount, doubleFiliereCount, updatedCount, skippedCount };
 }
 
 export function verifyCertificateQuery(

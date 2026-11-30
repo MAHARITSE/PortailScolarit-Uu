@@ -7,6 +7,7 @@ import {
   Download,
   Files,
   GitMerge,
+  Layers,
   Link2Off,
   Pencil,
   Search,
@@ -33,7 +34,14 @@ import {
 import { QuickFilterMode } from './AccueilView';
 import { StudentInscriptionModal } from './StudentInscriptionModal';
 
-export type AuditTab = 'synthese' | 'doublons' | 'dates' | 'champs' | 'codes' | 'references';
+export type AuditTab =
+  | 'synthese'
+  | 'doublons'
+  | 'double_filiere'
+  | 'dates'
+  | 'champs'
+  | 'codes'
+  | 'references';
 
 interface AuditCleanupModalProps {
   db: ScolariteDatabase;
@@ -54,6 +62,7 @@ interface PendingMerge {
 const TABS: { key: AuditTab; label: string; icon: typeof Files }[] = [
   { key: 'synthese', label: 'Synthèse', icon: Sparkles },
   { key: 'doublons', label: 'Doublons', icon: Users },
+  { key: 'double_filiere', label: 'Doubles filières', icon: Layers },
   { key: 'dates', label: 'Dates', icon: CalendarClock },
   { key: 'champs', label: 'Champs à compléter', icon: Files },
   { key: 'codes', label: 'Codes sexe', icon: VenusAndMars },
@@ -118,6 +127,7 @@ export function AuditCleanupModal({
   const counts: Record<AuditTab, number> = {
     synthese: audit.totalAnomalies + missingFieldsCount,
     doublons: audit.duplicateStudents.length,
+    double_filiere: audit.doubleFiliereEntries.length,
     dates: audit.suspiciousBirthdates.length,
     champs: missingFieldsCount,
     codes: audit.nonStandardSex.length,
@@ -271,9 +281,13 @@ export function AuditCleanupModal({
                 {item.key !== 'synthese' && (
                   <span
                     className={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded-full tabular-nums ${
-                      count > 0
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-slate-100 text-slate-500'
+                      item.key === 'double_filiere'
+                        ? count > 0
+                          ? 'bg-indigo-100 text-indigo-800'
+                          : 'bg-slate-100 text-slate-500'
+                        : count > 0
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-slate-100 text-slate-500'
                     }`}
                   >
                     {count}
@@ -324,30 +338,50 @@ export function AuditCleanupModal({
                     label: 'Références & liens',
                     count: referenceIssuesCount,
                     hint: `${audit.duplicateReferences.length} réf. · ${audit.duplicateNumInscriptions.length} n° inscr. · ${audit.orphanInscriptions.length} orpheline(s)`,
+                    informative: false,
+                  },
+                  {
+                    key: 'double_filiere' as AuditTab,
+                    icon: Layers,
+                    label: 'Étudiants en double filière',
+                    count: audit.doubleFiliereEntries.length,
+                    hint: 'Même fiche étudiant, plusieurs filières la même année (informatif)',
+                    informative: true,
                   },
                 ].map((card) => {
                   const Icon = card.icon;
                   const ok = card.count === 0;
+                  const isInfo = card.informative === true;
                   return (
                     <button
                       key={card.label}
                       type="button"
                       onClick={() => setTab(card.key)}
                       className={`text-left p-4 rounded-lg border transition-colors ${
-                        ok
-                          ? 'border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50'
-                          : 'border-amber-200 bg-amber-50/40 hover:bg-amber-50'
+                        isInfo
+                          ? 'border-indigo-200 bg-indigo-50/40 hover:bg-indigo-50'
+                          : ok
+                            ? 'border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50'
+                            : 'border-amber-200 bg-amber-50/40 hover:bg-amber-50'
                       }`}
                     >
                       <div className="flex items-center justify-between">
                         <Icon
                           className={`w-4 h-4 ${
-                            ok ? 'text-emerald-600' : 'text-amber-600'
+                            isInfo
+                              ? 'text-indigo-600'
+                              : ok
+                                ? 'text-emerald-600'
+                                : 'text-amber-600'
                           }`}
                         />
                         <span
                           className={`font-mono text-lg font-bold tabular-nums ${
-                            ok ? 'text-emerald-700' : 'text-amber-800'
+                            isInfo
+                              ? 'text-indigo-700'
+                              : ok
+                                ? 'text-emerald-700'
+                                : 'text-amber-800'
                           }`}
                         >
                           {card.count}
@@ -357,7 +391,13 @@ export function AuditCleanupModal({
                         {card.label}
                       </p>
                       <p className="mt-0.5 text-[11px] text-slate-600">
-                        {ok ? 'Aucune anomalie' : card.hint}
+                        {isInfo
+                          ? card.count === 0
+                            ? 'Aucune double filière enregistrée'
+                            : card.hint
+                          : ok
+                            ? 'Aucune anomalie'
+                            : card.hint}
                       </p>
                     </button>
                   );
@@ -420,6 +460,127 @@ export function AuditCleanupModal({
                 placeholder="Filtrer par nom, prénom, CIN, téléphone ou identifiant…"
                 className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               />
+            </div>
+          )}
+
+          {tab === 'double_filiere' && (
+            <div className="space-y-3">
+              <div className="px-4 py-3 bg-indigo-50 border border-indigo-200 rounded-lg text-xs text-indigo-900 flex items-start gap-2.5">
+                <Layers className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">
+                    Suivi informatif des doubles filières (aucune anomalie)
+                  </p>
+                  <p className="text-[11px] text-indigo-800/90 mt-0.5">
+                    Chaque étudiant ci-dessous possède une fiche unique dans la
+                    base et plusieurs inscriptions sur la même année
+                    universitaire. Son état civil, son CIN et sa photo restent
+                    partagés entre ses filières.
+                  </p>
+                </div>
+              </div>
+
+              {(() => {
+                const filtered = audit.doubleFiliereEntries.filter((entry) => {
+                  if (!query) return true;
+                  const filieresText = entry.inscriptions
+                    .map(
+                      (ins) =>
+                        `${ins.mention} ${ins.niveau} ${ins.parcours} ${ins.faculte} ${ins.reference} ${ins.numInscription}`
+                    )
+                    .join(' ');
+                  return `${entry.etudiant.nom} ${entry.etudiant.prenom} ${entry.etudiant.numeroCin} ${entry.etudiant.id} ${entry.annee} ${filieresText}`
+                    .toLowerCase()
+                    .includes(query);
+                });
+
+                if (filtered.length === 0) {
+                  return (
+                    <div className="border border-slate-200 rounded-lg p-6 text-center text-xs text-slate-500">
+                      {audit.doubleFiliereEntries.length === 0
+                        ? 'Aucun étudiant inscrit en double filière pour le moment.'
+                        : 'Aucune double filière ne correspond à ce filtre.'}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="space-y-2.5">
+                    {filtered.map((entry) => (
+                      <div
+                        key={`${entry.etudiant.id}-${entry.idAnnee}`}
+                        className="border border-indigo-200/80 rounded-lg overflow-hidden bg-white"
+                      >
+                        <div className="px-4 py-2.5 bg-indigo-50/60 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="font-mono text-[11px] text-indigo-700 bg-white border border-indigo-200 px-1.5 py-0.5 rounded">
+                              #{entry.etudiant.id}
+                            </span>
+                            <span className="font-semibold text-slate-900">
+                              {entry.etudiant.nom} {entry.etudiant.prenom}
+                            </span>
+                            {entry.etudiant.numeroCin && (
+                              <span className="font-mono text-[11px] text-slate-500">
+                                CIN {entry.etudiant.numeroCin}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-2 py-0.5 text-[11px] font-mono font-semibold bg-blue-50 text-blue-700 border border-blue-200 rounded">
+                              {entry.annee}
+                            </span>
+                            <span className="px-2 py-0.5 text-[11px] font-semibold bg-indigo-600 text-white rounded">
+                              {entry.inscriptions.length} filières
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="divide-y divide-slate-100">
+                          {entry.inscriptions.map((ins) => (
+                            <div
+                              key={ins.idInscription}
+                              className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs hover:bg-slate-50/70"
+                            >
+                              <div className="space-y-0.5 min-w-0">
+                                <p className="font-medium text-slate-900">
+                                  <span className="text-blue-700 font-semibold">
+                                    {ins.niveau}
+                                  </span>{' '}
+                                  · {ins.mention}
+                                  {ins.parcours !== '— Aucun —' && (
+                                    <span className="text-slate-600 font-normal">
+                                      {' '}
+                                      ({ins.parcours})
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                  {ins.faculte} · Réf :{' '}
+                                  <span className="font-mono">
+                                    {ins.reference || '—'}
+                                  </span>{' '}
+                                  · Inscr. :{' '}
+                                  <span className="font-mono">
+                                    {ins.numInscription || '—'}
+                                  </span>
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setEditingRow(ins)}
+                                className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 inline-flex items-center gap-1 shrink-0"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                Modifier
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -791,6 +952,17 @@ export function AuditCleanupModal({
               Sans CIN ({audit.missingCin.length})
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
+            {audit.doubleFiliereEntries.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handleJump('double_filiere')}
+                className="px-3 py-1.5 font-medium text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 inline-flex items-center gap-1.5"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                Doubles filières ({audit.doubleFiliereEntries.length})
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <button
             type="button"

@@ -10,6 +10,7 @@ import {
   Eye,
   FileCheck2,
   FileSpreadsheet,
+  Layers,
   Pencil,
   Plus,
   Printer,
@@ -21,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildDoubleFiliereCountMap,
   buildNiveauFilterOptions,
   enrichInscriptions,
   ensureCertificateIdentitiesBatch,
@@ -29,6 +31,7 @@ import {
   formatDateFR,
   getBirthdateAnomalyReason,
   ensureCertificateIdentity,
+  isDoubleFiliereInscription,
   loadCertificateSettings,
   loadDocumentTemplates,
   normalizeNiveauKey,
@@ -55,7 +58,13 @@ interface AccueilViewProps {
   onClearInitialFilter?: () => void;
 }
 
-export type QuickFilterMode = 'all' | 'male' | 'female' | 'no_cin' | 'anomalies';
+export type QuickFilterMode =
+  | 'all'
+  | 'male'
+  | 'female'
+  | 'double_filiere'
+  | 'no_cin'
+  | 'anomalies';
 
 type SortKey =
   | 'reference'
@@ -243,14 +252,21 @@ export function AccueilView({
     searchQuery,
   ]);
 
+  const doubleFiliereCounts = useMemo(
+    () => buildDoubleFiliereCountMap(db.inscriptions),
+    [db.inscriptions]
+  );
+
   const quickCounts = useMemo(() => {
     let male = 0;
     let female = 0;
+    let doubleFiliere = 0;
     let noCin = 0;
     let anomalies = 0;
     for (const r of baseFilteredRows) {
       if (r.sexeNormalized === 'M') male++;
       else if (r.sexeNormalized === 'F') female++;
+      if (isDoubleFiliereInscription(doubleFiliereCounts, r)) doubleFiliere++;
       if (!r.numeroCin.trim()) noCin++;
       if (getBirthdateAnomalyReason(r.dateNaissance) || (r.sexe !== 'M' && r.sexe !== 'F')) {
         anomalies++;
@@ -260,15 +276,19 @@ export function AccueilView({
       all: baseFilteredRows.length,
       male,
       female,
+      double_filiere: doubleFiliere,
       no_cin: noCin,
       anomalies,
     };
-  }, [baseFilteredRows]);
+  }, [baseFilteredRows, doubleFiliereCounts]);
 
   const filteredRows = useMemo(() => {
     const list = baseFilteredRows.filter((row) => {
       if (quickFilter === 'male') return row.sexeNormalized === 'M';
       if (quickFilter === 'female') return row.sexeNormalized === 'F';
+      if (quickFilter === 'double_filiere') {
+        return isDoubleFiliereInscription(doubleFiliereCounts, row);
+      }
       if (quickFilter === 'no_cin') return !row.numeroCin.trim();
       if (quickFilter === 'anomalies') {
         return (
@@ -287,7 +307,7 @@ export function AccueilView({
     });
 
     return list;
-  }, [baseFilteredRows, quickFilter, sortKey, sortAsc]);
+  }, [baseFilteredRows, quickFilter, doubleFiliereCounts, sortKey, sortAsc]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -827,6 +847,11 @@ export function AccueilView({
                 { key: 'all', label: 'Tous', count: quickCounts.all },
                 { key: 'male', label: 'Hommes', count: quickCounts.male },
                 { key: 'female', label: 'Femmes', count: quickCounts.female },
+                {
+                  key: 'double_filiere',
+                  label: 'Double filière',
+                  count: quickCounts.double_filiere,
+                },
                 { key: 'no_cin', label: 'Sans CIN', count: quickCounts.no_cin },
                 { key: 'anomalies', label: 'À vérifier', count: quickCounts.anomalies },
               ] as const
@@ -844,17 +869,32 @@ export function AccueilView({
                     active
                       ? chip.key === 'anomalies'
                         ? 'bg-amber-600 text-white border-amber-600'
-                        : 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        : chip.key === 'double_filiere'
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-slate-900 text-white border-slate-900'
+                      : chip.key === 'double_filiere' && chip.count > 0
+                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
                   {chip.key === 'anomalies' && chip.count > 0 && !active && (
                     <AlertTriangle className="w-3 h-3 text-amber-600" />
                   )}
+                  {chip.key === 'double_filiere' && (
+                    <Layers
+                      className={`w-3 h-3 ${
+                        active ? 'text-white' : 'text-indigo-600'
+                      }`}
+                    />
+                  )}
                   <span>{chip.label}</span>
                   <span
                     className={`font-mono tabular-nums text-[10px] ${
-                      active ? 'text-white/80' : 'text-slate-400'
+                      active
+                        ? 'text-white/80'
+                        : chip.key === 'double_filiere' && chip.count > 0
+                          ? 'text-indigo-600'
+                          : 'text-slate-400'
                     }`}
                   >
                     {chip.count}
@@ -1082,6 +1122,15 @@ export function AccueilView({
                           </span>
                           {row.parcours !== '— Aucun —' && (
                             <span className="text-slate-500">· {row.parcours}</span>
+                          )}
+                          {isDoubleFiliereInscription(doubleFiliereCounts, row) && (
+                            <span
+                              title={`Étudiant inscrit dans ${doubleFiliereCounts.get(`${row.idEtudiant}:${row.idAnnee}`)} filières en ${row.annee}`}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 rounded"
+                            >
+                              <Layers className="w-2.5 h-2.5" />
+                              Double filière
+                            </span>
                           )}
                         </div>
 
@@ -1338,20 +1387,31 @@ export function AccueilView({
                           )}
                         </td>
                         <td className="px-3 py-2 font-semibold text-slate-900 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setDetailStudentId(row.idEtudiant)}
-                            className="text-left hover:text-blue-700 hover:underline inline-flex items-center gap-2"
-                          >
-                            {row.photo && (
-                              <img
-                                src={row.photo}
-                                alt={`Photo de ${row.nom}`}
-                                className="w-6 h-6 rounded-full object-cover object-top border border-slate-200 shrink-0"
-                              />
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setDetailStudentId(row.idEtudiant)}
+                              className="text-left hover:text-blue-700 hover:underline inline-flex items-center gap-2"
+                            >
+                              {row.photo && (
+                                <img
+                                  src={row.photo}
+                                  alt={`Photo de ${row.nom}`}
+                                  className="w-6 h-6 rounded-full object-cover object-top border border-slate-200 shrink-0"
+                                />
+                              )}
+                              <span>{row.nom}</span>
+                            </button>
+                            {isDoubleFiliereInscription(doubleFiliereCounts, row) && (
+                              <span
+                                title={`Inscrit(e) dans ${doubleFiliereCounts.get(`${row.idEtudiant}:${row.idAnnee}`)} filières en ${row.annee} (même fiche étudiant)`}
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 rounded"
+                              >
+                                <Layers className="w-2.5 h-2.5" />
+                                Double filière
+                              </span>
                             )}
-                            <span>{row.nom}</span>
-                          </button>
+                          </div>
                         </td>
                         <td className="px-3 py-2 text-slate-700 whitespace-nowrap">
                           <button
