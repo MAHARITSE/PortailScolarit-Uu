@@ -5084,6 +5084,9 @@ export {
 } from './excelPhotoHelper';
 
 export {
+  SERVER_HEARTBEAT_TIMEOUT_MS,
+  SERVER_MONITOR_INTERVAL_MS,
+  checkWampServerConnection,
   clearLegacyBrowserDbCache,
   createBlankDatabase,
   describeRemoteDbDiff,
@@ -5091,6 +5094,7 @@ export {
   fetchWampBootstrap,
   fetchWampRevision,
   isWampMySqlMode,
+  probeWampServerAvailability,
   resolveWampApiUrls,
   saveWampSetting,
   saveWampStudentPhoto,
@@ -5101,6 +5105,7 @@ export type {
   WampBootstrapPayload,
   WampBootstrapSettings,
   WampMySqlServerInfo,
+  WampServerProbeResult,
   WampSettingKey,
   WampSyncResult,
 } from './wampMySqlClient';

@@ -8,6 +8,18 @@ declare const __WAMP_MYSQL_MODE__: boolean | undefined;
 
 const LEGACY_DB_STORAGE_KEY = 'portail_scolarite_uu_db_v1';
 
+/** Intervalle de surveillance continue de la connexion serveur (ms). */
+export const SERVER_MONITOR_INTERVAL_MS = 3000;
+/** Délai maximal d'attente pour une sonde de disponibilité serveur (ms). */
+export const SERVER_HEARTBEAT_TIMEOUT_MS = 4000;
+const SERVER_BOOTSTRAP_TIMEOUT_MS = 10000;
+const SERVER_WRITE_TIMEOUT_MS = 15000;
+
+export interface WampServerProbeResult {
+  ok: boolean;
+  revision?: string;
+}
+
 export interface WampMySqlServerInfo {
   engine: string;
   version: string;
@@ -123,29 +135,48 @@ interface JsonFetchOutcome {
 
 async function fetchJsonOnce(
   url: string,
-  init: RequestInit
+  init: RequestInit,
+  timeoutMs = SERVER_BOOTSTRAP_TIMEOUT_MS
 ): Promise<JsonFetchOutcome> {
-  const response = await fetch(url, {
-    ...init,
-    cache: 'no-store',
-    headers: {
-      Accept: 'application/json',
-      ...(init.headers ?? {}),
-    },
-  });
-  const rawText = await response.text();
-  let data: Record<string, unknown> | null = null;
-  if (rawText.trim() !== '') {
-    try {
-      const parsed = JSON.parse(rawText);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        data = parsed as Record<string, unknown>;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('Connexion réseau indisponible.');
+  }
+
+  const controller =
+    typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId =
+    controller && timeoutMs > 0
+      ? globalThis.setTimeout(() => controller.abort(), timeoutMs)
+      : null;
+
+  try {
+    const response = await fetch(url, {
+      ...init,
+      cache: 'no-store',
+      signal: controller ? controller.signal : init.signal,
+      headers: {
+        Accept: 'application/json',
+        ...(init.headers ?? {}),
+      },
+    });
+    const rawText = await response.text();
+    let data: Record<string, unknown> | null = null;
+    if (rawText.trim() !== '') {
+      try {
+        const parsed = JSON.parse(rawText);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          data = parsed as Record<string, unknown>;
+        }
+      } catch {
+        data = null;
       }
-    } catch {
-      data = null;
+    }
+    return { ok: response.ok, status: response.status, data, rawText };
+  } finally {
+    if (timeoutId !== null) {
+      globalThis.clearTimeout(timeoutId);
     }
   }
-  return { ok: response.ok, status: response.status, data, rawText };
 }
 
 function buildDiagnosticError(outcome: JsonFetchOutcome): string {
@@ -160,12 +191,13 @@ function buildDiagnosticError(outcome: JsonFetchOutcome): string {
 
 async function requestWampApi(
   route: string,
-  init: RequestInit
+  init: RequestInit,
+  timeoutMs = SERVER_BOOTSTRAP_TIMEOUT_MS
 ): Promise<Record<string, unknown>> {
   const [primaryUrl, fallbackUrl] = resolveWampApiUrls(route);
   let outcome: JsonFetchOutcome;
   try {
-    outcome = await fetchJsonOnce(primaryUrl, init);
+    outcome = await fetchJsonOnce(primaryUrl, init, timeoutMs);
   } catch {
     throw new Error('Impossible de joindre le service de données.');
   }
@@ -173,7 +205,7 @@ async function requestWampApi(
   // Repli automatique vers la route directe si la réécriture d'URL est désactivée
   if (outcome.status === 404 && !outcome.data) {
     try {
-      outcome = await fetchJsonOnce(fallbackUrl, init);
+      outcome = await fetchJsonOnce(fallbackUrl, init, timeoutMs);
     } catch {
       throw new Error('Impossible de joindre le service de données.');
     }
@@ -244,20 +276,69 @@ export async function fetchWampBootstrap(): Promise<WampBootstrapPayload> {
 }
 
 /**
- * Interroge l'empreinte légère de révision MySQL (`GET /api/version`, < 1 ms)
+ * Interroge l'empreinte légère de révision (`GET /api/version`, < 1 ms)
  * afin de détecter automatiquement les changements effectués depuis un autre
- * poste ou téléphone sur le réseau local sans recharger manuellement la page.
+ * poste ou téléphone sur le réseau local et vérifier que le serveur répond.
  */
-export async function fetchWampRevision(): Promise<string> {
-  const data = await requestWampApi('/api/version', { method: 'GET' });
-  return typeof data.revision === 'string' ? data.revision : '';
+export async function fetchWampRevision(
+  timeoutMs = SERVER_HEARTBEAT_TIMEOUT_MS
+): Promise<string> {
+  const data = await requestWampApi('/api/version', { method: 'GET' }, timeoutMs);
+  if (data.ok !== true || typeof data.revision !== 'string') {
+    throw new Error('Réponse de disponibilité serveur invalide.');
+  }
+  return data.revision;
 }
 
 /**
- * Enregistre ou supprime uniquement la photo d'un étudiant dans MySQL
+ * Sonde unique vérifiant que la partie serveur et la base de données répondent.
+ * Ne lève jamais d'exception : renvoie `{ ok: true, revision }` ou `{ ok: false }`.
+ */
+export async function checkWampServerConnection(
+  timeoutMs = SERVER_HEARTBEAT_TIMEOUT_MS
+): Promise<WampServerProbeResult> {
+  try {
+    const revision = await fetchWampRevision(timeoutMs);
+    return { ok: true, revision };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * Sonde de disponibilité tolérant un bref micro-aléa réseau (1 nouvelle tentative
+ * rapide) mais verrouillant immédiatement si le navigateur est hors-ligne ou si
+ * le serveur reste injoignable.
+ */
+export async function probeWampServerAvailability(options?: {
+  retries?: number;
+  retryDelayMs?: number;
+  timeoutMs?: number;
+}): Promise<WampServerProbeResult> {
+  const retries = options?.retries ?? 1;
+  const retryDelayMs = options?.retryDelayMs ?? 600;
+  const timeoutMs = options?.timeoutMs ?? SERVER_HEARTBEAT_TIMEOUT_MS;
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { ok: false };
+    }
+    const res = await checkWampServerConnection(timeoutMs);
+    if (res.ok) {
+      return res;
+    }
+    if (attempt < retries && retryDelayMs > 0) {
+      await new Promise<void>((resolve) =>
+        globalThis.setTimeout(resolve, retryDelayMs)
+      );
+    }
+  }
+  return { ok: false };
+}
+
+/**
+ * Enregistre ou supprime uniquement la photo d'un étudiant
  * (`POST` / `DELETE /api/students/{id}/photo`) sans réécrire toute la base.
- * Idéal sur téléphone mobile (envoi ultra-rapide de ~20-50 Ko, aucun conflit
- * avec les modifications simultanées faites sur un ordinateur).
  */
 export async function saveWampStudentPhoto(
   studentId: number,
@@ -266,14 +347,22 @@ export async function saveWampStudentPhoto(
   const cleaned = dataUrl.trim();
   try {
     const data = cleaned
-      ? await requestWampApi(`/api/students/${studentId}/photo`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dataUrl: cleaned }),
-        })
-      : await requestWampApi(`/api/students/${studentId}/photo`, {
-          method: 'DELETE',
-        });
+      ? await requestWampApi(
+          `/api/students/${studentId}/photo`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dataUrl: cleaned }),
+          },
+          SERVER_WRITE_TIMEOUT_MS
+        )
+      : await requestWampApi(
+          `/api/students/${studentId}/photo`,
+          {
+            method: 'DELETE',
+          },
+          SERVER_WRITE_TIMEOUT_MS
+        );
     const server = data._meta ? parseServerMeta(data._meta) : undefined;
     return {
       ok: true,
@@ -402,11 +491,15 @@ export async function syncWampDatabase(
   database: ScolariteDatabase
 ): Promise<WampSyncResult> {
   try {
-    const data = await requestWampApi('/api/database', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ database }),
-    });
+    const data = await requestWampApi(
+      '/api/database',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ database }),
+      },
+      SERVER_WRITE_TIMEOUT_MS
+    );
     const server = data._meta ? parseServerMeta(data._meta) : undefined;
     return {
       ok: true,

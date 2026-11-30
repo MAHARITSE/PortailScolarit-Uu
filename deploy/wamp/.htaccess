@@ -15,15 +15,15 @@ DirectoryIndex index.html
   Require all denied
 </FilesMatch>
 
-# Masque les signatures techniques et évite le cache figé sur index.html
+# Masque les signatures techniques et évite le cache figé sur index.html / indisponible.html / sw.js
 <IfModule mod_headers.c>
   Header always unset X-Powered-By
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
-  <Files "index.html">
+  <FilesMatch "^(index\.html|indisponible\.html|sw\.js)$">
     Header set Cache-Control "no-cache, must-revalidate"
-  </Files>
+  </FilesMatch>
 </IfModule>
 
 <IfModule mod_rewrite.c>
