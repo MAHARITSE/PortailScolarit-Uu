@@ -1,6 +1,10 @@
 import * as XLSX from 'xlsx';
 import seedDataRaw from '../data/seedData.json';
 import {
+  buildStudentsExcelBuffer,
+  extractExcelSheetPhotos,
+} from './excelPhotoHelper';
+import {
   StudentIdentityCandidate,
   StudentIdentityIndex,
   StudentMatchReason,
@@ -1051,30 +1055,26 @@ export function auditDatabase(
   };
 }
 
-/** Construit le rapport d'audit au format CSV (séparateur « ; », BOM UTF-8). */
-export function buildAuditReportCsv(audit: DatabaseAuditReport): string {
-  const headers = [
-    'Catégorie',
-    'Détail',
-    'ID étudiant',
-    'NOM',
-    'PRÉNOMS',
-    'Date de naissance',
-    'Téléphone',
-    'CIN',
-  ];
-  const rows: string[][] = [];
+/** Construit les lignes structurées du rapport d'audit qualité (pour export Excel). */
+export function buildAuditReportRows(
+  audit: DatabaseAuditReport
+): Record<string, string>[] {
+  const rows: Record<string, string>[] = [];
 
-  const studentRow = (category: string, detail: string, e: Etudiant) => [
-    category,
-    detail,
-    String(e.id),
-    e.nom,
-    e.prenom,
-    formatDateFR(e.dateNaissance),
-    e.telephone,
-    e.numeroCin,
-  ];
+  const studentRow = (
+    category: string,
+    detail: string,
+    e: Etudiant
+  ): Record<string, string> => ({
+    Catégorie: category,
+    Détail: detail,
+    'ID étudiant': String(e.id),
+    NOM: e.nom,
+    PRÉNOMS: e.prenom,
+    'Date de naissance': formatDateFR(e.dateNaissance),
+    Téléphone: e.telephone,
+    CIN: e.numeroCin,
+  });
 
   for (const group of audit.duplicateStudents) {
     for (const e of group.etudiants) {
@@ -1100,67 +1100,83 @@ export function buildAuditReportCsv(audit: DatabaseAuditReport): string {
     rows.push(studentRow('Téléphone manquant', '', e));
   }
   for (const dup of audit.duplicateReferences) {
-    rows.push([
-      'Référence dupliquée',
-      `${dup.value} (${dup.annee}) — inscriptions ${dup.inscriptionIds.join(', ')}`,
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-    ]);
+    rows.push({
+      Catégorie: 'Référence dupliquée',
+      Détail: `${dup.value} (${dup.annee}) — inscriptions ${dup.inscriptionIds.join(', ')}`,
+      'ID étudiant': '',
+      NOM: '',
+      PRÉNOMS: '',
+      'Date de naissance': '',
+      Téléphone: '',
+      CIN: '',
+    });
   }
   for (const dup of audit.duplicateNumInscriptions) {
-    rows.push([
-      'N° inscription dupliqué',
-      `${dup.value} (${dup.annee}) — inscriptions ${dup.inscriptionIds.join(', ')}`,
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-    ]);
+    rows.push({
+      Catégorie: 'N° inscription dupliqué',
+      Détail: `${dup.value} (${dup.annee}) — inscriptions ${dup.inscriptionIds.join(', ')}`,
+      'ID étudiant': '',
+      NOM: '',
+      PRÉNOMS: '',
+      'Date de naissance': '',
+      Téléphone: '',
+      CIN: '',
+    });
   }
   for (const ins of audit.orphanInscriptions) {
-    rows.push([
-      'Inscription orpheline',
-      `#${ins.id} (étudiant #${ins.idEtudiant})`,
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-    ]);
+    rows.push({
+      Catégorie: 'Inscription orpheline',
+      Détail: `#${ins.id} (étudiant #${ins.idEtudiant})`,
+      'ID étudiant': '',
+      NOM: '',
+      PRÉNOMS: '',
+      'Date de naissance': '',
+      Téléphone: '',
+      CIN: '',
+    });
   }
 
-  const escape = (value: string) => `"${(value ?? '').replace(/"/g, '""')}"`;
-  return (
-    '\uFEFF' +
-    [headers, ...rows].map((row) => row.map(escape).join(';')).join('\r\n')
-  );
+  return rows;
 }
 
-export function exportAuditReportToCsv(
+export function exportAuditReportToXlsx(
   audit: DatabaseAuditReport,
   anneeLabel?: string
 ): void {
-  const blob = new Blob([buildAuditReportCsv(audit)], {
-    type: 'text/csv;charset=utf-8;',
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
+  const rows = buildAuditReportRows(audit);
+  const ws =
+    rows.length > 0
+      ? XLSX.utils.json_to_sheet(rows)
+      : XLSX.utils.aoa_to_sheet([
+          [
+            'Catégorie',
+            'Détail',
+            'ID étudiant',
+            'NOM',
+            'PRÉNOMS',
+            'Date de naissance',
+            'Téléphone',
+            'CIN',
+          ],
+        ]);
+  ws['!cols'] = [
+    { wch: 24 },
+    { wch: 40 },
+    { wch: 14 },
+    { wch: 22 },
+    { wch: 26 },
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 18 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Audit');
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, '0');
   const mm = String(now.getMonth() + 1).padStart(2, '0');
   const yy = String(now.getFullYear()).slice(-2);
   const suffix = (anneeLabel || 'Toutes').replace(/[^a-zA-Z0-9_-]/g, '_');
-  a.href = url;
-  a.download = `Audit qualite donnees ${suffix} du ${dd}-${mm}-${yy}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  XLSX.writeFile(wb, `Audit qualite donnees ${suffix} du ${dd}-${mm}-${yy}.xlsx`);
 }
 
 /* ------------------------------------------------------------------ */
@@ -3720,116 +3736,9 @@ export function exportInscriptionsToXlsx(
   rows: EnrichedInscription[],
   anneeLabel: string
 ): void {
-  const exportRows = rows.map((r) => ({
-    'N° de référence': r.reference,
-    'N° inscription pédagogique': r.numInscriptionPedagogique,
-    'N° inscription administrative': r.numInscription,
-    Nom: r.nom,
-    Prénom: r.prenom,
-    'Date de naissance': formatDateFR(r.dateNaissance),
-    'Lieu de naissance': r.lieuNaissance,
-    Sexe: r.sexe,
-    CIN: r.numeroCin,
-    'Date de délivrance': formatDateFR(r.dateCin),
-    'Lieu de délivrance': r.lieuDelivrance,
-    Téléphone: r.telephone,
-    'Adresse exacte': r.adresse,
-    'E-mail': r.email,
-    'Nom de Père': r.nomPere,
-    'Nom de Mère': r.nomMere,
-    Nationalité: r.nationalite,
-    'Faculté/Institut': r.faculte,
-    Domaine: r.domaine,
-    Mention: r.mention,
-    Parcours: r.parcours === '— Aucun —' ? '' : r.parcours,
-    Grade: r.grade,
-    Niveau: r.niveau,
-    'Année Universitaire': r.annee,
-  }));
-
-  const ws = XLSX.utils.json_to_sheet(exportRows);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Etudiants');
-  const now = new Date();
-  const dd = String(now.getDate()).padStart(2, '0');
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const yy = String(now.getFullYear()).slice(-2);
-  const safeAnnee = (anneeLabel || 'Tous').replace(/[^a-zA-Z0-9_-]/g, '_');
-  XLSX.writeFile(wb, `Export Etudiant Année ${safeAnnee} du ${dd}-${mm}-${yy}.xlsx`);
-}
-
-export function exportInscriptionsToCsv(
-  rows: EnrichedInscription[],
-  anneeLabel: string
-): void {
-  const headers = [
-    'N° de référence',
-    'N° inscription pédagogique',
-    'N° inscription administrative',
-    'Nom',
-    'Prénom',
-    'Date de naissance',
-    'Lieu de naissance',
-    'Sexe',
-    'CIN',
-    'Date de délivrance',
-    'Lieu de délivrance',
-    'Téléphone',
-    'Adresse exacte',
-    'E-mail',
-    'Nom de Père',
-    'Nom de Mère',
-    'Nationalité',
-    'Faculté/Institut',
-    'Domaine',
-    'Mention',
-    'Parcours',
-    'Grade',
-    'Niveau',
-    'Année Universitaire',
-  ];
-
-  const escapeCsv = (val: string) => {
-    const clean = (val ?? '').replace(/"/g, '""');
-    return `"${clean}"`;
-  };
-
-  const lines = [
-    headers.map(escapeCsv).join(';'),
-    ...rows.map((r) =>
-      [
-        r.reference,
-        r.numInscriptionPedagogique,
-        r.numInscription,
-        r.nom,
-        r.prenom,
-        formatDateFR(r.dateNaissance),
-        r.lieuNaissance,
-        r.sexe,
-        r.numeroCin,
-        formatDateFR(r.dateCin),
-        r.lieuDelivrance,
-        r.telephone,
-        r.adresse,
-        r.email,
-        r.nomPere,
-        r.nomMere,
-        r.nationalite,
-        r.faculte,
-        r.domaine,
-        r.mention,
-        r.parcours === '— Aucun —' ? '' : r.parcours,
-        r.grade,
-        r.niveau,
-        r.annee,
-      ]
-        .map(escapeCsv)
-        .join(';')
-    ),
-  ];
-
-  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
-    type: 'text/csv;charset=utf-8;',
+  const bytes = buildStudentsExcelBuffer(rows, formatDateFR);
+  const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -3839,7 +3748,7 @@ export function exportInscriptionsToCsv(
   const yy = String(now.getFullYear()).slice(-2);
   const safeAnnee = (anneeLabel || 'Tous').replace(/[^a-zA-Z0-9_-]/g, '_');
   a.href = url;
-  a.download = `Export Etudiant Année ${safeAnnee} du ${dd}-${mm}-${yy}.csv`;
+  a.download = `Export Etudiant Année ${safeAnnee} du ${dd}-${mm}-${yy}.xlsx`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -3859,6 +3768,7 @@ export interface ExcelImportFieldInfo {
 
 /** Les 23 informations complètes d'un étudiant reconnues lors de l'importation Excel. */
 export const EXCEL_IMPORT_FIELDS: ExcelImportFieldInfo[] = [
+  { key: 'photo', label: 'Photo' },
   { key: 'reference', label: 'N° de référence' },
   { key: 'numInscriptionPedagogique', label: 'N° inscription pédagogique' },
   { key: 'numInscription', label: 'N° inscription administrative' },
@@ -3910,6 +3820,8 @@ export interface ParsedExcelRow {
   niveau: string;
   parcours: string;
   annee: string;
+  /** Photo d'identité intégrée dans la ligne Excel (colonne Photo) */
+  photo?: string;
   valid: boolean;
   status: ExcelRowStatus;
   matchedEtudiantId?: number;
@@ -3968,6 +3880,14 @@ function normalizeHeaderKey(header: unknown): string {
 }
 
 const HEADER_ALIASES: Record<string, string> = {
+  // Photo d'identité
+  photo: 'photo',
+  photo_identite: 'photo',
+  photo_d_identite: 'photo',
+  photo_etudiant: 'photo',
+  image: 'photo',
+  portrait: 'photo',
+
   // N° de référence
   ref: 'reference',
   reference: 'reference',
@@ -4248,6 +4168,10 @@ export function parseExcelWorkbook(
   if (rawRows.length <= 1) return [];
 
   const { colIndex } = resolveExcelColumnMap(rawRows);
+  const embeddedPhotos = extractExcelSheetPhotos(buffer, targetSheet);
+  const startSheetRow = sheet['!ref']
+    ? XLSX.utils.decode_range(sheet['!ref']).s.r
+    : 0;
 
   // Index unifié multi-années (CIN, matricule conservé sur 5-10 ans, identité
   // insensible aux accents + naissance ou filiation) pour détecter automatiquement
@@ -4510,6 +4434,14 @@ export function parseExcelWorkbook(
       );
     }
 
+    const cellPhotoRaw = cell('photo');
+    const embeddedPhoto = embeddedPhotos.get(startSheetRow + i);
+    const photo =
+      embeddedPhoto ||
+      (/^data:image\/[a-z0-9.+-]+;base64,/i.test(cellPhotoRaw)
+        ? cellPhotoRaw
+        : undefined);
+
     parsed.push({
       rowIndex: i + 1,
       reference: cell('reference'),
@@ -4536,6 +4468,7 @@ export function parseExcelWorkbook(
       niveau,
       parcours,
       annee,
+      ...(photo ? { photo } : {}),
       valid: missing.length === 0,
       status,
       matchedEtudiantId,
@@ -4853,10 +4786,14 @@ export function commitExcelImport(
         lieuDelivrance: r.lieuDelivrance,
         nomPere: r.nomPere,
         nomMere: r.nomMere,
+        photo: r.photo,
       });
       studentIndex.enrichRecord(studentId, candidate, ann.annee);
 
       if (mode === 'update_student') {
+        if (r.photo) {
+          existingStudent.photo = r.photo;
+        }
         if (existingSameFiliere) {
           if (r.numInscription) existingSameFiliere.numInscription = r.numInscription;
           if (r.numInscriptionPedagogique)
@@ -4892,6 +4829,7 @@ export function commitExcelImport(
         nationalite: normalizeNationalite(r.nationalite),
         nomPere: r.nomPere,
         nomMere: r.nomMere,
+        ...(r.photo ? { photo: r.photo } : {}),
       };
       next.etudiants.push(newEtudiant);
       studentById.set(newEtudiant.id, newEtudiant);
@@ -5035,6 +4973,7 @@ export function verifyCertificateQuery(
 export function downloadExcelTemplate(): void {
   const sampleRows = [
     {
+      Photo: '',
       'N° de référence': '250001',
       'N° inscription pédagogique': 'PED-2025-0001',
       'N° inscription administrative': '000001',
@@ -5061,6 +5000,7 @@ export function downloadExcelTemplate(): void {
     },
   ];
   const ws = XLSX.utils.json_to_sheet(sampleRows);
+  ws['!cols'] = [{ wch: 11 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Modele_Import');
   XLSX.writeFile(wb, 'Modele_Importation_Scolarite_Uu.xlsx');
@@ -5137,6 +5077,11 @@ export type {
   MultiYearConsolidationResult,
   StudentMatchReason,
 } from './studentDeduplication';
+
+export {
+  buildStudentsExcelBuffer,
+  extractExcelSheetPhotos,
+} from './excelPhotoHelper';
 
 export {
   clearLegacyBrowserDbCache,

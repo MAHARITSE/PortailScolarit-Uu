@@ -31,7 +31,6 @@ import {
   buildDoubleFiliereCountMap,
   buildNiveauFilterOptions,
   enrichInscriptions,
-  exportInscriptionsToCsv,
   exportInscriptionsToXlsx,
   formatDateFR,
   getBirthdateAnomalyReason,
@@ -741,17 +740,9 @@ export function AccueilView({
               </button>
               <button
                 type="button"
-                onClick={() => exportInscriptionsToCsv(filteredRows, effectiveAnnee)}
-                disabled={filteredRows.length === 0}
-                className="px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5" />
-                CSV
-              </button>
-              <button
-                type="button"
                 onClick={() => exportInscriptionsToXlsx(filteredRows, effectiveAnnee)}
                 disabled={filteredRows.length === 0}
+                title="Exporter en Excel (.xlsx) avec les photos d'identité intégrées dans la colonne Photo"
                 className="px-2.5 sm:px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />

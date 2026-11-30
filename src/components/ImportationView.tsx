@@ -103,7 +103,6 @@ export function ImportationView({
     niveau: '',
     annee: anneeActive || '',
   });
-  const [importReport, setImportReport] = useState<string | null>(null);
   const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
 
   // Recalcule l'aperçu si l'utilisateur ajuste les valeurs par défaut (si vide)
@@ -131,7 +130,6 @@ export function ImportationView({
       setHeaderInspection(inspection);
       setRows(parsed);
       setStatusFilter('ALL');
-      setImportReport(null);
     } finally {
       setLoadingMessage(null);
       e.target.value = '';
@@ -147,7 +145,6 @@ export function ImportationView({
       setHeaderInspection(inspectExcelHeaders(fileBuffer, sheet));
       setRows(parseExcelWorkbook(fileBuffer, sheet, db, importDefaults));
       setStatusFilter('ALL');
-      setImportReport(null);
     } finally {
       setLoadingMessage(null);
     }
@@ -201,50 +198,12 @@ export function ImportationView({
     try {
       await nextAnimationFrame();
       const result = commitExcelImport(db, rows, duplicateMode);
-      const details: string[] = [];
-      if (result.reinscriptionCount > 0) {
-        details.push(
-          `${result.reinscriptionCount} réinscription(s) multi-années rattachée(s) sans doublon`
-        );
-      }
-      if (result.doubleFiliereCount > 0) {
-        details.push(
-          `${result.doubleFiliereCount} double(s) filière(s) sur fiche existante`
-        );
-      }
-      const refParts: string[] = [];
-      if (result.createdReferentials.facultes > 0) {
-        refParts.push(`${result.createdReferentials.facultes} faculté(s)`);
-      }
-      if (result.createdReferentials.domaines > 0) {
-        refParts.push(`${result.createdReferentials.domaines} domaine(s)`);
-      }
-      if (result.createdReferentials.mentions > 0) {
-        refParts.push(
-          `${result.createdReferentials.mentions} filière(s)/mention(s)`
-        );
-      }
-      if (result.createdReferentials.parcours > 0) {
-        refParts.push(`${result.createdReferentials.parcours} parcours`);
-      }
-      if (result.createdReferentials.niveaux > 0) {
-        refParts.push(`${result.createdReferentials.niveaux} niveau(x)`);
-      }
-      if (result.createdReferentials.annees > 0) {
-        refParts.push(`${result.createdReferentials.annees} année(s)`);
-      }
-      const detailText = details.length > 0 ? ` (dont ${details.join(', ')})` : '';
-      const refText =
-        refParts.length > 0
-          ? ` Référentiels créés automatiquement : ${refParts.join(', ')}.`
-          : '';
-      const msg = `Import terminé : ${result.importedCount} inscription(s) créée(s)${detailText}, ${result.updatedCount} mise(s) à jour, ${result.skippedCount} doublon(s)/erreur(s) ignoré(s).${refText}`;
-      onUpdateDb(result.nextDb, msg);
-      setImportReport(msg);
+      onUpdateDb(result.nextDb);
       setRows([]);
       setHeaderInspection(null);
       setFileBuffer(null);
       setSheetNames([]);
+      setFileName('');
     } finally {
       setLoadingMessage(null);
     }
@@ -276,10 +235,10 @@ export function ImportationView({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-semibold text-slate-900 font-display">
-                Importation Excel / CSV
+                Importation Excel
               </h2>
               <p className="text-xs text-slate-500">
-                Support multi-feuilles, détection automatique des 23 champs et cohérence multi-années (5–10 ans) anti-doublons par CIN, matricule, identité et filiation
+                Support multi-feuilles, détection automatique des colonnes (y compris les photos intégrées dans la colonne Photo) et cohérence multi-années (5–10 ans) anti-doublons
               </p>
             </div>
           </div>
@@ -290,7 +249,7 @@ export function ImportationView({
             className="w-full sm:w-auto justify-center px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
           >
             <Download className="w-4 h-4 shrink-0" />
-            Télécharger le modèle Excel (23 colonnes)
+            Télécharger le modèle Excel ({EXCEL_IMPORT_FIELDS.length} colonnes)
           </button>
         </div>
 
@@ -312,7 +271,7 @@ export function ImportationView({
           <p className="text-sm font-medium text-slate-700 break-words">
             {fileName
               ? `Fichier chargé : ${fileName}`
-              : 'Cliquez pour sélectionner un fichier .xlsx, .xls ou .csv'}
+              : 'Cliquez pour sélectionner un fichier Excel (.xlsx ou .xls)'}
           </p>
           <p className="text-[11px] sm:text-xs text-slate-500 mt-1.5 max-w-4xl mx-auto leading-relaxed">
             Colonnes reconnues ({EXCEL_IMPORT_FIELDS.length}) :{' '}
@@ -320,18 +279,11 @@ export function ImportationView({
           </p>
           <input
             type="file"
-            accept=".xlsx,.xls,.csv"
+            accept=".xlsx,.xls"
             onChange={handleFileChange}
             className="hidden"
           />
         </label>
-
-        {importReport && (
-          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-md text-xs text-emerald-800 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{importReport}</span>
-          </div>
-        )}
 
         {/* Detected Columns Summary */}
         {headerInspection && rows.length > 0 && (
@@ -761,19 +713,28 @@ export function ImportationView({
                   )}
                 </div>
 
-                <div>
-                  <p className="font-semibold text-slate-900 break-words">
-                    {r.nom} {r.prenom}{' '}
-                    <span className="font-mono font-normal text-slate-500">
-                      ({r.sexe})
-                    </span>
-                  </p>
-                  {(r.dateNaissance || r.lieuNaissance) && (
-                    <p className="text-[11px] text-slate-500">
-                      Né(e) {r.dateNaissance ? formatDateFR(r.dateNaissance) : '—'}
-                      {r.lieuNaissance ? ` à ${r.lieuNaissance}` : ''}
-                    </p>
+                <div className="flex items-start gap-2.5">
+                  {r.photo && (
+                    <img
+                      src={r.photo}
+                      alt={`Photo ${r.nom}`}
+                      className="w-9 h-12 rounded object-cover object-top border border-slate-200 shrink-0"
+                    />
                   )}
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900 break-words">
+                      {r.nom} {r.prenom}{' '}
+                      <span className="font-mono font-normal text-slate-500">
+                        ({r.sexe})
+                      </span>
+                    </p>
+                    {(r.dateNaissance || r.lieuNaissance) && (
+                      <p className="text-[11px] text-slate-500">
+                        Né(e) {r.dateNaissance ? formatDateFR(r.dateNaissance) : '—'}
+                        {r.lieuNaissance ? ` à ${r.lieuNaissance}` : ''}
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-mono text-slate-700">
@@ -893,15 +854,26 @@ export function ImportationView({
                       )}
                     </td>
                     <td className="py-2.5 px-3">
-                      <div className="font-semibold text-slate-900">
-                        {r.nom} {r.prenom}
-                      </div>
-                      {(r.dateNaissance || r.lieuNaissance) && (
-                        <div className="text-[11px] text-slate-500">
-                          {r.dateNaissance ? formatDateFR(r.dateNaissance) : '—'}
-                          {r.lieuNaissance ? ` à ${r.lieuNaissance}` : ''}
+                      <div className="flex items-start gap-2">
+                        {r.photo && (
+                          <img
+                            src={r.photo}
+                            alt={`Photo ${r.nom}`}
+                            className="w-8 h-10 rounded object-cover object-top border border-slate-200 shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900">
+                            {r.nom} {r.prenom}
+                          </div>
+                          {(r.dateNaissance || r.lieuNaissance) && (
+                            <div className="text-[11px] text-slate-500">
+                              {r.dateNaissance ? formatDateFR(r.dateNaissance) : '—'}
+                              {r.lieuNaissance ? ` à ${r.lieuNaissance}` : ''}
+                            </div>
+                          )}
                         </div>
-                      )}
+                      </div>
                     </td>
                     <td className="py-2.5 px-3 font-mono">{r.sexe}</td>
                     <td className="py-2.5 px-3 text-slate-600 text-[11px] space-y-0.5">

@@ -387,17 +387,15 @@ export function serializeDatabaseToSql(
 
   const headerLines = isYearScope
     ? `-- =====================================================================
---  Portail Scolarité Uu — Sauvegarde d'année scolaire MySQL / WampServer (.sql)
+--  Portail Scolarité Uu — Sauvegarde d'année scolaire (.sql)
 --  Portail-Scolarite-Backup-Scope: annee
 --  Portail-Scolarite-Annee: ${anneeLabel}
 --  Générée le : ${timestamp} UTC
---  Compatible : MySQL 8.0+ / MariaDB / phpMyAdmin (WAMP) & Portail Scolarité Uu
 --  Contenu    : Année ${anneeLabel} — ${db.etudiants.length} étudiant(s), ${db.inscriptions.length} inscription(s), ${photoRows.length} photo(s)
 -- =====================================================================`
     : `-- =====================================================================
---  Portail Scolarité Uu — Sauvegarde complète MySQL / WampServer (.sql)
+--  Portail Scolarité Uu — Sauvegarde complète (.sql)
 --  Générée le : ${timestamp} UTC
---  Compatible : MySQL 8.0+ / MariaDB / phpMyAdmin (WAMP) & Portail Scolarité Uu
 --  Contenu    : ${db.etudiants.length} étudiant(s), ${db.inscriptions.length} inscription(s), ${photoRows.length} photo(s)
 -- =====================================================================`;
 

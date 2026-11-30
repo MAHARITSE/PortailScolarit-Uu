@@ -7,13 +7,11 @@ import {
   Download,
   HardDrive,
   RotateCcw,
-  Server,
   ShieldAlert,
   Trash2,
   Upload,
 } from 'lucide-react';
 import {
-  WampMySqlServerInfo,
   analyzeSqlImport,
   applySqlImport,
   buildAcademicYearBackup,
@@ -42,7 +40,7 @@ import { LoadingWaitModal, nextAnimationFrame } from './LoadingWaitModal';
 interface SauvegardeViewProps {
   db: ScolariteDatabase;
   anneeActive?: string;
-  wampServer?: WampMySqlServerInfo | null;
+  serverConnected?: boolean;
   onUpdateDb: (nextDb: ScolariteDatabase, toastMessage?: string) => void;
 }
 
@@ -76,7 +74,7 @@ function formatArchiveDate(iso: string): string {
 export function SauvegardeView({
   db,
   anneeActive,
-  wampServer = null,
+  serverConnected = false,
   onUpdateDb,
 }: SauvegardeViewProps) {
   const [statusMessage, setStatusMessage] = useState<{
@@ -151,14 +149,8 @@ export function SauvegardeView({
 
       if (isJson) {
         const restored = importDatabaseJson(text);
-        onUpdateDb(
-          restored,
-          `Base restaurée depuis ${file.name} (${restored.etudiants.length} étudiants, ${restored.inscriptions.length} inscriptions).`
-        );
-        setStatusMessage({
-          type: 'success',
-          text: `Restauration réussie depuis ${file.name} (${restored.etudiants.length} étudiants, ${restored.inscriptions.length} inscriptions).`,
-        });
+        onUpdateDb(restored);
+        setStatusMessage(null);
         return;
       }
 
@@ -246,16 +238,10 @@ export function SauvegardeView({
         sizeKB: payload.sizeKB,
         sql: payload.sql,
       };
-      const savedLocally = await saveYearBackupArchive(archive);
+      await saveYearBackupArchive(archive);
       downloadSqlFile(payload.sql, payload.fileName);
       await refreshArchives();
-
-      setStatusMessage({
-        type: 'success',
-        text: savedLocally
-          ? `Sauvegarde de l'année ${payload.annee.annee} téléchargée (${payload.fileName}) et ajoutée aux archives restaurables (${payload.inscriptionsCount} inscription(s), ${payload.etudiantsCount} étudiant(s)).`
-          : `Sauvegarde de l'année ${payload.annee.annee} téléchargée (${payload.fileName}, ${payload.inscriptionsCount} inscription(s), ${payload.etudiantsCount} étudiant(s)).`,
-      });
+      setStatusMessage(null);
     } catch (err) {
       setStatusMessage({
         type: 'error',
@@ -299,7 +285,7 @@ export function SauvegardeView({
           sizeKB: payload.sizeKB,
           sql: payload.sql,
         };
-        const savedLocally = await saveYearBackupArchive(archive);
+        await saveYearBackupArchive(archive);
         downloadSqlFile(payload.sql, payload.fileName);
 
         await nextAnimationFrame();
@@ -307,16 +293,8 @@ export function SauvegardeView({
         const deleted = deleteAcademicYear(db, action.anneeId);
         await refreshArchives();
 
-        const sharedNote =
-          deleted.keptSharedEtudiants > 0
-            ? `, ${deleted.keptSharedEtudiants} étudiant(s) inscrit(s) dans d'autres années conservé(s)`
-            : '';
-        const archiveNote = savedLocally
-          ? ' et conservée dans les archives ci-dessous'
-          : '';
-        const msg = `Année ${deleted.deletedAnnee.annee} supprimée (${deleted.removedInscriptions} inscription(s), ${deleted.removedEtudiants} étudiant(s) exclusif(s)${sharedNote}). Sauvegarde créée (${payload.fileName})${archiveNote} pour restauration ultérieure.`;
-        onUpdateDb(deleted.nextDb, msg);
-        setStatusMessage({ type: 'success', text: msg });
+        onUpdateDb(deleted.nextDb);
+        setStatusMessage(null);
       } catch (err) {
         setStatusMessage({
           type: 'error',
@@ -339,45 +317,8 @@ export function SauvegardeView({
       try {
         await nextAnimationFrame();
         const res = applySqlImport(db, sqlText, mode);
-        const yearsText =
-          res.restoredAnneeLabels.length > 0
-            ? res.restoredAnneeLabels.join(', ')
-            : '—';
-
-        let msg: string;
-        if (mode === 'merge_deduplicate') {
-          const parts: string[] = [
-            `+${res.addedInscriptions} inscription(s)`,
-            `+${res.addedEtudiants} nouveau(x) étudiant(s)`,
-          ];
-          if (res.matchedEtudiants > 0) {
-            parts.push(
-              `${res.matchedEtudiants} étudiant(s) existant(s) rattaché(s) sans doublon`
-            );
-          }
-          if (res.skippedDuplicateInscriptions > 0) {
-            parts.push(
-              `${res.skippedDuplicateInscriptions} doublon(s) d'inscription ignoré(s)`
-            );
-          }
-          if (res.consolidatedIntraFileStudents > 0) {
-            parts.push(
-              `${res.consolidatedIntraFileStudents} doublon(s) multi-années consolidé(s)`
-            );
-          }
-          msg = `Importation SQL fusionnée depuis ${preview.fileName} (années : ${yearsText}) : ${parts.join(', ')}.`;
-        } else if (mode === 'replace_deduplicate') {
-          const dedupNote =
-            res.consolidatedIntraFileStudents > 0
-              ? ` (${res.consolidatedIntraFileStudents} doublon(s) étudiant(s) multi-années consolidé(s), ${res.consolidatedIntraFileInscriptions} doublon(s) d'inscription retiré(s))`
-              : '';
-          msg = `Base restaurée et dédoublonnée depuis ${preview.fileName} (${res.nextDb.etudiants.length} étudiants, ${res.nextDb.inscriptions.length} inscriptions)${dedupNote}.`;
-        } else {
-          msg = `Base restaurée à l'identique depuis ${preview.fileName} (${res.nextDb.etudiants.length} étudiants, ${res.nextDb.inscriptions.length} inscriptions).`;
-        }
-
-        onUpdateDb(res.nextDb, msg);
-        setStatusMessage({ type: 'success', text: msg });
+        onUpdateDb(res.nextDb);
+        setStatusMessage(null);
       } catch (err) {
         setStatusMessage({
           type: 'error',
@@ -400,21 +341,8 @@ export function SauvegardeView({
       try {
         await nextAnimationFrame();
         const result = restoreAcademicYearSql(db, archive.sql);
-        const notes: string[] = [];
-        if (result.matchedEtudiants > 0) {
-          notes.push(
-            `${result.matchedEtudiants} étudiant(s) existant(s) rattaché(s) sans doublon`
-          );
-        }
-        if (result.skippedDuplicateInscriptions > 0) {
-          notes.push(
-            `${result.skippedDuplicateInscriptions} inscription(s) déjà présente(s) ignorée(s)`
-          );
-        }
-        const extraNote = notes.length > 0 ? ` (${notes.join(', ')})` : '';
-        const msg = `Année scolaire ${archive.annee} restaurée (+${result.addedInscriptions} inscription(s), +${result.addedEtudiants} étudiant(s))${extraNote}. Les autres années restent intactes.`;
-        onUpdateDb(result.nextDb, msg);
-        setStatusMessage({ type: 'success', text: msg });
+        onUpdateDb(result.nextDb);
+        setStatusMessage(null);
       } catch (err) {
         setStatusMessage({
           type: 'error',
@@ -433,10 +361,7 @@ export function SauvegardeView({
       const { archive } = action;
       await deleteYearBackupArchive(archive.id);
       await refreshArchives();
-      setStatusMessage({
-        type: 'success',
-        text: `Archive locale de l'année ${archive.annee} retirée du navigateur (le fichier ${archive.fileName} téléchargé reste utilisable sur votre ordinateur).`,
-      });
+      setStatusMessage(null);
       return;
     }
   };
@@ -459,37 +384,23 @@ export function SauvegardeView({
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`p-2 rounded-lg shrink-0 ${
-                wampServer
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : 'bg-blue-50 text-blue-700'
-              }`}
-            >
-              {wampServer ? (
-                <Server className="w-5 h-5" />
-              ) : (
-                <HardDrive className="w-5 h-5" />
-              )}
+            <div className="p-2 rounded-lg shrink-0 bg-blue-50 text-blue-700">
+              <HardDrive className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-semibold text-slate-900 font-display">
-                {wampServer
-                  ? 'Sauvegarde, Restauration & Base MySQL (WAMP)'
-                  : 'Sauvegarde, Restauration & Stockage Local'}
+                Sauvegarde &amp; Restauration
               </h2>
               <p className="text-xs text-slate-500">
-                {wampServer
-                  ? `Serveur ${wampServer.engine} ${wampServer.version} (${wampServer.host}:${wampServer.port}) · Base ${wampServer.database}`
-                  : 'Export SQL complet ou par année scolaire (compatible WampServer / MySQL / phpMyAdmin)'}
+                Export et restauration complète ou par année scolaire (.sql)
               </p>
             </div>
           </div>
 
-          {wampServer ? (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-full">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              MySQL connecté · {storageKB.toLocaleString('fr-FR')} Ko
+          {serverConnected ? (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-full">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              {storageKB.toLocaleString('fr-FR')} Ko
             </div>
           ) : (
             <div className="text-left sm:text-right text-xs">
@@ -505,7 +416,7 @@ export function SauvegardeView({
           )}
         </div>
 
-        {!wampServer && (
+        {!serverConnected && (
           <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
             <div
               className={`h-full rounded-full transition-all ${quotaColor}`}
@@ -541,7 +452,7 @@ export function SauvegardeView({
           </div>
         </div>
 
-        {!wampServer && storagePercent >= 80 && (
+        {!serverConnected && storagePercent >= 80 && (
           <div className="p-3 bg-amber-50 border border-amber-200 rounded text-xs text-amber-800 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>
@@ -578,8 +489,8 @@ export function SauvegardeView({
           </h3>
           <p className="text-xs text-slate-600 leading-relaxed">
             Télécharge l&apos;intégralité des 8 tables relationnelles (et les
-            photos d&apos;identité en binaire) dans un fichier SQL horodaté,
-            prêt à être importé dans WampServer / MySQL / phpMyAdmin.
+            photos d&apos;identité en binaire) dans un fichier d&apos;archive
+            SQL horodaté.
           </p>
           <button
             type="button"
@@ -596,8 +507,8 @@ export function SauvegardeView({
             2. Importer / Restaurer depuis un fichier (.sql)
           </h3>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Analyse automatiquement le fichier SQL (sauvegarde complète, archive
-            d&apos;année ou dump phpMyAdmin) avec{' '}
+            Analyse automatiquement le fichier SQL (sauvegarde complète ou
+            archive d&apos;année) avec{' '}
             <strong className="font-semibold text-slate-800">
               détection automatique des doublons multi-années (5 à 10 ans)
             </strong>{' '}

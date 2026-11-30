@@ -43,7 +43,8 @@ import {
   STANDARD_FIELD_DEFINITIONS,
   auditDatabase,
   batchReinscribe,
-  buildAuditReportCsv,
+  buildAuditReportRows,
+  buildStudentsExcelBuffer,
   DEFAULT_CERTIFICATE_PHRASE,
   buildCertificateQrPayload,
   buildCertificateVariables,
@@ -59,6 +60,7 @@ import {
   createAcademicYear,
   createHomonymFormDefaults,
   enrichInscriptions,
+  extractExcelSheetPhotos,
   findDuplicateFiliereInscription,
   formatCinDisplay,
   formatCinMask,
@@ -1107,21 +1109,13 @@ describe('Typographie du corps du certificat', () => {
   });
 });
 
-describe('Rapport d’audit exportable', () => {
-  it('produit un CSV complet (BOM UTF-8, séparateur « ; », une ligne par anomalie)', () => {
+describe('Rapport d’audit exportable (Excel)', () => {
+  it('produit les lignes structurées complètes (une ligne par anomalie, sans CSV)', () => {
     const db = getSeedDatabase();
     const audit = auditDatabase(db, new Date('2026-11-27T00:00:00Z'));
-    const csv = buildAuditReportCsv(audit);
-
-    assert.ok(csv.startsWith('\uFEFF'));
-    const lines = csv.split('\r\n');
-    // Le BOM précède la première cellule
-    assert.ok(
-      lines[0].includes('"Catégorie";"Détail";"ID étudiant";"NOM";"PRÉNOMS"')
-    );
+    const rows = buildAuditReportRows(audit);
 
     const expectedRows =
-      1 +
       audit.duplicateStudents.reduce((n, g) => n + g.etudiants.length, 0) +
       audit.suspiciousBirthdates.length +
       audit.nonStandardSex.length +
@@ -1130,13 +1124,14 @@ describe('Rapport d’audit exportable', () => {
       audit.duplicateReferences.length +
       audit.duplicateNumInscriptions.length +
       audit.orphanInscriptions.length;
-    assert.equal(lines.length, expectedRows);
+    assert.equal(rows.length, expectedRows);
 
-    assert.ok(csv.includes('"Doublon étudiant"'));
-    assert.ok(csv.includes('"Date de naissance"'));
-    assert.ok(csv.includes('"Code sexe non standard"'));
-    assert.ok(csv.includes('"CIN manquant"'));
-    assert.ok(csv.includes('"Téléphone manquant"'));
+    const categories = new Set(rows.map((r) => r['Catégorie']));
+    assert.ok(categories.has('Doublon étudiant'));
+    assert.ok(categories.has('Date de naissance'));
+    assert.ok(categories.has('Code sexe non standard'));
+    assert.ok(categories.has('CIN manquant'));
+    assert.ok(categories.has('Téléphone manquant'));
   });
 });
 
@@ -2324,14 +2319,14 @@ describe('Paquet de déploiement WAMP', () => {
     assert.doesNotMatch(schemaNoComments, /INSERT\s+(?:IGNORE\s+)?INTO\s+`?inscription`?/i);
     assert.doesNotMatch(schemaNoComments, /INSERT\s+(?:IGNORE\s+)?INTO\s+`?student_photo`?/i);
 
-    // Le bundle compilé deploy/wamp/ embarque le mode MySQL forcé
+    // Le bundle compilé deploy/wamp/ embarque le mode serveur forcé sans exposer WAMP/MySQL dans l'interface
     const html = fs.readFileSync(path.join(deploy, 'index.html'), 'utf8');
     const jsMatch = html.match(/\.\/(assets\/index-[^"']+\.js)/);
     assert.ok(jsMatch, 'deploy/wamp/index.html doit référencer le bundle JS');
     const bundle = fs.readFileSync(path.join(deploy, jsMatch[1]), 'utf8');
     assert.match(bundle, /\/api\/bootstrap/);
     assert.match(bundle, /\/api\/database/);
-    assert.match(bundle, /Connexion au serveur MySQL/);
+    assert.doesNotMatch(bundle, /WampServer|phpMyAdmin|Serveur MySQL|Connexion au serveur MySQL|MySQL connecté|Synchro MySQL/i);
   });
 
   it('en mode WAMP MySQL forcé, loadDatabase() démarre vide (0 étudiant) et le client exige MySQL avec repli sans mod_rewrite', async () => {
@@ -2408,7 +2403,12 @@ describe('Paquet de déploiement WAMP', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         )) as typeof fetch;
 
-      await assert.rejects(() => fetchWampBootstrap(), /MySQL/i);
+      await assert.rejects(() => fetchWampBootstrap(), (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.match(err.message, /incompatible/i);
+        assert.doesNotMatch(err.message, /wamp|mysql|mariadb|phpmyadmin|apache|php/i);
+        return true;
+      });
 
       // Cas 3 : synchronisation vers /api/database
       let syncedPayload: string | null = null;
@@ -4130,6 +4130,160 @@ describe('Recadrage de photo d’identité (format 3:4, zoom, remontée & rotati
       'down'
     );
     assert.ok(lowered.offsetY > lifted.offsetY);
+  });
+});
+
+describe('Export & import Excel avec photos intégrées dans la colonne Photo (sans CSV)', () => {
+  it('intègre réellement les photos dans la colonne Photo (.xlsx OOXML valide) et les réimporte sans perte', () => {
+    const base = getSeedDatabase();
+    const tinyJpeg =
+      'data:image/jpeg;base64,' +
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]).toString('base64');
+    const tinyPng =
+      'data:image/png;base64,' +
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x00]).toString('base64');
+
+    const enriched = enrichInscriptions(base).slice(0, 3);
+    enriched[0] = { ...enriched[0], photo: tinyJpeg };
+    enriched[1] = { ...enriched[1], photo: '' };
+    enriched[2] = { ...enriched[2], photo: tinyPng };
+
+    const xlsxBytes = buildStudentsExcelBuffer(enriched, formatDateFR);
+    const arrayBuf = xlsxBytes.buffer.slice(
+      xlsxBytes.byteOffset,
+      xlsxBytes.byteOffset + xlsxBytes.byteLength
+    ) as ArrayBuffer;
+
+    // 1. Vérifie la structure OOXML interne (médias, drawing, rels, ordre ECMA-376)
+    const CFB = (XLSX as unknown as { CFB?: typeof XLSX.CFB; default?: { CFB?: typeof XLSX.CFB } }).CFB
+      ?? (XLSX as unknown as { default?: { CFB?: typeof XLSX.CFB } }).default!.CFB!;
+    const cfb = CFB.read(xlsxBytes, { type: 'array' });
+    assert.ok(CFB.find(cfb, '/xl/media/image1.jpg'));
+    assert.ok(CFB.find(cfb, '/xl/media/image2.png'));
+    const drawingXml = Buffer.from(
+      CFB.find(cfb, '/xl/drawings/drawing1.xml').content
+    ).toString('utf8');
+    assert.ok(drawingXml.includes('<xdr:col>0</xdr:col>'));
+    assert.ok(drawingXml.includes('<xdr:row>1</xdr:row>')); // ligne 2 Excel (étudiant 0)
+    assert.ok(drawingXml.includes('<xdr:row>3</xdr:row>')); // ligne 4 Excel (étudiant 2)
+    assert.ok(!drawingXml.includes('<xdr:row>2</xdr:row>')); // étudiant 1 sans photo
+
+    const sheetXml = Buffer.from(
+      CFB.find(cfb, '/xl/worksheets/sheet1.xml').content
+    ).toString('utf8');
+    const drawingPos = sheetXml.indexOf('<drawing r:id="');
+    const ignoredPos = sheetXml.indexOf('</ignoredErrors>');
+    assert.ok(drawingPos > 0);
+    if (ignoredPos > 0) {
+      assert.ok(
+        drawingPos > ignoredPos,
+        '<drawing> doit apparaître après </ignoredErrors> (ordre strict ECMA-376)'
+      );
+    }
+
+    const contentTypes = Buffer.from(
+      CFB.find(cfb, '/[Content_Types].xml').content
+    ).toString('utf8');
+    assert.ok(contentTypes.includes('/xl/drawings/drawing1.xml'));
+
+    // 2. Vérifie l'extraction directe des photos par ligne
+    const extracted = extractExcelSheetPhotos(arrayBuf, 'Etudiants');
+    assert.equal(extracted.get(1), tinyJpeg);
+    assert.equal(extracted.has(2), false);
+    assert.equal(extracted.get(3), tinyPng);
+
+    // 3. Vérifie le round-trip complet Export Excel -> Import Excel sur base vide
+    const emptyDb = createEmptyDatabase();
+    const parsed = parseExcelWorkbook(arrayBuf, 'Etudiants', emptyDb);
+    assert.equal(parsed.length, 3);
+    assert.equal(parsed[0].photo, tinyJpeg);
+    assert.equal(parsed[1].photo, undefined);
+    assert.equal(parsed[2].photo, tinyPng);
+
+    const imported = commitExcelImport(emptyDb, parsed, 'skip_existing_inscription');
+    assert.equal(imported.importedCount, 3);
+    assert.equal(imported.nextDb.etudiants[0].photo, tinyJpeg);
+    assert.equal(imported.nextDb.etudiants[1].photo, undefined);
+    assert.equal(imported.nextDb.etudiants[2].photo, tinyPng);
+  });
+
+  it("ne contient plus aucune option d'import/export CSV dans le code source", () => {
+    const walk = (dir: string): string[] => {
+      const files: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) files.push(...walk(full));
+        else if (/\.(ts|tsx)$/.test(entry.name)) files.push(full);
+      }
+      return files;
+    };
+    const srcFiles = walk(path.resolve('src'));
+    for (const file of srcFiles) {
+      const content = fs.readFileSync(file, 'utf8');
+      assert.equal(
+        /\bcsv\b|\.csv/i.test(content),
+        false,
+        `Référence CSV inattendue dans ${file}`
+      );
+    }
+  });
+});
+
+describe('Mode silencieux (sans notifications de changement) & masquage WAMP/MySQL dans l’interface', () => {
+  it('ne déclenche aucune notification toast de succès lors des ajouts, modifications ou synchronisations', () => {
+    const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+    assert.equal(
+      /pushToast\(\s*['"]success['"]/.test(appSrc),
+      false,
+      'App.tsx ne doit déclencher aucun toast de succès lors des changements/ajouts/modifications'
+    );
+  });
+
+  it("n'affiche nulle part WAMP, MySQL, phpMyAdmin, MariaDB ou Apache dans l'interface utilisateur ni dans les erreurs API", () => {
+    const uiFiles = [
+      path.resolve('src/App.tsx'),
+      path.resolve('index.html'),
+      ...fs
+        .readdirSync(path.resolve('src/components'))
+        .filter((f) => /\.(ts|tsx)$/.test(f))
+        .map((f) => path.resolve('src/components', f)),
+    ];
+
+    // Vérifie les textes JSX et chaînes littérales affichables dans l'UI
+    const forbiddenVisible = /\b(WampServer|WAMP|MySQL|phpMyAdmin|MariaDB|Apache)\b/i;
+    for (const file of uiFiles) {
+      const src = fs.readFileSync(file, 'utf8');
+      const stringLiterals =
+        src.match(/'[^'\n\\]*(?:\\.[^'\n\\]*)*'|"[^"\n\\]*(?:\\.[^"\n\\]*)*"|`[^`\n\\]*(?:\\.[^`\n\\]*)*`/g) ??
+        [];
+      for (const lit of stringLiterals) {
+        assert.equal(
+          forbiddenVisible.test(lit),
+          false,
+          `Texte technique exposé (${lit}) dans ${file}`
+        );
+      }
+      const jsxTagRe = /<[A-Za-z][A-Za-z0-9.]*(?:\s[^<>]*)?>([^<>{}]+)<\//g;
+      let jsxMatch: RegExpExecArray | null;
+      while ((jsxMatch = jsxTagRe.exec(src)) !== null) {
+        const text = jsxMatch[1];
+        assert.equal(
+          forbiddenVisible.test(text),
+          false,
+          `Texte JSX technique exposé (${text.trim()}) dans ${file}`
+        );
+      }
+    }
+
+    // Vérifie le durcissement anti-fingerprinting de l'API PHP
+    const php = fs.readFileSync(path.resolve('deploy/wamp/api/index.php'), 'utf8');
+    assert.ok(php.includes("header_remove('X-Powered-By')"));
+    assert.ok(php.includes("header('X-Content-Type-Options: nosniff')"));
+    assert.equal(
+      /fail\([^;]*(WampServer|phpMyAdmin|getMessage\(\))/.test(php),
+      false,
+      "deploy/wamp/api/index.php ne doit jamais renvoyer WampServer, phpMyAdmin ou getMessage() dans fail()"
+    );
   });
 });
 
