@@ -29,16 +29,18 @@ deploy/wamp/
 
 ## 2. Architecture
 
-L'application est **100 % front-end** (React) : ses données vivent aujourd'hui
-dans le `localStorage` de chaque navigateur. Le dossier unifié `deploy/wamp/`
-regroupe à la fois le build autonome prêt à servir et le paquet serveur :
+Le paquet unifié `deploy/wamp/` **force l'utilisation du serveur MySQL** comme
+unique source de données (aucun repli sur `localStorage`, aucun jeu de
+démonstration de 727 étudiants) : au premier démarrage, la base des étudiants
+est **vide (0 étudiant, 0 inscription)** et chaque création, modification ou
+importation Excel/SQL est enregistrée directement dans MySQL :
 
 ```
 Apache (WAMP) — DocumentRoot → deploy/wamp/
-  ├── /              → index.html + assets/ (front React compilé, chemins ./)
-  └── /api/index.php → API PHP (PDO)
+  ├── /              → index.html + assets/ (front React compilé en mode MySQL forcé)
+  └── /api/index.php → API PHP (PDO, vérifie MySQL et refuse MariaDB)
                             │
-                            └──→ MySQL 8  (base portail_scolarite)
+                            └──→ MySQL 8  (base portail_scolarite, vide au départ)
                                    ├── etudiant / inscription / ...
                                    └── student_photo (JPEG en MEDIUMBLOB)
 ```
@@ -69,12 +71,12 @@ WAMP démarre Apache et MySQL automatiquement (icône **verte**).
 
 Vérifier la version de MySQL : icône WAMP → *MySQL* → *Version*.
 
-> **Si votre WAMP ne propose que MariaDB**, l'application fonctionne à
-> l'identique : le schéma, l'API et les scripts sont compatibles avec les
-> deux moteurs (PDO utilise le même driver `mysql:`), et `MEDIUMBLOB` a le
-> même comportement. MySQL 8 est le moteur de référence choisi ici.
-> Installez MySQL séparément (<https://dev.mysql.com/downloads/installer/>)
-> si vous voulez MySQL absolument.
+> **Serveur MySQL obligatoire (MariaDB refusé)** : la partie WAMP vérifie
+> automatiquement le moteur SQL (`require_mysql => true`). Si MariaDB écoute
+> sur le port 3306, l'API refuse la connexion et indique comment activer
+> **MySQL** dans WampServer (icône WAMP → *Paramètres Wamp* → *Autoriser
+> MySQL* et basculer MySQL sur le port 3306, ou indiquer le port MySQL dans
+> `api/config.php`).
 
 
 ---
@@ -276,7 +278,7 @@ Puis exécuter `scripts/verifier-restauration.sql` dans phpMyAdmin : les compteu
 |---|---|---|
 | **Authentification** | ❌ Aucune : l'API est ouverte sur le réseau local | À traiter **avant** toute exposition hors LAN (jeton, puis comptes et rôles) |
 | HTTPS | ❌ HTTP simple | `localStorage` fonctionne en HTTP, mais la **prise de photo par caméra** exige HTTPS (certificat auto-signé suffisant sur LAN) |
-| Front-end | Continue d'écrire dans `localStorage` | Le passage complet à l'API demande de remplacer `database.ts` par des appels `fetch` |
+| Front-end WAMP | **Connecté directement à MySQL** via `/api/bootstrap` et `/api/database` (base vide au démarrage) | Aucun repli sur `localStorage` ni données de démo |
 | WAMP | Outil de **développement** | Au-delà de 2-3 ans, migrer vers Linux (Debian/Ubuntu) + paquets système |
 | MySQL 8.4 LTS | Premier support jusqu'en **avril 2029**, étendu **avril 2032** | Planifier la montée de version majeure en 2029 |
 | Volumétrie photos | ~48 Ko/étudiant → **20 000 étudiants ≈ 1 Go** | Confortable ; surveiller avec la requête de volumétrie fournie |

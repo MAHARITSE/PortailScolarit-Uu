@@ -78,6 +78,7 @@ import {
   consolidateMultiYearDuplicates,
   deleteAcademicYear,
   detectSqlBackupMetadata,
+  fetchWampBootstrap,
   getAcademicYearSummary,
   getStudentLastInscription,
   getVisibleCardFrontFields,
@@ -86,13 +87,17 @@ import {
   importDatabaseJson,
   importDatabaseSql,
   isDoubleFiliereInscription,
+  isWampMySqlMode,
   inspectExcelHeaders,
   isEmptyDocumentValue,
   listAcademicYearSummaries,
+  loadDatabase,
   loadDocumentTemplates,
   migrateCardPrintDefaults,
   mergeDocumentTemplate,
   mergeDuplicateStudents,
+  setWampMySqlModeOverride,
+  syncWampDatabase,
   loadActiveAnnee,
   renderCertificateBody,
   restoreAcademicYearSql,
@@ -2278,6 +2283,149 @@ describe('Paquet de déploiement WAMP', () => {
     assert.doesNotMatch(api, /\bnumero_certificat\b|\bnumeroCertificat\b/i);
     assert.doesNotMatch(api, /\bdate_delivrance\b|\bdateDelivrance\b/i);
     assert.doesNotMatch(api, /\bcertificate_token\b|\bcertificateToken\b/i);
+  });
+
+  it('force le serveur MySQL (refuse MariaDB) et garde la base initiale des étudiants vide dans deploy/wamp/', () => {
+    const configExample = fs.readFileSync(
+      path.join(deploy, 'api', 'config.example.php'),
+      'utf8'
+    );
+    assert.match(configExample, /'driver'\s*=>\s*'mysql'/);
+    assert.match(configExample, /'require_mysql'\s*=>\s*true/);
+    assert.match(configExample, /'auto_init_schema'\s*=>\s*true/);
+
+    const api = fs.readFileSync(path.join(deploy, 'api', 'index.php'), 'utf8');
+    assert.match(api, /MARIADB_REJECTED/);
+    assert.match(api, /\/api\/health/);
+    assert.match(api, /\/api\/bootstrap/);
+    assert.match(api, /\/api\/database/);
+    assert.match(api, /\/api\/settings\//);
+    assert.match(api, /\$_GET\['route'\]/);
+
+    // Le schéma WAMP ne doit insérer aucun étudiant ni aucune inscription (base étudiants vide)
+    const schemaNoComments = fs
+      .readFileSync(path.join(deploy, 'schema.sql'), 'utf8')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('--'))
+      .join('\n');
+    assert.doesNotMatch(schemaNoComments, /INSERT\s+(?:IGNORE\s+)?INTO\s+`?etudiant`?/i);
+    assert.doesNotMatch(schemaNoComments, /INSERT\s+(?:IGNORE\s+)?INTO\s+`?inscription`?/i);
+    assert.doesNotMatch(schemaNoComments, /INSERT\s+(?:IGNORE\s+)?INTO\s+`?student_photo`?/i);
+
+    // Le bundle compilé deploy/wamp/ embarque le mode MySQL forcé
+    const html = fs.readFileSync(path.join(deploy, 'index.html'), 'utf8');
+    const jsMatch = html.match(/\.\/(assets\/index-[^"']+\.js)/);
+    assert.ok(jsMatch, 'deploy/wamp/index.html doit référencer le bundle JS');
+    const bundle = fs.readFileSync(path.join(deploy, jsMatch[1]), 'utf8');
+    assert.match(bundle, /\/api\/bootstrap/);
+    assert.match(bundle, /\/api\/database/);
+    assert.match(bundle, /Connexion au serveur MySQL/);
+  });
+
+  it('en mode WAMP MySQL forcé, loadDatabase() démarre vide (0 étudiant) et le client exige MySQL avec repli sans mod_rewrite', async () => {
+    const origFetch = globalThis.fetch;
+    try {
+      setWampMySqlModeOverride(true);
+      assert.equal(isWampMySqlMode(), true);
+
+      // Jamais les 727 étudiants de démonstration en mode WAMP
+      const initial = loadDatabase();
+      assert.equal(initial.etudiants.length, 0);
+      assert.equal(initial.inscriptions.length, 0);
+      assert.equal(initial.annees.length, 0);
+
+      // Cas 1 : Apache sans mod_rewrite (404 HTML sur ./api/bootstrap) -> repli ./api/index.php?route=... avec base MySQL vide
+      const calledUrls: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        calledUrls.push(url);
+        if (!url.includes('index.php')) {
+          return new Response('<html>404 Not Found</html>', { status: 404 });
+        }
+        return new Response(
+          JSON.stringify({
+            annees: [],
+            facultes: [],
+            domaines: [],
+            mentions: [],
+            niveaux: [],
+            parcours: [],
+            etudiants: [],
+            inscriptions: [],
+            settings: {},
+            _meta: {
+              engine: 'MySQL',
+              version: '8.4.0',
+              host: '127.0.0.1',
+              port: '3306',
+              database: 'portail_scolarite',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as typeof fetch;
+
+      const boot = await fetchWampBootstrap();
+      assert.equal(calledUrls.length, 2);
+      assert.match(calledUrls[1], /api\/index\.php\?route=%2Fapi%2Fbootstrap/);
+      assert.equal(boot.server.engine, 'MySQL');
+      assert.equal(boot.server.version, '8.4.0');
+      assert.equal(boot.database.etudiants.length, 0);
+      assert.equal(boot.database.inscriptions.length, 0);
+
+      // Cas 2 : un serveur MariaDB est refusé côté client aussi
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            annees: [],
+            facultes: [],
+            domaines: [],
+            mentions: [],
+            niveaux: [],
+            parcours: [],
+            etudiants: [],
+            inscriptions: [],
+            _meta: {
+              engine: 'MySQL',
+              version: '11.3.2-MariaDB',
+              host: '127.0.0.1',
+              port: '3306',
+              database: 'portail_scolarite',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      await assert.rejects(() => fetchWampBootstrap(), /MySQL/i);
+
+      // Cas 3 : synchronisation vers /api/database
+      let syncedPayload: string | null = null;
+      globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        syncedPayload = typeof init?.body === 'string' ? init.body : null;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            _meta: {
+              engine: 'MySQL',
+              version: '8.4.0',
+              host: '127.0.0.1',
+              port: '3306',
+              database: 'portail_scolarite',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as typeof fetch;
+
+      const syncRes = await syncWampDatabase(initial);
+      assert.equal(syncRes.ok, true);
+      assert.ok(syncedPayload);
+      const parsedBody = JSON.parse(syncedPayload) as { database: { etudiants: unknown[] } };
+      assert.equal(parsedBody.database.etudiants.length, 0);
+    } finally {
+      globalThis.fetch = origFetch;
+      setWampMySqlModeOverride(null);
+    }
   });
 });
 

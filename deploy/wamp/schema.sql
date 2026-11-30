@@ -1,8 +1,11 @@
 -- =====================================================================
 --  Portail Scolarité Uu — schéma MySQL 8 (WAMP)
 -- ---------------------------------------------------------------------
---  Cible : MySQL 8.0+ (LTS 8.4 recommandée). Le script est aussi
---  compatible MariaDB, mais MySQL est le moteur de référence du projet.
+--  Serveur REQUIS : MySQL 8.0+ (LTS 8.4 recommandée).
+--  La version WAMP force l'utilisation de MySQL (MariaDB est refusé par
+--  l'API `api/index.php` via `require_mysql => true`).
+--  Base initiale VIDE : 0 étudiant, 0 inscription, 0 photo (aucune
+--  donnée de démonstration préremplie).
 --  Encodage : utf8mb4 partout (noms malgaches, apostrophes, accents).
 --
 --  Principes de conception (voir guides/DEPLOIEMENT-WAMP.md) :

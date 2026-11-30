@@ -9,6 +9,12 @@ import {
   normalizeIdentityText,
 } from './studentDeduplication';
 import {
+  WampBootstrapSettings,
+  createBlankDatabase,
+  isWampMySqlMode,
+  saveWampSetting,
+} from './wampMySqlClient';
+import {
   AnneeUniversitaire,
   BirthdateAnomaly,
   BreakdownItem,
@@ -119,6 +125,11 @@ function stripLegacyCertificateFields(db: ScolariteDatabase): ScolariteDatabase 
 }
 
 export function loadDatabase(): ScolariteDatabase {
+  // En mode WAMP (build deploy/wamp/), MySQL est l'unique source de données
+  // et la base initiale est vide (jamais les 727 étudiants de démonstration).
+  if (isWampMySqlMode()) {
+    return createBlankDatabase();
+  }
   try {
     if (typeof localStorage === 'undefined') {
       return getSeedDatabase();
@@ -152,6 +163,11 @@ export function loadDatabase(): ScolariteDatabase {
 }
 
 export function saveDatabase(db: ScolariteDatabase): SaveResult {
+  // En mode WAMP, la persistance passe directement par MySQL (/api/database) :
+  // on n'écrit jamais la base dans localStorage (pas de limite 5 Mo navigateur).
+  if (isWampMySqlMode()) {
+    return { ok: true };
+  }
   try {
     if (typeof localStorage === 'undefined') {
       return { ok: true };
@@ -220,10 +236,41 @@ export function loadActiveAnnee(annees: { annee: string }[]): string {
 
 export function saveActiveAnnee(annee: string): void {
   try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(ACTIVE_ANNEE_KEY, annee);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ACTIVE_ANNEE_KEY, annee);
+    }
   } catch {
     // ignore preference persistence errors
+  }
+  if (isWampMySqlMode()) {
+    void saveWampSetting('active_annee', { annee });
+  }
+}
+
+/**
+ * Hydrate les réglages applicatifs (année active, certificats, modèles)
+ * renvoyés par MySQL au démarrage en mode WAMP.
+ */
+export function hydrateWampSettings(settings: WampBootstrapSettings): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (typeof settings.activeAnnee === 'string' && settings.activeAnnee.trim() !== '') {
+      localStorage.setItem(ACTIVE_ANNEE_KEY, settings.activeAnnee);
+    }
+    if (settings.certificateSettings) {
+      localStorage.setItem(
+        CERT_SETTINGS_KEY,
+        JSON.stringify(settings.certificateSettings)
+      );
+    }
+    if (settings.documentTemplates) {
+      localStorage.setItem(
+        DOC_TEMPLATES_KEY,
+        JSON.stringify(settings.documentTemplates)
+      );
+    }
+  } catch {
+    // ignore preference cache errors
   }
 }
 
@@ -253,10 +300,14 @@ export function loadCertificateSettings(): CertificateSettings {
 
 export function saveCertificateSettings(settings: CertificateSettings): void {
   try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(CERT_SETTINGS_KEY, JSON.stringify(settings));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CERT_SETTINGS_KEY, JSON.stringify(settings));
+    }
   } catch {
     // ignore preference persistence errors
+  }
+  if (isWampMySqlMode()) {
+    void saveWampSetting('certificate_settings', settings);
   }
 }
 
@@ -1972,10 +2023,14 @@ export function loadDocumentTemplates(): DocumentTemplates {
 
 export function saveDocumentTemplates(templates: DocumentTemplates): void {
   try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(DOC_TEMPLATES_KEY, JSON.stringify(templates));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(DOC_TEMPLATES_KEY, JSON.stringify(templates));
+    }
   } catch {
     // ignore preference persistence errors
+  }
+  if (isWampMySqlMode()) {
+    void saveWampSetting('document_templates', templates);
   }
 }
 
@@ -4399,4 +4454,22 @@ export type {
   MultiYearConsolidationResult,
   StudentMatchReason,
 } from './studentDeduplication';
+
+export {
+  clearLegacyBrowserDbCache,
+  createBlankDatabase,
+  fetchWampBootstrap,
+  isWampMySqlMode,
+  resolveWampApiUrls,
+  saveWampSetting,
+  setWampMySqlModeOverride,
+  syncWampDatabase,
+} from './wampMySqlClient';
+export type {
+  WampBootstrapPayload,
+  WampBootstrapSettings,
+  WampMySqlServerInfo,
+  WampSettingKey,
+  WampSyncResult,
+} from './wampMySqlClient';
 
