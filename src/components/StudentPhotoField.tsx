@@ -8,6 +8,8 @@ interface StudentPhotoFieldProps {
   onChange: (nextDataUrl: string) => void;
   disabled?: boolean;
   compact?: boolean;
+  required?: boolean;
+  invalid?: boolean;
 }
 
 export function StudentPhotoField({
@@ -16,6 +18,8 @@ export function StudentPhotoField({
   onChange,
   disabled = false,
   compact = false,
+  required = false,
+  invalid = false,
 }: StudentPhotoFieldProps) {
   const [busy, setBusy] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -73,7 +77,9 @@ export function StudentPhotoField({
       className={`rounded-lg border transition-colors ${
         dragActive
           ? 'border-blue-400 bg-blue-50/70'
-          : 'border-slate-200 bg-slate-50/70'
+          : invalid && !value
+            ? 'border-red-400 bg-red-50/40 ring-2 ring-red-500/15'
+            : 'border-slate-200 bg-slate-50/70'
       } ${compact ? 'p-3' : 'p-3.5 sm:p-4'}`}
     >
       <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
@@ -118,6 +124,7 @@ export function StudentPhotoField({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-slate-800">
               Photo d&apos;identité de l&apos;étudiant
+              {required && <span className="text-red-600"> *</span>}
             </span>
             {value && (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">

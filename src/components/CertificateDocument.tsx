@@ -56,8 +56,6 @@ interface CertificateDocumentProps {
   scale?: number;
   /** Multiplicateur du QR code pour rester lisible en impression réduite */
   qrBoost?: number;
-  /** Jeton forcé (certificat en cours d'émission) */
-  token?: string;
   /** Masque l'en-tête institutionnel (éditeur pleine page) */
   hideHeader?: boolean;
   /** Masque le pied de page (éditeur pleine page) */
@@ -138,7 +136,6 @@ export function CertificateDocument({
   template,
   scale = 1,
   qrBoost = 1,
-  token,
   hideHeader = false,
   hideFooter = false,
   embedded = false,
@@ -183,8 +180,7 @@ export function CertificateDocument({
     tpl.layout ?? DEFAULT_DOCUMENT_TEMPLATES.certificat.layout;
 
   const isFemale = (record.sexeNormalized ?? normalizeSex(record.sexe)) === 'F';
-  const resolvedDate =
-    issueDate || settings?.issueDate || record.dateDelivrance;
+  const resolvedDate = issueDate || settings?.issueDate;
   const todayFR = resolvedDate
     ? formatDateFR(resolvedDate)
     : new Date().toLocaleDateString('fr-FR', {
@@ -208,13 +204,10 @@ export function CertificateDocument({
     record.faculteLogo || tpl.header.secondaryLogoUrl
   );
   const signatureImageSrc = resolveAssetUrl(tpl.signature.imageUrl);
-  const qrPayload = buildCertificateQrPayload(record, tpl, { token });
+  const qrPayload = buildCertificateQrPayload(record, tpl);
   const qrPx = Math.round(getQrPixelSize(tpl) * qrBoost);
 
   const variables = buildCertificateVariables(record, tpl, {
-    token,
-    numeroCertificat: record.numeroCertificat,
-    dateDelivrance: record.dateDelivrance,
     signataireTitre: signatoryTitle,
     signataireNom: signatoryName,
   });
@@ -409,13 +402,7 @@ export function CertificateDocument({
     .filter((field) => field.enabled)
     .map((field) => ({
       field,
-      value: formatFieldValue(
-        field,
-        getCertificateFieldValue(record, field, {
-          numeroCertificat: record.numeroCertificat,
-          dateDelivrance: record.dateDelivrance,
-        })
-      ),
+      value: formatFieldValue(field, getCertificateFieldValue(record, field)),
     }))
     .filter(({ value }) => !isEmptyDocumentValue(value));
   const activeRows = getVisibleDocumentRows(record, tpl.rows);
@@ -1875,7 +1862,16 @@ export function CertificateDocument({
       ))}
       {renderFreeZones('bottom')}
 
-      {isStudioInteractive && (onAddFreeZone || onRestoreSection) && (
+      {isStudioInteractive &&
+        (onAddFreeZone ||
+          (onRestoreSection &&
+            (!blocks.reference ||
+              !blocks.title ||
+              !blocks.signature ||
+              !blocks.qr ||
+              !qr.enabled ||
+              !tpl.footer.showFooter ||
+              !blocks.legalMention))) && (
         <div
           onClick={(e) => e.stopPropagation()}
           className="no-print mt-4 pt-3 border-t border-dashed border-slate-200 flex flex-wrap items-center justify-between gap-2"

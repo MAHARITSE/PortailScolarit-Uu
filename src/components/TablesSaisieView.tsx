@@ -17,7 +17,6 @@ import {
   Pencil,
   Plus,
   Printer,
-  RefreshCw,
   RotateCcw,
   Search,
   ShieldAlert,
@@ -28,20 +27,17 @@ import {
 import { resolveAssetUrl } from '../services/assetUrl';
 import {
   DEFAULT_NATIONALITE,
-  enrichInscriptions,
   formatCinDisplay,
   formatCinMask,
   formatDateFR,
   formatNationaliteInput,
   formatPhoneMask,
-  generateCertificateToken,
   getDependencyInfo,
   getNextId,
   normalizeNationalite,
   normalizePhone,
   normalizeSex,
   suggestNextAnneeLabel,
-  syncCertificateRegistryForInscription,
 } from '../services/database';
 import { ScolariteDatabase, TableEntityKey } from '../types/scolarite';
 
@@ -271,9 +267,6 @@ export function TablesSaisieView({
         numInscription: '',
         numInscriptionPedagogique: '',
         reference: '',
-        numeroCertificat: '',
-        dateDelivrance: '',
-        certificateToken: '',
       },
     };
     setEditingRecord(defaults[activeTable]);
@@ -418,11 +411,6 @@ export function TablesSaisieView({
           sanitized.numInscriptionPedagogique ?? ''
         ).trim(),
         reference: String(sanitized.reference ?? '').trim(),
-        numeroCertificat: String(sanitized.numeroCertificat ?? '').trim(),
-        dateDelivrance: String(sanitized.dateDelivrance ?? '').trim(),
-        certificateToken: String(sanitized.certificateToken ?? '')
-          .trim()
-          .toUpperCase(),
       };
     }
 
@@ -431,17 +419,6 @@ export function TablesSaisieView({
       : list.map((item) => (Number(item.id) === recordId ? sanitized : item));
 
     const nextDb = { ...db, [activeTable]: nextList };
-    if (activeTable === 'inscriptions' || activeTable === 'etudiants') {
-      const enriched = enrichInscriptions(nextDb as ScolariteDatabase);
-      for (const rec of enriched) {
-        if (
-          (activeTable === 'inscriptions' && rec.idInscription === recordId) ||
-          (activeTable === 'etudiants' && rec.idEtudiant === recordId)
-        ) {
-          syncCertificateRegistryForInscription(rec);
-        }
-      }
-    }
 
     onUpdateDb(
       nextDb,
@@ -1672,68 +1649,6 @@ export function TablesSaisieView({
                         }
                         placeholder="Ex : PED-2025-0001"
                         className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        Numéro de certificat
-                      </label>
-                      <input
-                        value={String(editingRecord.numeroCertificat ?? '')}
-                        onChange={(e) =>
-                          setEditingRecord({
-                            ...editingRecord,
-                            numeroCertificat: e.target.value,
-                          })
-                        }
-                        placeholder="Généré à l'édition si vide"
-                        className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        Date de délivrance certificat
-                      </label>
-                      <input
-                        type="date"
-                        value={String(editingRecord.dateDelivrance ?? '')}
-                        onChange={(e) =>
-                          setEditingRecord({
-                            ...editingRecord,
-                            dateDelivrance: e.target.value,
-                          })
-                        }
-                        className="w-full px-3 py-2 border border-slate-300 rounded"
-                      />
-                    </div>
-                    <div className="md:col-span-2">
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="font-medium text-slate-700">
-                          Jeton de vérification (QR Code)
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditingRecord({
-                              ...editingRecord,
-                              certificateToken: generateCertificateToken(),
-                            })
-                          }
-                          className="text-[11px] font-medium text-blue-600 hover:underline inline-flex items-center gap-1"
-                        >
-                          <RefreshCw className="w-3 h-3" /> Régénérer
-                        </button>
-                      </div>
-                      <input
-                        value={String(editingRecord.certificateToken ?? '')}
-                        onChange={(e) =>
-                          setEditingRecord({
-                            ...editingRecord,
-                            certificateToken: e.target.value.toUpperCase(),
-                          })
-                        }
-                        placeholder="Généré automatiquement si vide"
-                        className="w-full px-3 py-2 border border-slate-300 rounded font-mono tracking-wider"
                       />
                     </div>
                   </div>

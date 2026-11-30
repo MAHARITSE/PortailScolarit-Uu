@@ -21,15 +21,11 @@ import {
   buildDoubleFiliereCountMap,
   buildNiveauFilterOptions,
   enrichInscriptions,
-  ensureCertificateIdentitiesBatch,
-  ensureCertificateIdentity,
   formatDateFR,
   isDoubleFiliereInscription,
   loadCertificateSettings,
   loadDocumentTemplates,
   normalizeNiveauKey,
-  registerCertificate,
-  registerCertificatesBatch,
   saveCertificateSettings,
   verifyCertificateQuery,
 } from '../services/database';
@@ -52,7 +48,7 @@ interface CertificatsViewProps {
   anneeActive: string;
   /** Ouvre la page Administration · Modèles de documents */
   onOpenTemplates?: () => void;
-  /** Persiste les jetons / numéros de certificat générés */
+  /** Met à jour la base lorsqu'une fiche étudiant est modifiée depuis l'aperçu */
   onUpdateDb?: (nextDb: ScolariteDatabase, toastMessage?: string) => void;
 }
 
@@ -90,10 +86,14 @@ export function CertificatsView({
   } | null>(null);
   const printJobIdRef = useRef(0);
 
-  // Certificate settings persisted locally
-  const [settings, setSettings] = useState<CertificateSettings>(() =>
-    loadCertificateSettings()
-  );
+  // Certificate settings persisted locally (seule la date d'édition est pilotée ici ;
+  // signataire, filiation et mise en page proviennent d'Administration · Modèles).
+  const [settings, setSettings] = useState<CertificateSettings>(() => ({
+    ...loadCertificateSettings(),
+    signatoryTitle: '',
+    signatoryName: '',
+    showFiliation: true,
+  }));
   // Modèle de document défini dans la page Administration
   const [docTemplates] = useState(() => loadDocumentTemplates());
   const template = docTemplates.certificat;
@@ -233,14 +233,7 @@ export function CertificatsView({
   };
 
   const openPreview = (item: EnrichedInscription) => {
-    const result = ensureCertificateIdentity(db, item.idInscription);
-    if (result.created && onUpdateDb && result.record) {
-      onUpdateDb(
-        result.nextDb,
-        `Certificat n° ${result.numeroCertificat} réservé pour ${item.nom} ${item.prenom}.`
-      );
-    }
-    setPreviewItem(result.record ?? item);
+    setPreviewItem(item);
   };
 
   const cancelPrintPreparation = () => {
@@ -327,36 +320,7 @@ export function CertificatsView({
     await nextAnimationFrame();
     if (printJobIdRef.current !== jobId) return;
 
-    const batch = ensureCertificateIdentitiesBatch(
-      db,
-      targets.map((t) => t.idInscription)
-    );
-    const prepared = batch.records.length > 0 ? batch.records : targets;
-    const issuedAt = new Date().toISOString();
-
-    registerCertificatesBatch(
-      prepared.map((record) => ({
-        token: record.certificateToken,
-        idInscription: record.idInscription,
-        idEtudiant: record.idEtudiant,
-        numeroCertificat: record.numeroCertificat,
-        nom: record.nom,
-        prenom: record.prenom,
-        mention: record.mention,
-        niveau: record.niveau,
-        annee: record.annee,
-        issuedAt,
-      }))
-    );
-
-    if (onUpdateDb && batch.nextDb !== db) {
-      onUpdateDb(
-        batch.nextDb,
-        prepared.length > 1
-          ? `${prepared.length} certificats numérotés et horodatés.`
-          : 'Certificat numéroté et horodaté.'
-      );
-    }
+    const prepared = targets;
 
     // Montage progressif par tranches pour ne jamais figer le navigateur
     const RENDER_BATCH = 20;
@@ -511,66 +475,38 @@ export function CertificatsView({
 
           {/* Certificate Settings Panel */}
           {showSettings && (
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-md grid grid-cols-1 md:grid-cols-4 gap-3">
-              <p className="md:col-span-4 text-[11px] text-slate-500 -mb-1">
-                Mise en page (en-tête, blocs, tableau, QR code, signature) :
-                page <span className="font-medium text-slate-700">Administration · Modèles</span>.
-              </p>
-              <div>
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-md flex flex-wrap items-end justify-between gap-3">
+              <div className="w-full sm:w-64">
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   Date d&apos;édition affichée (vide = aujourd&apos;hui)
                 </label>
-                <input
-                  type="date"
-                  value={settings.issueDate}
-                  onChange={(e) =>
-                    updateSettings({ issueDate: e.target.value })
-                  }
-                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Fonction du signataire (vide = modèle)
-                </label>
-                <input
-                  placeholder={template.signature.title || 'Modèle actif'}
-                  value={settings.signatoryTitle}
-                  onChange={(e) =>
-                    updateSettings({ signatoryTitle: e.target.value })
-                  }
-                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Nom du signataire (vide = modèle)
-                </label>
-                <input
-                  placeholder={template.signature.name || 'Ex. Dr. RAKOTO Jean'}
-                  value={settings.signatoryName}
-                  onChange={(e) =>
-                    updateSettings({ signatoryName: e.target.value })
-                  }
-                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
-                />
-              </div>
-
-              <div className="flex items-end pb-1">
-                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <div className="flex items-center gap-2">
                   <input
-                    type="checkbox"
-                    checked={settings.showFiliation}
+                    type="date"
+                    value={settings.issueDate}
                     onChange={(e) =>
-                      updateSettings({ showFiliation: e.target.checked })
+                      updateSettings({ issueDate: e.target.value })
                     }
-                    className="rounded border-slate-300 text-blue-600"
+                    className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
                   />
-                  Afficher la filiation (Père / Mère)
-                </label>
+                  {settings.issueDate && (
+                    <button
+                      type="button"
+                      onClick={() => updateSettings({ issueDate: '' })}
+                      className="px-2 py-1.5 text-[11px] font-medium text-slate-600 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                    >
+                      Aujourd&apos;hui
+                    </button>
+                  )}
+                </div>
               </div>
+              <p className="text-[11px] text-slate-500">
+                En-tête, texte, signataire, QR code et mise en page se règlent dans{' '}
+                <span className="font-medium text-slate-700">
+                  Administration · Modèles
+                </span>
+                .
+              </p>
             </div>
           )}
 
@@ -968,18 +904,6 @@ export function CertificatsView({
                 <button
                   type="button"
                   onClick={() => {
-                    registerCertificate({
-                      token: previewItem.certificateToken,
-                      idInscription: previewItem.idInscription,
-                      idEtudiant: previewItem.idEtudiant,
-                      numeroCertificat: previewItem.numeroCertificat,
-                      nom: previewItem.nom,
-                      prenom: previewItem.prenom,
-                      mention: previewItem.mention,
-                      niveau: previewItem.niveau,
-                      annee: previewItem.annee,
-                      issuedAt: new Date().toISOString(),
-                    });
                     // Imprime via la feuille A4 dimensionnée, pas via l'article de prévisualisation
                     setPrintTargets([previewItem]);
                     setPreviewItem(null);
@@ -1005,7 +929,6 @@ export function CertificatsView({
                 record={previewItem}
                 settings={settings}
                 template={template}
-                token={previewItem.certificateToken}
               />
             </ResponsiveDocumentFrame>
           </div>

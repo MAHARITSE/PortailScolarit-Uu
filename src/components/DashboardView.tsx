@@ -12,7 +12,6 @@ import {
 import {
   auditDatabase,
   computeDashboardStats,
-  enrichInscriptions,
 } from '../services/database';
 import { ScolariteDatabase } from '../types/scolarite';
 import { QuickFilterMode } from './AccueilView';
