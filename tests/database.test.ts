@@ -11,6 +11,11 @@ import {
 } from '../src/services/certificatePrintLayout';
 import { resolveAssetUrl } from '../src/services/assetUrl';
 import {
+  SIDEBAR_VISIBLE_STORAGE_KEY,
+  loadSidebarVisible,
+  saveSidebarVisible,
+} from '../src/services/sidebarPreference';
+import {
   CARD_MM,
   CARD_PER_SHEET_OPTIONS,
   buildCardPrintPages,
@@ -2678,4 +2683,46 @@ INSERT INTO \`inscription\` VALUES (99,7,1,1,1,NULL,'250099','PED-99','REF-99',N
     );
   });
 });
+
+describe('Affichage / masquage du menu latéral', () => {
+  it('affiche le menu latéral par défaut et mémorise son état dans localStorage', () => {
+    const prevStorage = globalThis.localStorage;
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: {
+        getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+        setItem: (key: string, value: string) => {
+          store.set(key, String(value));
+        },
+        removeItem: (key: string) => {
+          store.delete(key);
+        },
+      },
+    });
+
+    try {
+      assert.equal(loadSidebarVisible(), true);
+
+      saveSidebarVisible(false);
+      assert.equal(store.get(SIDEBAR_VISIBLE_STORAGE_KEY), '0');
+      assert.equal(loadSidebarVisible(), false);
+
+      saveSidebarVisible(true);
+      assert.equal(store.get(SIDEBAR_VISIBLE_STORAGE_KEY), '1');
+      assert.equal(loadSidebarVisible(), true);
+
+      store.set(SIDEBAR_VISIBLE_STORAGE_KEY, 'valeur-inattendue');
+      assert.equal(loadSidebarVisible(), true);
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        writable: true,
+        value: prevStorage,
+      });
+    }
+  });
+});
+
 
