@@ -25,18 +25,14 @@ import {
   buildDoubleFiliereCountMap,
   buildNiveauFilterOptions,
   enrichInscriptions,
-  ensureCertificateIdentitiesBatch,
   exportInscriptionsToCsv,
   exportInscriptionsToXlsx,
   formatDateFR,
   getBirthdateAnomalyReason,
-  ensureCertificateIdentity,
   isDoubleFiliereInscription,
   loadCertificateSettings,
   loadDocumentTemplates,
   normalizeNiveauKey,
-  registerCertificate,
-  registerCertificatesBatch,
 } from '../services/database';
 import { EnrichedInscription, ScolariteDatabase } from '../types/scolarite';
 import { BatchReinscriptionModal } from './BatchReinscriptionModal';
@@ -44,7 +40,6 @@ import { CertificateDocument } from './CertificateDocument';
 import { CertificatePrintSheets } from './CertificatePrintSheets';
 import { LoadingWaitModal, nextAnimationFrame } from './LoadingWaitModal';
 import { ResponsiveDocumentFrame } from './ResponsiveDocumentFrame';
-import { StudentCardDocument } from './StudentCardDocument';
 import { StudentCardPrintSheets } from './StudentCardPrintSheets';
 import { StudentDetailModal } from './StudentDetailModal';
 import { StudentInscriptionModal } from './StudentInscriptionModal';
@@ -418,15 +413,8 @@ export function AccueilView({
   };
 
   const openCertificate = (row: EnrichedInscription) => {
-    const result = ensureCertificateIdentity(db, row.idInscription);
-    if (result.created && onUpdateDb && result.record) {
-      onUpdateDb(
-        result.nextDb,
-        `Certificat n° ${result.numeroCertificat} réservé pour ${row.nom} ${row.prenom}.`
-      );
-    }
     setBatchPrintActive(false);
-    setCertificateRow(result.record ?? row);
+    setCertificateRow(row);
   };
 
   const cancelPrintPreparation = () => {
@@ -458,31 +446,7 @@ export function AccueilView({
     await nextAnimationFrame();
     if (printJobIdRef.current !== jobId) return;
 
-    const batch = ensureCertificateIdentitiesBatch(
-      db,
-      selectedRows.map((t) => t.idInscription)
-    );
-    const prepared = batch.records.length > 0 ? batch.records : selectedRows;
-    const issuedAt = new Date().toISOString();
-
-    registerCertificatesBatch(
-      prepared.map((record) => ({
-        token: record.certificateToken,
-        idInscription: record.idInscription,
-        idEtudiant: record.idEtudiant,
-        numeroCertificat: record.numeroCertificat,
-        nom: record.nom,
-        prenom: record.prenom,
-        mention: record.mention,
-        niveau: record.niveau,
-        annee: record.annee,
-        issuedAt,
-      }))
-    );
-
-    if (batch.nextDb !== db) {
-      onUpdateDb(batch.nextDb, `${prepared.length} certificat(s) numéroté(s) et horodaté(s).`);
-    }
+    const prepared = selectedRows;
 
     const RENDER_BATCH = 20;
     if (prepared.length <= RENDER_BATCH) {
@@ -1762,18 +1726,6 @@ export function AccueilView({
                   type="button"
                   onClick={() => {
                     const rec = certificateRow;
-                    registerCertificate({
-                      token: rec.certificateToken,
-                      idInscription: rec.idInscription,
-                      idEtudiant: rec.idEtudiant,
-                      numeroCertificat: rec.numeroCertificat,
-                      nom: rec.nom,
-                      prenom: rec.prenom,
-                      mention: rec.mention,
-                      niveau: rec.niveau,
-                      annee: rec.annee,
-                      issuedAt: new Date().toISOString(),
-                    });
                     // Imprime la feuille A4 dimensionnée (zoom auto), pas l'article de prévisualisation
                     setBatchCertRecords([rec]);
                     setBatchPrintActive(true);
@@ -1801,7 +1753,6 @@ export function AccueilView({
                 record={certificateRow}
                 settings={certSettings}
                 template={docTemplates.certificat}
-                token={certificateRow.certificateToken}
               />
             </ResponsiveDocumentFrame>
           </div>

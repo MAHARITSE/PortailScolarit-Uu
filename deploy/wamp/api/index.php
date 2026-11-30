@@ -148,10 +148,7 @@ if ($method === 'GET' && $path === '/api/bootstrap') {
                     id_annee AS idAnnee, id_mention AS idMention,
                     id_parcours AS idParcours, num_inscription AS numInscription,
                     num_inscription_pedagogique AS numInscriptionPedagogique,
-                    reference, custom_values AS customValues,
-                    numero_certificat AS numeroCertificat,
-                    DATE_FORMAT(date_delivrance, "%Y-%m-%d") AS dateDelivrance,
-                    certificate_token AS certificateToken
+                    reference, custom_values AS customValues
              FROM inscription ORDER BY id'
         )->fetchAll(),
     ];
@@ -484,9 +481,8 @@ if ($method === 'POST' && $path === '/api/import') {
             'INSERT INTO inscription
                 (id_etudiant, id_niveau, id_annee, id_mention, id_parcours,
                  num_inscription, num_inscription_pedagogique, reference,
-                 custom_values, numero_certificat, date_delivrance,
-                 certificate_token)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
+                 custom_values)
+             VALUES (?,?,?,?,?,?,?,?,?)'
         );
         foreach (($db['inscriptions'] ?? []) as $i) {
             $insertInscription->execute([
@@ -503,9 +499,6 @@ if ($method === 'POST' && $path === '/api/import') {
                 !empty($i['customValues'])
                     ? json_encode($i['customValues'], JSON_UNESCAPED_UNICODE)
                     : null,
-                (string) ($i['numeroCertificat'] ?? ''),
-                sqlDate($i['dateDelivrance'] ?? null),
-                (string) ($i['certificateToken'] ?? ''),
             ]);
         }
 

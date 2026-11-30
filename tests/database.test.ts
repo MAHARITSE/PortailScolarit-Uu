@@ -25,13 +25,14 @@ import {
   validateStudentPhotoFileMeta,
 } from '../src/services/studentPhoto';
 import {
+  CERTIFICATE_VARIABLES,
   DEFAULT_DOCUMENT_TEMPLATES,
   DEFAULT_NATIONALITE,
+  NEW_INSCRIPTION_OPTIONAL_FIELDS,
   STANDARD_FIELD_DEFINITIONS,
   auditDatabase,
   batchReinscribe,
   buildAuditReportCsv,
-  buildCertificateNumber,
   DEFAULT_CERTIFICATE_PHRASE,
   buildCertificateQrPayload,
   buildCertificateVariables,
@@ -46,10 +47,7 @@ import {
   createAcademicYear,
   createHomonymFormDefaults,
   enrichInscriptions,
-  ensureCertificateIdentitiesBatch,
   findDuplicateFiliereInscription,
-  findNextNiveauId,
-  formatCertificateNumber,
   formatCinDisplay,
   formatCinMask,
   formatDateFR,
@@ -92,6 +90,7 @@ import {
   parseDateToISO,
   parseExcelWorkbook,
   sortAnneesDesc,
+  validateNewInscriptionFields,
   suggestNextAnneeLabel,
   syncHeaderLegacyFields,
   updateStudentPhoto,
@@ -372,8 +371,11 @@ describe('Personnalisation du certificat (champs, corps, QR, impression)', () =>
   const record = getSampleInscription(db);
   const tpl = mergeDocumentTemplate('certificat', null);
 
-  it('active dix-huit champs standards dont huit activés par défaut', () => {
-    assert.equal(tpl.fields.length, 18);
+  it('active seize champs standards (sans numeroCertificat ni dateDelivrance)', () => {
+    assert.equal(tpl.fields.length, 16);
+    const ids = tpl.fields.map((f) => f.id);
+    assert.equal(ids.includes('numeroCertificat'), false);
+    assert.equal(ids.includes('dateDelivrance'), false);
     const enabled = tpl.fields.filter((f) => f.enabled).map((f) => f.id);
     for (const id of [
       'nom',
@@ -383,8 +385,6 @@ describe('Personnalisation du certificat (champs, corps, QR, impression)', () =>
       'niveau',
       'annee',
       'matricule',
-      'numeroCertificat',
-      'dateDelivrance',
     ]) {
       assert.ok(enabled.includes(id), `champ ${id} attendu actif`);
     }
@@ -403,7 +403,7 @@ describe('Personnalisation du certificat (champs, corps, QR, impression)', () =>
     } as never);
     assert.equal(merged.fields.find((f) => f.id === 'nom')?.label, 'NOM DE FAMILLE');
     assert.equal(merged.fields.find((f) => f.id === 'numero_table')?.custom, true);
-    assert.equal(merged.fields.length, 19);
+    assert.equal(merged.fields.length, 17);
   });
 
   it('formate les valeurs : majuscules, masque et dates', () => {
@@ -434,35 +434,37 @@ describe('Personnalisation du certificat (champs, corps, QR, impression)', () =>
     const vars = buildCertificateVariables(sampleCustom, withCustom);
     assert.equal(vars.nom, record.nom.toLocaleUpperCase('fr-FR'));
     assert.equal(vars.numero_table, 'T-42');
+    assert.equal('numero_certificat' in vars, false);
+    assert.equal('date_delivrance' in vars, false);
+    assert.equal('token' in vars, false);
     const body = renderCertificateBody(
-      'Certificat {{numero_certificat}} pour {{nom_complet}} (table {{numero_table}})',
+      'Certificat {{matricule}} pour {{nom_complet}} (table {{numero_table}})',
       vars
     );
-    assert.ok(body.includes(record.numeroCertificat));
+    assert.ok(body.includes(record.numInscription));
     assert.ok(body.includes('T-42'));
     // Une variable inconnue est conservée telle quelle
     assert.equal(renderCertificateBody('{{inconnue}}', vars), '{{inconnue}}');
   });
 
-  it('numérote les certificats de façon stable', () => {
-    assert.equal(formatCertificateNumber('2024-2025', '649399', 7), 'CERT/2024-2025/000007-649399');
-    assert.equal(buildCertificateNumber(record), `CERT/${record.annee}/${String(record.idInscription).padStart(6, '0')}-${record.numInscription}`);
-  });
-
-  it('génère un QR URL ou structuré avec jeton', () => {
+  it('génère un QR URL ou structuré basé sur référence et matricule (sans jeton ni n° de certificat)', () => {
     const urlTpl = mergeDocumentTemplate('certificat', {
-      qr: { mode: 'url', urlTemplate: 'https://exemple.mg/verifier?code={{token}}' },
+      qr: { mode: 'url', urlTemplate: 'https://exemple.mg/verifier?ref={{reference}}' },
     } as never);
-    const url = buildCertificateQrPayload(record, urlTpl, { token: 'ABC123' });
-    assert.equal(url, 'https://exemple.mg/verifier?code=ABC123');
+    const url = buildCertificateQrPayload(record, urlTpl);
+    const expectedRef = record.reference || record.numInscription || String(record.idInscription);
+    assert.equal(url, `https://exemple.mg/verifier?ref=${expectedRef}`);
 
     const structured = mergeDocumentTemplate('certificat', { qr: { mode: 'structured' } } as never);
-    const payload = buildCertificateQrPayload(record, structured, { token: 'ABC123' });
+    const payload = buildCertificateQrPayload(record, structured);
     assert.ok(payload.includes(record.nom));
-    assert.ok(payload.includes('ABC123'));
+    assert.ok(payload.includes(expectedRef));
+    assert.equal(payload.includes('Jeton'), false);
+    assert.equal(payload.includes('N° certificat'), false);
+    assert.equal(payload.includes('Émis le'), false);
 
     const both = mergeDocumentTemplate('certificat', { qr: { mode: 'both' } } as never);
-    const mixed = buildCertificateQrPayload(record, both, { token: 'ABC123' });
+    const mixed = buildCertificateQrPayload(record, both);
     assert.ok(mixed.includes('https://'));
     assert.ok(mixed.includes(record.nom));
   });
@@ -620,22 +622,19 @@ describe('Personnalisation du certificat (champs, corps, QR, impression)', () =>
     }
   });
 
-  it('retrouve un certificat par son numéro (y compris personnalisé) ou jeton QR', () => {
-    const found = verifyCertificateQuery(db, record.numeroCertificat);
-    assert.ok(found);
+  it('retrouve un certificat par référence, matricule ou contenu du QR code', () => {
+    const byRef = verifyCertificateQuery(db, record.reference || record.numInscription);
+    assert.ok(byRef.length >= 1);
 
-    const customDb = structuredClone(db);
-    customDb.inscriptions[0].numeroCertificat = 'ATT-2025-0042';
-    customDb.inscriptions[0].certificateToken = 'JETONPERSO99';
-    const byCustomNum = verifyCertificateQuery(customDb, 'ATT-2025-0042');
-    assert.equal(byCustomNum.length, 1);
-    assert.equal(byCustomNum[0].idInscription, customDb.inscriptions[0].id);
+    const qrStructured = buildCertificateQrPayload(record, tpl);
+    const byQrLines = verifyCertificateQuery(db, qrStructured);
+    assert.ok(byQrLines.some((r) => r.idInscription === record.idInscription));
 
-    const byQrLines = verifyCertificateQuery(
-      customDb,
-      'N° certificat : ATT-2025-0042\nJeton : JETONPERSO99'
-    );
-    assert.equal(byQrLines.length, 1);
+    const urlRef = `https://scolarite.univ-toliara.mg/verifier?ref=${encodeURIComponent(
+      record.reference || record.numInscription
+    )}`;
+    const byUrl = verifyCertificateQuery(db, urlRef);
+    assert.ok(byUrl.some((r) => r.idInscription === record.idInscription));
   });
 
   it('applique les surcharges de signataire dans les variables du corps', () => {
@@ -654,10 +653,33 @@ describe('Certificat rédigé en phrase (sans tableau)', () => {
   const record = getSampleInscription(db);
   const tpl = mergeDocumentTemplate('certificat', null);
 
-  it('utilise le mode « phrase » par défaut', () => {
+  it('utilise le mode « phrase » par défaut sans numéro de certificat ni date de délivrance', () => {
     assert.equal(tpl.body.mode, 'phrase');
     assert.ok(tpl.body.template.includes('{{nom_complet}}'));
-    assert.ok(tpl.body.template.includes('{{numero_certificat}}'));
+    assert.equal(tpl.body.template.includes('{{numero_certificat}}'), false);
+    assert.equal(tpl.body.template.includes('{{date_delivrance}}'), false);
+    assert.equal(tpl.body.template.includes('{{token}}'), false);
+    const varKeys = CERTIFICATE_VARIABLES.map((v) => v.key);
+    assert.equal(varKeys.includes('numero_certificat'), false);
+    assert.equal(varKeys.includes('date_delivrance'), false);
+    assert.equal(varKeys.includes('token'), false);
+  });
+
+  it('nettoie automatiquement les anciennes lignes {{numero_certificat}} / {{token}} dans un modèle sauvegardé', () => {
+    const legacyMerged = mergeDocumentTemplate('certificat', {
+      body: {
+        template:
+          'Je certifie que {{nom_complet}} est inscrit.\n\nCertificat n° {{numero_certificat}}, délivré le {{date_delivrance}}.',
+      },
+      qr: {
+        urlTemplate: 'https://scolarite.univ-toliara.mg/verifier?code={{token}}',
+      },
+    } as never);
+    assert.equal(legacyMerged.body.template, 'Je certifie que {{nom_complet}} est inscrit.');
+    assert.equal(
+      legacyMerged.qr.urlTemplate,
+      'https://scolarite.univ-toliara.mg/verifier?ref={{reference}}'
+    );
   });
 
   it('remplit la phrase type avec les données de l’étudiant', () => {
@@ -667,7 +689,6 @@ describe('Certificat rédigé en phrase (sans tableau)', () => {
     assert.ok(phrase.includes(record.prenom));
     assert.ok(phrase.includes(formatDateFR(record.dateNaissance)) || phrase.includes(record.dateNaissance));
     assert.ok(phrase.includes(record.annee));
-    assert.ok(phrase.includes(record.numeroCertificat));
     assert.equal(phrase.includes('{{'), false, 'aucune variable ne doit rester visible');
   });
 
@@ -1663,19 +1684,20 @@ describe('Importation Excel multi-feuilles & Vérification QR', () => {
     assert.throws(() => importDatabaseJson('{"etudiants":[]}'), /manquante/);
   });
 
-  it('génère les identités de certificat en lot (O(N)) sans bloquer et de façon idempotente', () => {
-    const db = getSeedDatabase();
-    const allIds = db.inscriptions.map((i) => i.id);
-    const first = ensureCertificateIdentitiesBatch(db, allIds);
-    assert.equal(first.records.length, allIds.length);
-    assert.equal(first.createdCount, allIds.length);
-    assert.ok(first.records.every((r) => Boolean(r.certificateToken && r.numeroCertificat && r.dateDelivrance)));
-
-    // Deuxième appel : aucune nouvelle création, même référence retournée
-    const second = ensureCertificateIdentitiesBatch(first.nextDb, allIds);
-    assert.equal(second.createdCount, 0);
-    assert.equal(second.nextDb, first.nextDb);
-    assert.equal(second.records.length, allIds.length);
+  it('supprime les anciens champs numeroCertificat, dateDelivrance et certificateToken à l’import JSON', () => {
+    const legacy = structuredClone(getSeedDatabase()) as unknown as Record<string, unknown>;
+    const inscriptions = legacy.inscriptions as Array<Record<string, unknown>>;
+    inscriptions[0] = {
+      ...inscriptions[0],
+      numeroCertificat: 'CERT/2024-2025/000001',
+      dateDelivrance: '2025-05-01',
+      certificateToken: 'ABCDEF1234567890',
+    };
+    const cleaned = importDatabaseJson(JSON.stringify(legacy));
+    const first = cleaned.inscriptions[0] as unknown as Record<string, unknown>;
+    assert.equal('numeroCertificat' in first, false);
+    assert.equal('dateDelivrance' in first, false);
+    assert.equal('certificateToken' in first, false);
   });
 });
 
@@ -1970,9 +1992,6 @@ describe('Masque CIN 509 132 011 877, homonyme épuré et alternative double fil
     assert.equal(reset.reference, '');
     assert.equal(reset.numInscription, '');
     assert.equal(reset.numInscriptionPedagogique, '');
-    assert.equal(reset.numeroCertificat, '');
-    assert.equal(reset.dateDelivrance, '');
-    assert.equal(reset.certificateToken, '');
     assert.equal(reset.idParcours, '');
   });
 
@@ -2189,6 +2208,23 @@ describe('Paquet de déploiement WAMP', () => {
       /UNIQUE KEY uq_inscription_filiere\s*\(\s*id_etudiant,\s*id_annee,\s*id_mention,\s*id_niveau,\s*id_parcours\s*\)/
     );
   });
+
+  it('ne contient plus les colonnes numero_certificat, date_delivrance ni certificate_token dans le schéma ni l’API PHP', () => {
+    const ddl = fs
+      .readFileSync(path.join(deploy, 'schema.sql'), 'utf8')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('--'))
+      .join('\n')
+      .replace(/INSERT IGNORE INTO schema_version[\s\S]*?;/gi, '');
+    assert.doesNotMatch(ddl, /\bnumero_certificat\b/i);
+    assert.doesNotMatch(ddl, /\bdate_delivrance\b/i);
+    assert.doesNotMatch(ddl, /\bcertificate_token\b/i);
+
+    const api = fs.readFileSync(path.join(deploy, 'api', 'index.php'), 'utf8');
+    assert.doesNotMatch(api, /\bnumero_certificat\b|\bnumeroCertificat\b/i);
+    assert.doesNotMatch(api, /\bdate_delivrance\b|\bdateDelivrance\b/i);
+    assert.doesNotMatch(api, /\bcertificate_token\b|\bcertificateToken\b/i);
+  });
 });
 
 describe('Gestion complète des étudiants en double filière (Import Excel, Audit, Stats & Réinscription par lot)', () => {
@@ -2383,3 +2419,86 @@ describe('Gestion complète des étudiants en double filière (Import Excel, Aud
     assert.equal(resDup.skippedCount, 1);
   });
 });
+
+describe('Validation « Nouvelle inscription » (champs obligatoires)', () => {
+  const validPayload = {
+    photo: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+    nom: 'RAKOTO',
+    prenom: 'Jean',
+    dateNaissance: '2004-05-12',
+    lieuNaissance: 'TOLIARA',
+    sexe: 'M',
+    telephone: '034 12 345 67',
+    email: 'jean.rakoto@univ-toliara.mg',
+    adresse: 'Lot II A 14, Toliara',
+    nationalite: 'MALAGASY',
+    nomMere: 'RASOA Marie',
+    reference: '250001',
+    numInscription: '000728',
+    numInscriptionPedagogique: 'PED-2025-0001',
+    idAnnee: 1,
+    idFaculte: 1,
+    idDomaine: 1,
+    idMention: 1,
+    idNiveau: 1,
+  };
+
+  it('liste exactement les 5 champs facultatifs autorisés', () => {
+    assert.deepEqual([...NEW_INSCRIPTION_OPTIONAL_FIELDS], [
+      'numeroCin',
+      'dateCin',
+      'lieuDelivrance',
+      'nomPere',
+      'idParcours',
+    ]);
+  });
+
+  it('valide une nouvelle inscription lorsque seuls les 5 champs facultatifs sont vides', () => {
+    const res = validateNewInscriptionFields(validPayload);
+    assert.equal(res.valid, true);
+    assert.deepEqual(res.missingKeys, []);
+    assert.deepEqual(res.missingLabels, []);
+  });
+
+  it('refuse toute nouvelle inscription dès qu’un des 19 champs obligatoires est manquant', () => {
+    const stringFields = [
+      'photo',
+      'nom',
+      'prenom',
+      'dateNaissance',
+      'lieuNaissance',
+      'sexe',
+      'telephone',
+      'email',
+      'adresse',
+      'nationalite',
+      'nomMere',
+      'reference',
+      'numInscription',
+      'numInscriptionPedagogique',
+    ] as const;
+
+    for (const key of stringFields) {
+      const res = validateNewInscriptionFields({ ...validPayload, [key]: '   ' });
+      assert.equal(res.valid, false, `le champ ${key} doit être obligatoire`);
+      assert.deepEqual(res.missingKeys, [key]);
+      assert.equal(res.missingLabels.length, 1);
+    }
+
+    const numericFields = [
+      'idAnnee',
+      'idFaculte',
+      'idDomaine',
+      'idMention',
+      'idNiveau',
+    ] as const;
+
+    for (const key of numericFields) {
+      const res = validateNewInscriptionFields({ ...validPayload, [key]: 0 });
+      assert.equal(res.valid, false, `le champ ${key} doit être obligatoire`);
+      assert.deepEqual(res.missingKeys, [key]);
+      assert.equal(res.missingLabels.length, 1);
+    }
+  });
+});
+

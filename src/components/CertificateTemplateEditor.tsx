@@ -6,9 +6,10 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   Layers,
-  ListChecks,
   Palette,
   PenLine,
   Plus,
@@ -20,21 +21,17 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
-import { BODY_FONT_CLASS } from './typography';
 import {
   CERTIFICATE_VARIABLES,
   DEFAULT_CERTIFICATE_PHRASE,
   DEFAULT_DOCUMENT_TEMPLATES,
+  DEFAULT_SECTION_ORDER,
   DOCUMENT_THEME_PRESETS,
   QR_PIXEL_SIZES,
   buildCertificateQrPayload,
-  buildCertificateVariables,
   buildDocumentQrPayload,
-  clearCertificateRegistry,
   getResolvedHeaderLines,
-  loadCertificateRegistry,
   mergeDocumentTemplate,
-  renderCertificateBody,
   syncHeaderLegacyFields,
 } from '../services/database';
 import {
@@ -42,7 +39,7 @@ import {
   CardPhotoPosition,
   CardPhotoShape,
   CardQrPlacement,
-  CertificateTokenEntry,
+  CertificateSectionKey,
   DocumentFontFamily,
   DocumentKind,
   DocumentTemplate,
@@ -58,17 +55,140 @@ import {
   clampCardPerSheet,
   computeCardPrintMetrics,
 } from '../services/cardPrintLayout';
-import { BodyTypographyControls } from './BodyTypographyControls';
-import {
-  FreeZonesManager,
-  SectionOrderManager,
-  TemplateFieldManager,
-} from './TemplateFieldManager';
+
+const SECTION_META: Record<
+  CertificateSectionKey,
+  { label: string; blockKey?: keyof DocumentTemplate['blocks'] }
+> = {
+  reference: { label: 'Référence & Matricule', blockKey: 'reference' },
+  title: { label: 'Titre du document', blockKey: 'title' },
+  body: { label: 'Corps rédigé', blockKey: 'identity' },
+  signatureQr: { label: 'Signature & QR Code', blockKey: 'signature' },
+  footer: { label: 'Pied de page (adresse / contacts)' },
+  legalMention: { label: 'Mention légale', blockKey: 'legalMention' },
+};
+
+function moveItem<T>(list: T[], index: number, delta: -1 | 1): T[] {
+  const nextIndex = index + delta;
+  if (nextIndex < 0 || nextIndex >= list.length) return list;
+  const copy = [...list];
+  const [removed] = copy.splice(index, 1);
+  copy.splice(nextIndex, 0, removed);
+  return copy;
+}
+
+function SectionOrderManager({
+  template,
+  patchSection,
+  onFocusZone,
+}: {
+  template: DocumentTemplate;
+  patchSection: <K extends keyof DocumentTemplate>(
+    key: K,
+    value: Partial<DocumentTemplate[K]>
+  ) => void;
+  onFocusZone?: (section: CertificateSectionKey) => void;
+}) {
+  const order =
+    template.layout?.sectionOrder?.length > 0
+      ? template.layout.sectionOrder
+      : DEFAULT_SECTION_ORDER;
+
+  const isSectionVisible = (key: CertificateSectionKey): boolean => {
+    if (key === 'footer') return template.footer.showFooter;
+    if (key === 'signatureQr') {
+      return template.blocks.signature || (template.blocks.qr && template.qr.enabled);
+    }
+    const blockKey = SECTION_META[key]?.blockKey;
+    return blockKey ? template.blocks[blockKey] : true;
+  };
+
+  const toggleSection = (key: CertificateSectionKey) => {
+    if (key === 'footer') {
+      patchSection('footer', { showFooter: !template.footer.showFooter });
+      return;
+    }
+    if (key === 'signatureQr') {
+      patchSection('blocks', { signature: !template.blocks.signature });
+      return;
+    }
+    const blockKey = SECTION_META[key]?.blockKey;
+    if (blockKey) {
+      patchSection('blocks', { [blockKey]: !template.blocks[blockKey] });
+    }
+  };
+
+  return (
+    <div className="space-y-1.5">
+      {order.map((secKey, idx) => {
+        const meta = SECTION_META[secKey];
+        if (!meta) return null;
+        const visible = isSectionVisible(secKey);
+        return (
+          <div
+            key={secKey}
+            className="flex items-center gap-2 px-2.5 py-2 border border-slate-200 rounded-md bg-white"
+          >
+            <span className="text-[11px] font-mono tabular-nums text-slate-400 w-4">
+              {idx + 1}.
+            </span>
+            <button
+              type="button"
+              onClick={() => onFocusZone?.(secKey)}
+              className={`flex-1 min-w-0 text-left text-xs font-medium truncate hover:text-blue-700 ${
+                visible ? 'text-slate-800' : 'text-slate-400 line-through'
+              }`}
+            >
+              {meta.label}
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleSection(secKey)}
+              title={visible ? 'Masquer cette zone' : 'Afficher cette zone'}
+              className="p-1 rounded text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            >
+              {visible ? (
+                <Eye className="w-3.5 h-3.5 text-blue-600" />
+              ) : (
+                <EyeOff className="w-3.5 h-3.5 text-slate-400" />
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={idx === 0}
+              onClick={() =>
+                patchSection('layout', {
+                  sectionOrder: moveItem(order, idx, -1),
+                })
+              }
+              title="Monter"
+              className="p-1 rounded text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+            >
+              <ArrowUp className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={idx === order.length - 1}
+              onClick={() =>
+                patchSection('layout', {
+                  sectionOrder: moveItem(order, idx, 1),
+                })
+              }
+              title="Descendre"
+              className="p-1 rounded text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+            >
+              <ArrowDown className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export type InspectorTab =
   | 'structure'
   | 'contenu'
-  | 'champs'
   | 'style'
   | 'signature';
 
@@ -79,7 +199,6 @@ export const INSPECTOR_TABS: {
 }[] = [
   { key: 'structure', label: 'Structure', icon: Layers },
   { key: 'contenu', label: 'Contenu', icon: PenLine },
-  { key: 'champs', label: 'Champs', icon: ListChecks },
   { key: 'style', label: 'Style', icon: Palette },
   { key: 'signature', label: 'Signature & QR', icon: QrCode },
 ];
@@ -256,13 +375,9 @@ const QR_FIELD_LABELS: {
   { key: 'includeReference', label: 'Référence / n° inscription' },
 ];
 
-const BLOCK_LABELS: { key: keyof DocumentTemplate['blocks']; label: string }[] = [
+const CARD_BLOCK_LABELS: { key: keyof DocumentTemplate['blocks']; label: string }[] = [
   { key: 'header', label: 'En-tête institutionnel & logos' },
-  { key: 'reference', label: 'Ligne de référence / n° inscription' },
-  { key: 'title', label: 'Titre du document' },
-  { key: 'identity', label: 'Identité de l’étudiant' },
   { key: 'filiation', label: 'Filiation (père / mère)' },
-  { key: 'academicTable', label: 'Tableau académique' },
   { key: 'qr', label: 'QR code de vérification' },
   { key: 'signature', label: 'Bloc signature' },
   { key: 'watermark', label: 'Filigrane' },
@@ -275,7 +390,6 @@ interface TemplateInspectorProps {
   onChangeTab: (tab: InspectorTab) => void;
   template: DocumentTemplate;
   sample: EnrichedInscription;
-  patch: (partial: Partial<DocumentTemplate>) => void;
   patchSection: <K extends keyof DocumentTemplate>(
     key: K,
     value: Partial<DocumentTemplate[K]>
@@ -291,7 +405,6 @@ export function CertificateTemplateEditor({
   onChangeTab,
   template,
   sample,
-  patch,
   patchSection,
   replaceTemplate,
   selectedHeaderLineId,
@@ -302,14 +415,9 @@ export function CertificateTemplateEditor({
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const secondaryLogoInputRef = useRef<HTMLInputElement | null>(null);
   const [fieldError, setFieldError] = useState('');
-  const [registry, setRegistry] = useState<CertificateTokenEntry[]>(() =>
-    loadCertificateRegistry()
-  );
 
   const layout =
     template.layout ?? DEFAULT_DOCUMENT_TEMPLATES[kind].layout;
-  const bodyStyle =
-    template.body.style ?? DEFAULT_DOCUMENT_TEMPLATES.certificat.body.style;
 
   const qrPayload = useMemo(
     () =>
@@ -319,15 +427,7 @@ export function CertificateTemplateEditor({
     [kind, sample, template]
   );
 
-  const variables = useMemo(
-    () => [
-      ...CERTIFICATE_VARIABLES,
-      ...template.fields
-        .filter((f) => f.custom)
-        .map((f) => ({ key: f.id, label: f.label })),
-    ],
-    [template.fields]
-  );
+  const variables = CERTIFICATE_VARIABLES;
 
   const insertVariable = (key: string) => {
     const token = `{{${key}}}`;
@@ -366,7 +466,7 @@ export function CertificateTemplateEditor({
       <div
         role="tablist"
         aria-label="Sections du modèle"
-        className="grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200 overflow-x-auto no-scrollbar"
+        className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200 overflow-x-auto no-scrollbar"
       >
         {INSPECTOR_TABS.map((item) => {
           const Icon = item.icon;
@@ -395,59 +495,30 @@ export function CertificateTemplateEditor({
       {tab === 'structure' && (
         <div className="space-y-3">
           {kind === 'certificat' && (
-            <>
-              <EditorSection
-                title="Ordre & visibilité des zones"
-                description="Réordonnez les blocs du document ou masquez-les en un clic"
-                icon={<Layers className="w-4 h-4" />}
-              >
-                <SectionOrderManager
-                  template={template}
-                  patchSection={patchSection}
-                  onFocusZone={(sec) => {
-                    if (sec === 'title' || sec === 'body' || sec === 'reference') {
-                      onChangeTab('contenu');
-                    } else if (sec === 'signatureQr') {
-                      onChangeTab('signature');
-                    }
-                  }}
+            <EditorSection
+              title="Ordre & visibilité des zones"
+              description="Réordonnez les blocs du document ou masquez-les en un clic"
+              icon={<Layers className="w-4 h-4" />}
+            >
+              <SectionOrderManager
+                template={template}
+                patchSection={patchSection}
+                onFocusZone={(sec) => {
+                  if (sec === 'title' || sec === 'body' || sec === 'reference') {
+                    onChangeTab('contenu');
+                  } else if (sec === 'signatureQr') {
+                    onChangeTab('signature');
+                  }
+                }}
+              />
+              <div className="pt-2 border-t border-slate-100">
+                <Switch
+                  label="Afficher l’en-tête & les logos"
+                  checked={template.blocks.header}
+                  onChange={(v) => patchSection('blocks', { header: v })}
                 />
-                <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-x-3">
-                  <Switch
-                    label="En-tête & logos"
-                    checked={template.blocks.header}
-                    onChange={(v) => patchSection('blocks', { header: v })}
-                  />
-                  <Switch
-                    label="Filiation (père / mère)"
-                    checked={template.blocks.filiation}
-                    onChange={(v) => patchSection('blocks', { filiation: v })}
-                  />
-                  <Switch
-                    label="QR code"
-                    checked={template.blocks.qr}
-                    onChange={(v) => patchSection('blocks', { qr: v })}
-                  />
-                  <Switch
-                    label="Filigrane"
-                    checked={template.blocks.watermark}
-                    onChange={(v) => patchSection('blocks', { watermark: v })}
-                  />
-                </div>
-              </EditorSection>
-
-              <EditorSection
-                title="Blocs libres personnalisés"
-                description="Ajoutez des visas, mentions ou paragraphes libres n’importe où"
-                icon={<Plus className="w-4 h-4" />}
-                defaultOpen={layout.freeZones.length > 0}
-              >
-                <FreeZonesManager
-                  freeZones={layout.freeZones ?? []}
-                  onChange={(freeZones) => patchSection('layout', { freeZones })}
-                />
-              </EditorSection>
-            </>
+              </div>
+            </EditorSection>
           )}
 
           {kind === 'carte' && (
@@ -526,7 +597,7 @@ export function CertificateTemplateEditor({
                 onChange={(v) => patchSection('card', { showPhoto: v })}
               />
               <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-x-3">
-                {BLOCK_LABELS.filter((b) => b.key !== 'academicTable').map((block) => (
+                {CARD_BLOCK_LABELS.map((block) => (
                   <Switch
                     key={block.key}
                     label={block.label}
@@ -1040,24 +1111,9 @@ export function CertificateTemplateEditor({
             <>
               <EditorSection
                 title="Rédaction du corps"
-                description="Mode phrase dynamique avec variables {{...}} ou tableau"
+                description="Texte du certificat avec variables dynamiques {{...}}"
                 icon={<PenLine className="w-4 h-4" />}
               >
-                <Field label="Présentation du corps">
-                  <select
-                    value={template.body.mode ?? 'phrase'}
-                    onChange={(e) =>
-                      patchSection('body', {
-                        mode: e.target.value === 'table' ? 'table' : 'phrase',
-                      })
-                    }
-                    className={inputClass}
-                  >
-                    <option value="phrase">Phrase rédigée (aucun tableau)</option>
-                    <option value="table">Tableau de données</option>
-                  </select>
-                </Field>
-
                 <div className="flex flex-wrap gap-1.5">
                   {variables.map((v) => (
                     <button
@@ -1078,7 +1134,10 @@ export function CertificateTemplateEditor({
                   value={template.body.template}
                   placeholder={DEFAULT_CERTIFICATE_PHRASE}
                   onChange={(e) =>
-                    patchSection('body', { template: e.target.value })
+                    patchSection('body', {
+                      template: e.target.value,
+                      mode: 'phrase',
+                    })
                   }
                   className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded bg-white font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                 />
@@ -1099,40 +1158,6 @@ export function CertificateTemplateEditor({
                   >
                     <RotateCcw className="w-3 h-3" /> Phrase type
                   </button>
-                </div>
-
-                <div className="pt-2 border-t border-slate-100">
-                  <p className="text-[11px] font-medium text-slate-600 mb-1.5">
-                    Rendu pour {sample.nom} {sample.prenom}
-                  </p>
-                  <div
-                    className={`border border-slate-200 rounded bg-slate-50 p-3 text-slate-800 whitespace-pre-wrap ${
-                      BODY_FONT_CLASS[bodyStyle.fontFamily] ?? 'font-sans'
-                    }`}
-                    style={{
-                      fontSize: bodyStyle.fontSize
-                        ? `${bodyStyle.fontSize}px`
-                        : '11.5px',
-                      fontWeight: bodyStyle.bold ? 700 : undefined,
-                      fontStyle: bodyStyle.italic ? 'italic' : undefined,
-                      textDecoration: bodyStyle.underline
-                        ? 'underline'
-                        : undefined,
-                      textTransform: bodyStyle.uppercase
-                        ? 'uppercase'
-                        : undefined,
-                      textAlign: bodyStyle.align,
-                      lineHeight: bodyStyle.lineHeight || 1.5,
-                      tabSize: 4,
-                    }}
-                  >
-                    {renderCertificateBody(
-                      template.body.template.trim()
-                        ? template.body.template
-                        : DEFAULT_CERTIFICATE_PHRASE,
-                      buildCertificateVariables(sample, template)
-                    ).replace(/\n+$/, '')}
-                  </div>
                 </div>
               </EditorSection>
 
@@ -1234,7 +1259,7 @@ export function CertificateTemplateEditor({
                 </div>
                 <Field
                   label="Gabarit de référence"
-                  hint="Variables : {{reference}}, {{matricule}}, {{annee}}, {{numero_certificat}}"
+                  hint="Variables : {{reference}}, {{matricule}}, {{annee}}"
                 >
                   <input
                     type="text"
@@ -1257,30 +1282,6 @@ export function CertificateTemplateEditor({
                     className={inputClass}
                   />
                 </Field>
-                {template.body.mode === 'table' && (
-                  <>
-                    <Field label="Introduction (mode tableau)">
-                      <textarea
-                        rows={2}
-                        value={template.texts.intro}
-                        onChange={(e) =>
-                          patchSection('texts', { intro: e.target.value })
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Formule de clôture (mode tableau)">
-                      <textarea
-                        rows={2}
-                        value={template.texts.closing}
-                        onChange={(e) =>
-                          patchSection('texts', { closing: e.target.value })
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                  </>
-                )}
                 <Field label="Mention légale">
                   <textarea
                     rows={2}
@@ -1369,27 +1370,7 @@ export function CertificateTemplateEditor({
         </div>
       )}
 
-      {/* ONGLET 3 · CHAMPS --------------------------------------------------- */}
-      {tab === 'champs' && (
-        <EditorSection
-          title={
-            kind === 'carte'
-              ? 'Champs recto, verso & variables'
-              : 'Champs personnalisés & tableau'
-          }
-          description="Activez, renommez, réordonnez ou créez de nouveaux champs"
-          icon={<ListChecks className="w-4 h-4" />}
-        >
-          <TemplateFieldManager
-            kind={kind}
-            template={template}
-            patch={patch}
-            patchSection={patchSection}
-          />
-        </EditorSection>
-      )}
-
-      {/* ONGLET 4 · STYLE ---------------------------------------------------- */}
+      {/* ONGLET 3 · STYLE ---------------------------------------------------- */}
       {tab === 'style' && (
         <div className="space-y-3">
           <EditorSection
@@ -1527,83 +1508,24 @@ export function CertificateTemplateEditor({
             </label>
 
             {kind === 'certificat' && (
-              <>
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="block">
-                    <span className="block text-[11px] font-medium text-slate-600 mb-1">
-                      Marge interne ({layout.pagePaddingPx} px)
-                    </span>
-                    <input
-                      type="range"
-                      min={16}
-                      max={64}
-                      step={2}
-                      value={layout.pagePaddingPx}
-                      onChange={(e) =>
-                        patchSection('layout', {
-                          pagePaddingPx: Number(e.target.value),
-                        })
-                      }
-                      className="w-full accent-blue-600"
-                    />
-                  </label>
-                </div>
-
-                <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                  <p className="text-[11px] font-semibold text-slate-700">
-                    Typographie du texte rédigé
-                  </p>
-                  <BodyTypographyControls
-                    value={bodyStyle}
-                    compact
-                    onChange={(stylePatch) => {
-                      const nextBodyStyle = { ...bodyStyle, ...stylePatch };
-                      const nextElementBody = {
-                        ...(layout.elementStyles?.body ?? {}),
-                      };
-                      if (stylePatch.fontFamily !== undefined) {
-                        nextElementBody.fontFamily =
-                          stylePatch.fontFamily === 'serif'
-                            ? 'Georgia'
-                            : stylePatch.fontFamily === 'mono'
-                              ? 'JetBrains Mono'
-                              : stylePatch.fontFamily === 'display'
-                                ? 'Plus Jakarta Sans'
-                                : 'Public Sans';
-                      }
-                      if (stylePatch.fontSize !== undefined) {
-                        nextElementBody.fontSize = stylePatch.fontSize;
-                      }
-                      if (stylePatch.bold !== undefined) {
-                        nextElementBody.bold = stylePatch.bold;
-                      }
-                      if (stylePatch.italic !== undefined) {
-                        nextElementBody.italic = stylePatch.italic;
-                      }
-                      if (stylePatch.underline !== undefined) {
-                        nextElementBody.underline = stylePatch.underline;
-                      }
-                      if (stylePatch.uppercase !== undefined) {
-                        nextElementBody.uppercase = stylePatch.uppercase;
-                      }
-                      if (stylePatch.align !== undefined) {
-                        nextElementBody.align = stylePatch.align;
-                      }
-                      replaceTemplate({
-                        ...template,
-                        body: { ...template.body, style: nextBodyStyle },
-                        layout: {
-                          ...layout,
-                          elementStyles: {
-                            ...(layout.elementStyles ?? {}),
-                            body: nextElementBody,
-                          },
-                        },
-                      });
-                    }}
-                  />
-                </div>
-              </>
+              <label className="block">
+                <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Marge interne ({layout.pagePaddingPx} px)
+                </span>
+                <input
+                  type="range"
+                  min={16}
+                  max={64}
+                  step={2}
+                  value={layout.pagePaddingPx}
+                  onChange={(e) =>
+                    patchSection('layout', {
+                      pagePaddingPx: Number(e.target.value),
+                    })
+                  }
+                  className="w-full accent-blue-600"
+                />
+              </label>
             )}
 
             <div className="pt-2 border-t border-slate-100 space-y-2">
@@ -1881,7 +1803,7 @@ export function CertificateTemplateEditor({
                 </Field>
                 <Field
                   label="Gabarit d’URL de vérification"
-                  hint="Variables : {{token}}, {{numero_certificat}}"
+                  hint="Variables : {{reference}}, {{matricule}}, {{annee}}"
                 >
                   <input
                     type="text"
@@ -2177,62 +2099,6 @@ export function CertificateTemplateEditor({
               </>
             )}
           </EditorSection>
-
-          {kind === 'certificat' && (
-            <EditorSection
-              title={`Certificats émis (${registry.length})`}
-              description="Jetons et numéros enregistrés dans ce navigateur"
-              defaultOpen={false}
-            >
-              {registry.length === 0 ? (
-                <p className="text-[11px] text-slate-500">
-                  Aucun certificat émis pour le moment.
-                </p>
-              ) : (
-                <>
-                  <div className="max-h-48 overflow-auto border border-slate-200 rounded">
-                    <table className="w-full text-[11px]">
-                      <thead className="bg-slate-50 sticky top-0">
-                        <tr className="text-left text-slate-500">
-                          <th className="px-2 py-1.5 font-medium">Étudiant</th>
-                          <th className="px-2 py-1.5 font-medium">N° certificat</th>
-                          <th className="px-2 py-1.5 font-medium">Jeton</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {registry.slice(0, 50).map((entry) => (
-                          <tr
-                            key={entry.token}
-                            className="border-t border-slate-100"
-                          >
-                            <td className="px-2 py-1.5">
-                              {entry.nom} {entry.prenom}
-                            </td>
-                            <td className="px-2 py-1.5 font-mono">
-                              {entry.numeroCertificat}
-                            </td>
-                            <td className="px-2 py-1.5 font-mono">
-                              {entry.token}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearCertificateRegistry();
-                      setRegistry([]);
-                    }}
-                    className="px-2.5 py-1.5 text-[11px] font-medium text-red-700 bg-white border border-red-200 rounded hover:bg-red-50 inline-flex items-center gap-1"
-                  >
-                    <Trash2 className="w-3 h-3" /> Vider l’historique local
-                  </button>
-                </>
-              )}
-            </EditorSection>
-          )}
         </div>
       )}
 

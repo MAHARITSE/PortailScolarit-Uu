@@ -6,7 +6,6 @@ import {
   GraduationCap,
   Layers,
   Plus,
-  RefreshCw,
   RotateCcw,
   Sparkles,
   UserCheck,
@@ -18,20 +17,16 @@ import {
   buildStudentAssistedIndex,
   createHomonymFormDefaults,
   DEFAULT_NATIONALITE,
-  enrichInscriptions,
   findDuplicateFiliereInscription,
-  formatCertificateNumber,
   formatCinDisplay,
   formatCinMask,
   formatDateFR,
   formatNationaliteInput,
   formatPhoneMask,
-  generateCertificateToken,
   generateNextInscriptionCodes,
   getBirthdateAnomalyReason,
   getDefaultInitialAcademicSelection,
   getNextId,
-  loadDocumentTemplates,
   normalizeCin,
   normalizeNationalite,
   normalizePhone,
@@ -39,12 +34,11 @@ import {
   resolveCompatibleParcoursId,
   searchStudentsForAssistedEntry,
   sortAnneesDesc,
-  syncCertificateRegistryForInscription,
+  validateNewInscriptionFields,
 } from '../services/database';
 import {
   EnrichedInscription,
   Etudiant,
-  FieldDefinition,
   Inscription,
   ScolariteDatabase,
   StudentAssistedSuggestion,
@@ -162,22 +156,6 @@ export function StudentInscriptionModal({
   const [numInscriptionPedagogique, setNumInscriptionPedagogique] = useState(
     activeEditing?.numInscriptionPedagogique ?? ''
   );
-  const [numeroCertificat, setNumeroCertificat] = useState(
-    activeEditing?.numeroCertificat ?? ''
-  );
-  const [dateDelivrance, setDateDelivrance] = useState(
-    activeEditing?.dateDelivrance ?? ''
-  );
-  const [certificateToken, setCertificateToken] = useState(
-    activeEditing?.certificateToken ?? ''
-  );
-  const [customValues, setCustomValues] = useState<Record<string, string>>(
-    () => ({
-      ...(activeEditing?.customValues ??
-        initialReinscribeProfile?.lastInscription?.customValues ??
-        {}),
-    })
-  );
 
   const [idAnnee, setIdAnnee] = useState<number>(initialAnneeId);
   const [idFaculte, setIdFaculte] = useState<number>(
@@ -209,6 +187,7 @@ export function StudentInscriptionModal({
   const [highlightedIndex, setHighlightedIndex] = useState<number>(0);
   const [homonymDetached, setHomonymDetached] = useState<boolean>(false);
   const [doubleFiliereMode, setDoubleFiliereMode] = useState<boolean>(false);
+  const formRef = useRef<HTMLFormElement | null>(null);
   const nomInputRef = useRef<HTMLInputElement | null>(null);
   const mentionSelectRef = useRef<HTMLSelectElement | null>(null);
   const referenceInputRef = useRef<HTMLInputElement | null>(null);
@@ -221,23 +200,34 @@ export function StudentInscriptionModal({
   const [quickAddValue, setQuickAddValue] = useState('');
   const [quickAddGrade, setQuickAddGrade] = useState('Licence');
   const [errorMsg, setErrorMsg] = useState('');
+  const [missingFields, setMissingFields] = useState<Set<string>>(
+    () => new Set()
+  );
 
-  // Modèle de certificat défini dans l'administration : pilote les champs du formulaire
-  const certificateFields = useMemo<FieldDefinition[]>(
-    () => loadDocumentTemplates().certificat.fields,
-    []
-  );
-  const customFields = useMemo(
-    () => certificateFields.filter((f) => f.custom && f.enabled),
-    [certificateFields]
-  );
-  const requiredField = (id: string) => {
-    const def = certificateFields.find((f) => f.id === id);
-    return Boolean(def?.required);
+  const isNewInscription = !activeEditing;
+
+  const clearMissing = (key: string) => {
+    setMissingFields((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
   };
-  const setCustomValue = (id: string, value: string) => {
-    setCustomValues((prev) => ({ ...prev, [id]: value }));
-  };
+
+  const inputClass = (key: string, extra = '') =>
+    `w-full px-3 py-2 text-sm border rounded-md focus:outline-none focus:ring-2 ${
+      missingFields.has(key)
+        ? 'border-red-400 bg-red-50/30 focus:ring-red-500/20 focus:border-red-500'
+        : 'border-slate-300 focus:ring-blue-600/20 focus:border-blue-600'
+    }${extra ? ` ${extra}` : ''}`;
+
+  const selectClass = (key: string) =>
+    `w-full px-3 py-2 text-sm border rounded-md bg-white focus:outline-none focus:ring-2 ${
+      missingFields.has(key)
+        ? 'border-red-400 bg-red-50/30 focus:ring-red-500/20 focus:border-red-500'
+        : 'border-slate-300 focus:ring-blue-600/20 focus:border-blue-600'
+    }`;
 
   // Index des étudiants basé sur leur dernière inscription pour l'année sélectionnée
   const assistedIndex = useMemo(
@@ -330,19 +320,11 @@ export function StudentInscriptionModal({
     setNomMere(stu.nomMere);
     setPhoto(stu.photo ?? '');
 
-    if (suggestion.lastInscription?.customValues) {
-      setCustomValues({ ...suggestion.lastInscription.customValues });
-    } else {
-      setCustomValues({});
-    }
-
-    // Nouveaux numéros pour la nouvelle année (ne pas recopier l'ancien certificat)
+    // Nouveaux numéros pour la nouvelle année
     setReference('');
     setNumInscription('');
     setNumInscriptionPedagogique('');
-    setNumeroCertificat('');
-    setDateDelivrance('');
-    setCertificateToken('');
+    setMissingFields(new Set());
 
     if (suggestion.suggestedAssignment) {
       const assign = suggestion.suggestedAssignment;
@@ -388,14 +370,11 @@ export function StudentInscriptionModal({
     setNomPere('');
     setNomMere('');
     setPhoto('');
-    setCustomValues({});
 
     setReference('');
     setNumInscription('');
     setNumInscriptionPedagogique('');
-    setNumeroCertificat('');
-    setDateDelivrance('');
-    setCertificateToken('');
+    setMissingFields(new Set());
 
     setIdFaculte(defaults.idFaculte);
     setIdDomaine(defaults.idDomaine);
@@ -415,6 +394,7 @@ export function StudentInscriptionModal({
     setHomonymDetached(true);
     setDropdownOpen(false);
     setErrorMsg('');
+    setMissingFields(new Set());
 
     // Seuls nom et prénom sont conservés ; toutes les autres informations sont effacées
     setNom(reset.nom);
@@ -432,14 +412,10 @@ export function StudentInscriptionModal({
     setNomPere(reset.nomPere);
     setNomMere(reset.nomMere);
     setPhoto(reset.photo);
-    setCustomValues(reset.customValues);
 
     setReference(reset.reference);
     setNumInscription(reset.numInscription);
     setNumInscriptionPedagogique(reset.numInscriptionPedagogique);
-    setNumeroCertificat(reset.numeroCertificat);
-    setDateDelivrance(reset.dateDelivrance);
-    setCertificateToken(reset.certificateToken);
 
     setIdFaculte(reset.idFaculte);
     setIdDomaine(reset.idDomaine);
@@ -451,12 +427,10 @@ export function StudentInscriptionModal({
   const startDoubleFiliere = () => {
     setDoubleFiliereMode(true);
     setErrorMsg('');
+    setMissingFields(new Set());
     setReference('');
     setNumInscription('');
     setNumInscriptionPedagogique('');
-    setNumeroCertificat('');
-    setDateDelivrance('');
-    setCertificateToken('');
     setIdParcours('');
     requestAnimationFrame(() => {
       mentionSelectRef.current?.focus();
@@ -469,6 +443,7 @@ export function StudentInscriptionModal({
     setDoubleFiliereMode(false);
     setDropdownOpen(false);
     setErrorMsg('');
+    setMissingFields(new Set());
 
     setNom(ins.nom);
     setPrenom(ins.prenom);
@@ -489,10 +464,6 @@ export function StudentInscriptionModal({
     setReference(ins.reference);
     setNumInscription(ins.numInscription);
     setNumInscriptionPedagogique(ins.numInscriptionPedagogique ?? '');
-    setNumeroCertificat(ins.numeroCertificat);
-    setDateDelivrance(ins.dateDelivrance);
-    setCertificateToken(ins.certificateToken);
-    setCustomValues({ ...ins.customValues });
 
     setIdAnnee(ins.idAnnee);
     setIdFaculte(ins.idFaculte);
@@ -683,6 +654,8 @@ export function StudentInscriptionModal({
     const codes = generateNextInscriptionCodes(localDb, idAnnee);
     setReference(codes.reference);
     setNumInscription(codes.numInscription);
+    clearMissing('reference');
+    clearMissing('numInscription');
   };
 
   const handleAnneeSelectChange = (
@@ -780,27 +753,66 @@ export function StudentInscriptionModal({
   };
 
   const persistInscription = (keepOpen: boolean) => {
-    if (!nom.trim()) {
-      setErrorMsg("Le nom de l'étudiant est obligatoire.");
-      return;
+    const scrollToError = () => {
+      requestAnimationFrame(() => {
+        formRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    };
+
+    if (isNewInscription) {
+      const validation = validateNewInscriptionFields({
+        photo,
+        nom,
+        prenom,
+        dateNaissance,
+        lieuNaissance,
+        sexe,
+        telephone,
+        email,
+        adresse,
+        nationalite,
+        nomMere,
+        reference,
+        numInscription,
+        numInscriptionPedagogique,
+        idAnnee,
+        idFaculte,
+        idDomaine: effectiveDomaineId,
+        idMention: effectiveMentionId,
+        idNiveau,
+      });
+
+      if (!validation.valid) {
+        setMissingFields(new Set(validation.missingKeys));
+        setErrorMsg(
+          `Veuillez renseigner tous les champs obligatoires (${validation.missingLabels.length}) : ${validation.missingLabels.join(', ')}.`
+        );
+        scrollToError();
+        return;
+      }
+      setMissingFields(new Set());
+    } else {
+      if (!nom.trim()) {
+        setMissingFields(new Set(['nom']));
+        setErrorMsg("Le nom de l'étudiant est obligatoire.");
+        scrollToError();
+        return;
+      }
+      if (!idAnnee || !effectiveMentionId || !idNiveau) {
+        setErrorMsg(
+          'Veuillez sélectionner une Année, une Mention et un Niveau.'
+        );
+        scrollToError();
+        return;
+      }
+      setMissingFields(new Set());
     }
-    const missingCustom = customFields.find(
-      (f) => f.required && !(customValues[f.id] ?? '').trim()
-    );
-    if (missingCustom) {
-      setErrorMsg(`Le champ « ${missingCustom.label} » est obligatoire.`);
-      return;
-    }
-    if (!idAnnee || !effectiveMentionId || !idNiveau) {
-      setErrorMsg(
-        'Veuillez sélectionner une Année, une Mention et un Niveau.'
-      );
-      return;
-    }
+
     if (!activeEditing && existingTargetYearIns && !isDoubleFiliereActive) {
       setErrorMsg(
         `Cet étudiant est déjà inscrit en ${existingTargetYearIns.annee} (${existingTargetYearIns.mention} · ${existingTargetYearIns.niveau}). Cliquez sur « Ajouter une double filière (même étudiant) » pour l'inscrire dans une 2e filière sans créer de doublon, ou sur « Modifier l'inscription existante ».`
       );
+      scrollToError();
       return;
     }
     if (!activeEditing && isDoubleFiliereActive && exactDuplicateFiliereIns) {
@@ -812,6 +824,7 @@ export function StudentInscriptionModal({
       setErrorMsg(
         `Cet étudiant est déjà inscrit dans cette même filière (${exactDuplicateFiliereIns.mention} · ${exactDuplicateFiliereIns.niveau}${parcTxt}) pour ${exactDuplicateFiliereIns.annee}. Choisissez une autre mention, niveau ou parcours pour une double filière, ou modifiez l'inscription existante.`
       );
+      scrollToError();
       return;
     }
 
@@ -825,28 +838,6 @@ export function StudentInscriptionModal({
       next.niveaux.find((n) => n.id === idNiveau)?.niveau ?? '';
     const mentionLabel =
       next.mentions.find((m) => m.id === effectiveMentionId)?.mention ?? '';
-
-    const issueIdentity = (
-      idInscription: number,
-      effectiveNumInscription: string
-    ) => {
-      const numero =
-        numeroCertificat.trim() ||
-        formatCertificateNumber(
-          anneeLabel,
-          effectiveNumInscription,
-          idInscription
-        );
-      const delivrance =
-        dateDelivrance || new Date().toISOString().slice(0, 10);
-      const token = certificateToken.trim() || generateCertificateToken();
-      return {
-        numeroCertificat: numero,
-        dateDelivrance: delivrance,
-        certificateToken: token,
-        customValues: { ...customValues },
-      };
-    };
 
     if (activeEditing) {
       const etIdx = next.etudiants.findIndex(
@@ -877,7 +868,6 @@ export function StudentInscriptionModal({
         (x) => x.id === activeEditing.idInscription
       );
       if (insIdx !== -1) {
-        const currentInsId = next.inscriptions[insIdx].id;
         const cleanNum = numInscription.trim();
         next.inscriptions[insIdx] = {
           ...next.inscriptions[insIdx],
@@ -889,14 +879,7 @@ export function StudentInscriptionModal({
           numInscription: cleanNum,
           numInscriptionPedagogique: numInscriptionPedagogique.trim(),
           reference: reference.trim(),
-          ...issueIdentity(currentInsId, cleanNum),
         };
-        const updatedRecord = enrichInscriptions(next).find(
-          (r) => r.idInscription === currentInsId
-        );
-        if (updatedRecord) {
-          syncCertificateRegistryForInscription(updatedRecord);
-        }
       }
       onSave(
         next,
@@ -944,7 +927,6 @@ export function StudentInscriptionModal({
         numInscription: cleanNum,
         numInscriptionPedagogique: numInscriptionPedagogique.trim(),
         reference: reference.trim(),
-        ...issueIdentity(reinscriptionId, cleanNum),
       });
 
       const summary = isDoubleFiliereActive
@@ -993,7 +975,6 @@ export function StudentInscriptionModal({
       numInscription: cleanNum,
       numInscriptionPedagogique: numInscriptionPedagogique.trim(),
       reference: reference.trim(),
-      ...issueIdentity(newInscriptionId, cleanNum),
     };
     next.inscriptions.push(newInscription);
 
@@ -1105,6 +1086,8 @@ export function StudentInscriptionModal({
         </div>
 
         <form
+          ref={formRef}
+          noValidate
           onSubmit={handleSubmit}
           className="overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 pb-safe space-y-5 sm:space-y-6 flex-1 min-h-0"
         >
@@ -1112,6 +1095,16 @@ export function StudentInscriptionModal({
             <div className="px-3.5 py-2.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md">
               {errorMsg}
             </div>
+          )}
+
+          {isNewInscription && (
+            <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-md px-3 py-2">
+              Les champs marqués d&apos;un <span className="text-red-600 font-semibold">*</span> sont obligatoires. Seuls{' '}
+              <span className="font-medium text-slate-700">
+                Numéro CIN, Date de délivrance CIN, Lieu de délivrance CIN, Nom du père et Parcours
+              </span>{' '}
+              sont facultatifs.
+            </p>
           )}
 
           {/* Bandeau de fiche existante liée sur la base de la dernière inscription */}
@@ -1451,7 +1444,12 @@ export function StudentInscriptionModal({
             <StudentPhotoField
               value={photo}
               studentName={`${nom} ${prenom}`}
-              onChange={setPhoto}
+              onChange={(nextPhoto) => {
+                setPhoto(nextPhoto);
+                if (nextPhoto.trim()) clearMissing('photo');
+              }}
+              required={isNewInscription}
+              invalid={missingFields.has('photo')}
               compact
             />
 
@@ -1480,6 +1478,7 @@ export function StudentInscriptionModal({
                   onChange={(e) => {
                     const nextVal = e.target.value;
                     setNom(nextVal);
+                    clearMissing('nom');
                     setErrorMsg('');
                     if (
                       !activeEditing &&
@@ -1491,7 +1490,7 @@ export function StudentInscriptionModal({
                   }}
                   onKeyDown={handleNomKeyDown}
                   placeholder="Tapez un nom (ex. AFITSARA, ELANIRIKO...)"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className={inputClass('nom')}
                   required
                 />
 
@@ -1606,12 +1605,15 @@ export function StudentInscriptionModal({
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Prénom(s)
+                  {isNewInscription && <span className="text-red-600"> *</span>}
                 </label>
                 <input
                   type="text"
                   value={prenom}
+                  required={isNewInscription}
                   onChange={(e) => {
                     setPrenom(e.target.value);
+                    clearMissing('prenom');
                     if (
                       !activeEditing &&
                       selectedExistingId === null &&
@@ -1622,37 +1624,48 @@ export function StudentInscriptionModal({
                     }
                   }}
                   placeholder="Ex : Alexandre brillant"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className={inputClass('prenom')}
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Date de naissance
+                  {isNewInscription && <span className="text-red-600"> *</span>}
                 </label>
                 <input
                   type="date"
                   value={dateNaissance}
-                  onChange={(e) => setDateNaissance(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setDateNaissance(e.target.value);
+                    clearMissing('dateNaissance');
+                  }}
+                  className={inputClass('dateNaissance')}
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Lieu de naissance
+                  {isNewInscription && <span className="text-red-600"> *</span>}
                 </label>
                 <input
                   type="text"
                   value={lieuNaissance}
-                  onChange={(e) => setLieuNaissance(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setLieuNaissance(e.target.value);
+                    clearMissing('lieuNaissance');
+                  }}
+                  className={inputClass('lieuNaissance')}
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Sexe
+                  {isNewInscription && <span className="text-red-600"> *</span>}
                   {(activeEditing?.sexe || initialStudent?.sexe) &&
                     sourceSex !== 'M' &&
                     sourceSex !== 'F' && (
@@ -1663,8 +1676,12 @@ export function StudentInscriptionModal({
                 </label>
                 <select
                   value={sexe}
-                  onChange={(e) => setSexe(e.target.value === 'F' ? 'F' : 'M')}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setSexe(e.target.value === 'F' ? 'F' : 'M');
+                    clearMissing('sexe');
+                  }}
+                  className={selectClass('sexe')}
                 >
                   <option value="M">M (Masculin)</option>
                   <option value="F">F (Féminin)</option>
@@ -1674,48 +1691,68 @@ export function StudentInscriptionModal({
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Téléphone
+                  {isNewInscription && <span className="text-red-600"> *</span>}
                 </label>
                 <input
                   type="tel"
                   inputMode="numeric"
                   maxLength={13}
                   value={telephone}
-                  onChange={(e) => setTelephone(formatPhoneMask(e.target.value))}
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setTelephone(formatPhoneMask(e.target.value));
+                    clearMissing('telephone');
+                  }}
                   onBlur={() => setTelephone((prev) => normalizePhone(prev))}
                   placeholder="037 43 001 41"
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className={inputClass('telephone', 'font-mono')}
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   E-mail
+                  {isNewInscription && <span className="text-red-600"> *</span>}
                 </label>
                 <input
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearMissing('email');
+                  }}
                   placeholder="Ex : etudiant@domaine.mg"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className={inputClass('email')}
                 />
               </div>
 
               <div className="sm:col-span-2">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Adresse exacte
+                  {isNewInscription && <span className="text-red-600"> *</span>}
                 </label>
                 <input
                   type="text"
                   value={adresse}
-                  onChange={(e) => setAdresse(e.target.value)}
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setAdresse(e.target.value);
+                    clearMissing('adresse');
+                  }}
                   placeholder="Ex : Lot II M 45, Toliara"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className={inputClass('adresse')}
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Numéro CIN
+                  {isNewInscription && (
+                    <span className="ml-1 text-[10.5px] font-normal text-slate-400">
+                      (facultatif)
+                    </span>
+                  )}
                 </label>
                 <input
                   type="text"
@@ -1731,6 +1768,11 @@ export function StudentInscriptionModal({
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Date de délivrance CIN
+                  {isNewInscription && (
+                    <span className="ml-1 text-[10.5px] font-normal text-slate-400">
+                      (facultatif)
+                    </span>
+                  )}
                 </label>
                 <input
                   type="date"
@@ -1743,6 +1785,11 @@ export function StudentInscriptionModal({
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Lieu de délivrance CIN
+                  {isNewInscription && (
+                    <span className="ml-1 text-[10.5px] font-normal text-slate-400">
+                      (facultatif)
+                    </span>
+                  )}
                 </label>
                 <input
                   type="text"
@@ -1755,24 +1802,32 @@ export function StudentInscriptionModal({
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Nationalité
+                  {isNewInscription && <span className="text-red-600"> *</span>}
                 </label>
                 <input
                   type="text"
                   value={nationalite}
-                  onChange={(e) =>
-                    setNationalite(formatNationaliteInput(e.target.value))
-                  }
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setNationalite(formatNationaliteInput(e.target.value));
+                    clearMissing('nationalite');
+                  }}
                   onBlur={() =>
                     setNationalite((prev) => normalizeNationalite(prev))
                   }
                   placeholder={DEFAULT_NATIONALITE}
-                  className="w-full px-3 py-2 text-sm uppercase border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className={inputClass('nationalite', 'uppercase')}
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Nom du père
+                  {isNewInscription && (
+                    <span className="ml-1 text-[10.5px] font-normal text-slate-400">
+                      (facultatif)
+                    </span>
+                  )}
                 </label>
                 <input
                   type="text"
@@ -1785,12 +1840,17 @@ export function StudentInscriptionModal({
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Nom de la mère
+                  {isNewInscription && <span className="text-red-600"> *</span>}
                 </label>
                 <input
                   type="text"
                   value={nomMere}
-                  onChange={(e) => setNomMere(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setNomMere(e.target.value);
+                    clearMissing('nomMere');
+                  }}
+                  className={inputClass('nomMere')}
                 />
               </div>
             </div>
@@ -1816,46 +1876,56 @@ export function StudentInscriptionModal({
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   N° de référence
-                  {requiredField('reference') && (
-                    <span className="text-red-600"> *</span>
-                  )}
+                  {isNewInscription && <span className="text-red-600"> *</span>}
                 </label>
                 <input
                   ref={referenceInputRef}
                   type="text"
                   value={reference}
-                  onChange={(e) => setReference(e.target.value)}
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setReference(e.target.value);
+                    clearMissing('reference');
+                  }}
                   placeholder="Ex : 250001"
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className={inputClass('reference', 'font-mono')}
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   N° d&apos;inscription administrative
+                  {isNewInscription && <span className="text-red-600"> *</span>}
                 </label>
                 <input
                   ref={numInscriptionInputRef}
                   type="text"
                   value={numInscription}
-                  onChange={(e) => setNumInscription(e.target.value)}
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setNumInscription(e.target.value);
+                    clearMissing('numInscription');
+                  }}
                   placeholder="Ex : 000728"
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className={inputClass('numInscription', 'font-mono')}
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   N° d&apos;inscription pédagogique
+                  {isNewInscription && <span className="text-red-600"> *</span>}
                 </label>
                 <input
                   type="text"
                   value={numInscriptionPedagogique}
-                  onChange={(e) =>
-                    setNumInscriptionPedagogique(e.target.value)
-                  }
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setNumInscriptionPedagogique(e.target.value);
+                    clearMissing('numInscriptionPedagogique');
+                  }}
                   placeholder="Ex : PED-2025-0001"
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className={inputClass('numInscriptionPedagogique', 'font-mono')}
                 />
               </div>
 
@@ -1863,6 +1933,9 @@ export function StudentInscriptionModal({
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-medium text-slate-700">
                     Année universitaire
+                    {isNewInscription && (
+                      <span className="text-red-600"> *</span>
+                    )}
                   </label>
                   <button
                     type="button"
@@ -1874,10 +1947,12 @@ export function StudentInscriptionModal({
                 </div>
                 <select
                   value={idAnnee}
-                  onChange={(e) =>
-                    handleAnneeSelectChange(Number(e.target.value))
-                  }
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    handleAnneeSelectChange(Number(e.target.value));
+                    clearMissing('idAnnee');
+                  }}
+                  className={selectClass('idAnnee')}
                 >
                   {sortedAnnees.map((a) => (
                     <option key={a.id} value={a.id}>
@@ -1891,6 +1966,9 @@ export function StudentInscriptionModal({
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-medium text-slate-700">
                     Faculté / Établissement
+                    {isNewInscription && (
+                      <span className="text-red-600"> *</span>
+                    )}
                   </label>
                   <button
                     type="button"
@@ -1902,8 +1980,12 @@ export function StudentInscriptionModal({
                 </div>
                 <select
                   value={idFaculte}
-                  onChange={(e) => setIdFaculte(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setIdFaculte(Number(e.target.value));
+                    clearMissing('idFaculte');
+                  }}
+                  className={selectClass('idFaculte')}
                 >
                   {localDb.facultes.map((f) => (
                     <option key={f.id} value={f.id}>
@@ -1917,6 +1999,9 @@ export function StudentInscriptionModal({
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-medium text-slate-700">
                     Domaine
+                    {isNewInscription && (
+                      <span className="text-red-600"> *</span>
+                    )}
                   </label>
                   <button
                     type="button"
@@ -1928,8 +2013,12 @@ export function StudentInscriptionModal({
                 </div>
                 <select
                   value={effectiveDomaineId}
-                  onChange={(e) => setIdDomaine(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setIdDomaine(Number(e.target.value));
+                    clearMissing('idDomaine');
+                  }}
+                  className={selectClass('idDomaine')}
                 >
                   {filteredDomaines.map((d) => (
                     <option key={d.id} value={d.id}>
@@ -1943,6 +2032,9 @@ export function StudentInscriptionModal({
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-medium text-slate-700">
                     Mention
+                    {isNewInscription && (
+                      <span className="text-red-600"> *</span>
+                    )}
                   </label>
                   <button
                     type="button"
@@ -1955,8 +2047,12 @@ export function StudentInscriptionModal({
                 <select
                   ref={mentionSelectRef}
                   value={effectiveMentionId}
-                  onChange={(e) => setIdMention(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setIdMention(Number(e.target.value));
+                    clearMissing('idMention');
+                  }}
+                  className={selectClass('idMention')}
                 >
                   {filteredMentions.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -1970,6 +2066,9 @@ export function StudentInscriptionModal({
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-medium text-slate-700">
                     Niveau
+                    {isNewInscription && (
+                      <span className="text-red-600"> *</span>
+                    )}
                   </label>
                   <button
                     type="button"
@@ -1981,8 +2080,12 @@ export function StudentInscriptionModal({
                 </div>
                 <select
                   value={idNiveau}
-                  onChange={(e) => setIdNiveau(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  required={isNewInscription}
+                  onChange={(e) => {
+                    setIdNiveau(Number(e.target.value));
+                    clearMissing('idNiveau');
+                  }}
+                  className={selectClass('idNiveau')}
                 >
                   {localDb.niveaux.map((n) => (
                     <option key={n.id} value={n.id}>
@@ -1996,6 +2099,11 @@ export function StudentInscriptionModal({
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-medium text-slate-700">
                     Parcours
+                    {isNewInscription && (
+                      <span className="ml-1 text-[10.5px] font-normal text-slate-400">
+                        (facultatif)
+                      </span>
+                    )}
                   </label>
                   <button
                     type="button"
@@ -2072,137 +2180,6 @@ export function StudentInscriptionModal({
                   </button>
                 </div>
               </div>
-            )}
-          </div>
-
-          {/* Certificat de scolarité : identité + champs personnalisés du modèle */}
-          <div className="space-y-4">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1.5">
-              Certificat de scolarité
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              Numéro, date de délivrance et jeton de vérification générés
-              automatiquement — modifiables si nécessaire. Les champs
-              personnalisés proviennent du modèle défini dans
-              Administration&nbsp;·&nbsp;Modèles de documents.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Numéro de certificat
-                </label>
-                <input
-                  type="text"
-                  value={numeroCertificat}
-                  onChange={(e) => setNumeroCertificat(e.target.value)}
-                  placeholder="Généré à l’enregistrement"
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Date de délivrance
-                </label>
-                <input
-                  type="date"
-                  value={dateDelivrance}
-                  onChange={(e) => setDateDelivrance(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-medium text-slate-700">
-                    Jeton de vérification (QR Code)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCertificateToken(generateCertificateToken())
-                    }
-                    className="text-[11px] font-medium text-blue-600 hover:underline inline-flex items-center gap-0.5"
-                  >
-                    <RefreshCw className="w-3 h-3" /> Régénérer
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={certificateToken}
-                  onChange={(e) =>
-                    setCertificateToken(e.target.value.toUpperCase())
-                  }
-                  placeholder="Généré à l’enregistrement (16 caractères)"
-                  className="w-full px-3 py-2 text-sm font-mono tracking-wider border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                />
-              </div>
-            </div>
-
-            {customFields.length > 0 && (
-              <>
-                <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 pt-1">
-                  Champs personnalisés
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {customFields.map((field) => (
-                    <div
-                      key={field.id}
-                      className={field.fullWidth ? 'sm:col-span-2' : undefined}
-                    >
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        {field.label}
-                        {field.required && (
-                          <span className="text-red-600"> *</span>
-                        )}
-                      </label>
-                      {field.type === 'textarea' ? (
-                        <textarea
-                          value={customValues[field.id] ?? ''}
-                          onChange={(e) =>
-                            setCustomValue(field.id, e.target.value)
-                          }
-                          rows={2}
-                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                        />
-                      ) : field.type === 'select' ? (
-                        <select
-                          value={customValues[field.id] ?? ''}
-                          onChange={(e) =>
-                            setCustomValue(field.id, e.target.value)
-                          }
-                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
-                        >
-                          <option value="">— Sélectionner —</option>
-                          {field.options.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          type={
-                            field.type === 'date'
-                              ? 'date'
-                              : field.type === 'number'
-                                ? 'number'
-                                : 'text'
-                          }
-                          value={customValues[field.id] ?? ''}
-                          onChange={(e) =>
-                            setCustomValue(field.id, e.target.value)
-                          }
-                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                        />
-                      )}
-                      {field.help && (
-                        <p className="mt-1 text-[11px] text-slate-500">
-                          {field.help}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </>
             )}
           </div>
 

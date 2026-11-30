@@ -161,11 +161,6 @@ CREATE TABLE IF NOT EXISTS inscription (
   reference                   VARCHAR(120) NOT NULL DEFAULT '',
   -- Champs personnalisés définis dans l'administration (évolutifs)
   custom_values               JSON         NULL,
-  -- Certificat de scolarité
-  numero_certificat           VARCHAR(60)  NOT NULL DEFAULT '',
-  date_delivrance             DATE         NULL,
-  certificate_token           CHAR(64)     NOT NULL DEFAULT ''
-                              COMMENT 'Jeton de vérification QR',
   created_at                  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at                  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
                               ON UPDATE CURRENT_TIMESTAMP,
@@ -176,7 +171,6 @@ CREATE TABLE IF NOT EXISTS inscription (
   KEY idx_inscription_annee (id_annee),
   KEY idx_inscription_mention (id_mention),
   KEY idx_inscription_matricule (num_inscription),
-  KEY idx_inscription_token (certificate_token),
   CONSTRAINT fk_inscription_etudiant FOREIGN KEY (id_etudiant)
     REFERENCES etudiant (id) ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT fk_inscription_niveau FOREIGN KEY (id_niveau)
@@ -206,7 +200,7 @@ CREATE TABLE IF NOT EXISTS document_template (
   KEY idx_template_kind (kind)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Paramètres de certificats + année active + registre des jetons
+-- Paramètres de certificats et année active
 CREATE TABLE IF NOT EXISTS app_setting (
   setting_key VARCHAR(80) NOT NULL,
   payload     JSON        NOT NULL,
@@ -246,9 +240,17 @@ CREATE TABLE IF NOT EXISTS schema_version (
 INSERT IGNORE INTO schema_version (version, description)
 VALUES
   (1, 'Schéma initial : référentiel, étudiants, photos, inscriptions'),
-  (2, 'Double filière : unicité par (étudiant, année, mention, niveau, parcours)');
+  (2, 'Double filière : unicité par (étudiant, année, mention, niveau, parcours)'),
+  (3, 'Suppression des colonnes numero_certificat, date_delivrance et certificate_token');
 
 -- Pour migrer une base déjà créée en v1 vers v2 :
 --   ALTER TABLE inscription
 --     DROP INDEX uq_inscription_etudiant_annee,
 --     ADD UNIQUE KEY uq_inscription_filiere (id_etudiant, id_annee, id_mention, id_niveau, id_parcours);
+--
+-- Pour migrer une base déjà créée en v2 vers v3 :
+--   ALTER TABLE inscription
+--     DROP INDEX idx_inscription_token,
+--     DROP COLUMN numero_certificat,
+--     DROP COLUMN date_delivrance,
+--     DROP COLUMN certificate_token;

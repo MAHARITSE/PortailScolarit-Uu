@@ -1,17 +1,14 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BookmarkPlus,
   CreditCard,
   Download,
   Eye,
   FileBadge,
   LayoutTemplate,
-  MousePointerClick,
   Printer,
   Redo2,
   RotateCcw,
   SlidersHorizontal,
-  Trash2,
   Undo2,
   Upload,
   UserCheck,
@@ -20,33 +17,26 @@ import {
   DEFAULT_DOCUMENT_TEMPLATES,
   DEFAULT_SECTION_ORDER,
   QR_PIXEL_SIZES,
-  deleteSavedProfile,
   enrichInscriptions,
   getResolvedHeaderLines,
   getSampleInscription,
   loadDocumentTemplates,
-  loadSavedProfiles,
   mergeDocumentTemplate,
-  normalizeSex,
   resetDocumentTemplate,
   saveDocumentTemplates,
   syncHeaderLegacyFields,
-  upsertSavedProfile,
 } from '../services/database';
 import {
   BodyFontFamily,
   CertificateSectionKey,
-  DocumentFreeZone,
   DocumentKind,
   DocumentTemplate,
   DocumentTemplates,
   ElementTypography,
   HeaderLineItem,
-  HorizontalAlign,
   PageElementSelection,
   QrPosition,
   QrSize,
-  SavedDocumentProfile,
   ScolariteDatabase,
   StyledZoneKey,
 } from '../types/scolarite';
@@ -102,8 +92,8 @@ const ZONE_TO_TAB: Record<DocumentZoneTarget, InspectorTab> = {
   legalMention: 'contenu',
   signature: 'signature',
   qr: 'signature',
-  cardFront: 'champs',
-  cardBack: 'champs',
+  cardFront: 'contenu',
+  cardBack: 'contenu',
   cardPhoto: 'structure',
 };
 
@@ -111,16 +101,12 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const [templates, setTemplates] = useState<DocumentTemplates>(() =>
     loadDocumentTemplates()
   );
-  const [profiles, setProfiles] = useState<SavedDocumentProfile[]>(() =>
-    loadSavedProfiles()
-  );
   const [kind, setKind] = useState<DocumentKind>('certificat');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('structure');
   const [zoom, setZoom] = useState(0.85);
   const [savedAt, setSavedAt] = useState<string>('');
   const [showBack, setShowBack] = useState(true);
   const [showPrintSheets, setShowPrintSheets] = useState(false);
-  const [interactivePreview, setInteractivePreview] = useState(true);
   const [activeZone, setActiveZone] = useState<DocumentZoneTarget | null>('header');
   const [pageSelection, setPageSelection] = useState<PageElementSelection | null>(
     () => {
@@ -131,9 +117,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const [importMessage, setImportMessage] = useState<string>('');
   const [printTargets, setPrintTargets] = useState<DocumentKind | null>(null);
   const [sampleId, setSampleId] = useState<number | 'auto'>('auto');
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [profileName, setProfileName] = useState('');
-  const [activeProfileId, setActiveProfileId] = useState<string>('');
   const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('preview');
   const [canvasWidth, setCanvasWidth] = useState<number>(0);
 
@@ -172,35 +155,8 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const sample = useMemo(() => {
     if (sampleId === 'auto') return defaultSample;
     const found = allEnriched.find((r) => r.idInscription === sampleId);
-    if (!found) return defaultSample;
-    return {
-      ...found,
-      numeroCertificat:
-        found.numeroCertificat || defaultSample.numeroCertificat,
-      dateDelivrance: found.dateDelivrance || defaultSample.dateDelivrance,
-      certificateToken:
-        found.certificateToken || defaultSample.certificateToken,
-    };
+    return found ?? defaultSample;
   }, [allEnriched, defaultSample, sampleId]);
-
-  const femaleSample = useMemo(
-    () =>
-      allEnriched.find(
-        (r) => (r.sexeNormalized ?? normalizeSex(r.sexe)) === 'F'
-      ),
-    [allEnriched]
-  );
-  const maleSample = useMemo(
-    () =>
-      allEnriched.find(
-        (r) => (r.sexeNormalized ?? normalizeSex(r.sexe)) === 'M'
-      ),
-    [allEnriched]
-  );
-  const photoSample = useMemo(
-    () => allEnriched.find((r) => Boolean(r.photo)),
-    [allEnriched]
-  );
 
   const stamp = () =>
     new Date().toLocaleTimeString('fr-FR', {
@@ -259,9 +215,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const replaceTemplate = (nextTemplate: DocumentTemplate) =>
     updateTemplate(() => nextTemplate);
 
-  const patch = (partial: Partial<DocumentTemplate>) =>
-    updateTemplate((current) => ({ ...current, ...partial }));
-
   const patchSection = <K extends keyof DocumentTemplate>(
     key: K,
     value: Partial<DocumentTemplate[K]>
@@ -277,46 +230,9 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const handleReset = () => {
     const fresh = resetDocumentTemplate(kind);
     replaceTemplate(fresh);
-    setActiveProfileId('');
     const firstId =
       kind === 'certificat' ? getResolvedHeaderLines(fresh.header)[0]?.id : undefined;
     setPageSelection(firstId ? { kind: 'headerLine', id: firstId } : null);
-  };
-
-  const handleSaveProfile = () => {
-    const clean = profileName.trim();
-    if (!clean) return;
-    const id = `prof_${Date.now().toString(36)}`;
-    const next = upsertSavedProfile({
-      id,
-      name: clean,
-      kind,
-      updatedAt: new Date().toISOString(),
-      template: structuredClone(template),
-    });
-    setProfiles(next);
-    setActiveProfileId(id);
-    setProfileName('');
-    setSavingProfile(false);
-    setImportMessage(`Variante « ${clean} » enregistrée.`);
-  };
-
-  const handleLoadProfile = (id: string) => {
-    setActiveProfileId(id);
-    const found = profiles.find((p) => p.id === id && p.kind === kind);
-    if (!found) return;
-    const merged = mergeDocumentTemplate(kind, found.template);
-    replaceTemplate(merged);
-    const firstId =
-      kind === 'certificat' ? getResolvedHeaderLines(merged.header)[0]?.id : undefined;
-    setPageSelection(firstId ? { kind: 'headerLine', id: firstId } : null);
-    setImportMessage(`Variante « ${found.name} » chargée.`);
-  };
-
-  const handleDeleteProfile = (id: string) => {
-    const next = deleteSavedProfile(id);
-    setProfiles(next);
-    if (activeProfileId === id) setActiveProfileId('');
   };
 
   const handleExport = () => {
@@ -478,66 +394,10 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     setInspectorTab('structure');
   };
 
-  const freeZones = template.layout?.freeZones ?? [];
   const sectionOrder =
     template.layout?.sectionOrder && template.layout.sectionOrder.length > 0
       ? template.layout.sectionOrder
       : DEFAULT_SECTION_ORDER;
-
-  const handleAddFreeZone = () => {
-    const id = `zone_${Date.now().toString(36)}`;
-    const nextZones: DocumentFreeZone[] = [
-      ...freeZones,
-      {
-        id,
-        label: `Bloc libre ${freeZones.length + 1}`,
-        text: 'Observation : {{annee_scolaire}}',
-        position: 'bottom',
-        align: 'left',
-        enabled: true,
-        fontFamily: 'Arial',
-        fontSize: 11,
-        bold: false,
-        italic: false,
-        underline: false,
-        uppercase: false,
-        boxed: false,
-      },
-    ];
-    patchSection('layout', { freeZones: nextZones });
-    setPageSelection({ kind: 'freeZone', id });
-    setActiveZone('body');
-    setInspectorTab('structure');
-  };
-
-  const handleUpdateFreeZone = (
-    zoneId: string,
-    zonePatch: Partial<DocumentFreeZone>
-  ) => {
-    patchSection('layout', {
-      freeZones: freeZones.map((z) =>
-        z.id === zoneId ? { ...z, ...zonePatch } : z
-      ),
-    });
-  };
-
-  const handleMoveFreeZone = (zoneId: string, delta: -1 | 1) => {
-    const idx = freeZones.findIndex((z) => z.id === zoneId);
-    const target = idx + delta;
-    if (idx < 0 || target < 0 || target >= freeZones.length) return;
-    const copy = [...freeZones];
-    const [removed] = copy.splice(idx, 1);
-    copy.splice(target, 0, removed);
-    patchSection('layout', { freeZones: copy });
-  };
-
-  const handleDeleteFreeZone = (zoneId: string) => {
-    const idx = freeZones.findIndex((z) => z.id === zoneId);
-    const next = freeZones.filter((z) => z.id !== zoneId);
-    patchSection('layout', { freeZones: next });
-    const fallback = next[Math.max(0, idx - 1)];
-    setPageSelection(fallback ? { kind: 'freeZone', id: fallback.id } : null);
-  };
 
   const handleMoveSection = (secKey: CertificateSectionKey, delta: -1 | 1) => {
     const idx = sectionOrder.indexOf(secKey);
@@ -620,17 +480,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           },
         },
       };
-    });
-  };
-
-  const handleUpdateFreeZonePosition = (
-    zoneId: string,
-    offsetX: number,
-    offsetY: number
-  ) => {
-    handleUpdateFreeZone(zoneId, {
-      offsetX: Math.round(offsetX),
-      offsetY: Math.round(offsetY),
     });
   };
 
@@ -884,47 +733,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     }
 
     if (pageSelection.kind === 'freeZone') {
-      const idx = freeZones.findIndex((z) => z.id === pageSelection.id);
-      const zone = idx >= 0 ? freeZones[idx] : null;
-      if (!zone) return null;
-      return {
-        kicker: 'BLOC LIBRE',
-        title: `${idx + 1} sur ${freeZones.length} — ${zone.label || 'Texte libre'}`,
-        value: {
-          fontFamily: zone.fontFamily || 'Arial',
-          fontSize: zone.fontSize && zone.fontSize > 0 ? zone.fontSize : 11,
-          bold: Boolean(zone.bold),
-          italic: Boolean(zone.italic),
-          underline: Boolean(zone.underline),
-          uppercase: Boolean(zone.uppercase),
-          align: zone.align,
-        } as ElementTypography,
-        allowJustify: false,
-        canMoveUp: idx > 0,
-        canMoveDown: idx < freeZones.length - 1,
-        canDelete: true,
-        deleteTitle: 'Supprimer ce bloc libre',
-        positionControls: {
-          x: zone.offsetX ?? 0,
-          y: zone.offsetY ?? 0,
-          onChange: (x: number, y: number) =>
-            handleUpdateFreeZonePosition(zone.id, x, y),
-          onReset: () => handleUpdateFreeZonePosition(zone.id, 0, 0),
-        },
-        onUpdate: (typoPatch: Partial<ElementTypography>) => {
-          const nextPatch: Partial<DocumentFreeZone> = {
-            ...typoPatch,
-            align:
-              typoPatch.align && typoPatch.align !== 'justify'
-                ? (typoPatch.align as HorizontalAlign)
-                : undefined,
-          };
-          if (!typoPatch.align) delete nextPatch.align;
-          handleUpdateFreeZone(zone.id, nextPatch);
-        },
-        onMove: (delta: -1 | 1) => handleMoveFreeZone(zone.id, delta),
-        onDelete: () => handleDeleteFreeZone(zone.id),
-      };
+      return null;
     }
 
     if (pageSelection.kind === 'qr') {
@@ -1016,8 +825,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     return null;
   })();
 
-  const kindProfiles = profiles.filter((p) => p.kind === kind);
-
   const previewBaseWidth =
     kind === 'certificat'
       ? showPrintSheets
@@ -1051,7 +858,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 Studio de Modèles
               </h2>
               <p className="text-xs text-slate-500 truncate">
-                Structure, variables, styles et mise en page ·{' '}
+                En-tête, texte, styles et mise en page ·{' '}
                 {savedAt ? `Enregistré à ${savedAt}` : 'Enregistrement automatique'}
               </p>
             </div>
@@ -1115,8 +922,8 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           </div>
         </div>
 
-        {/* Sélecteur de document + bibliothèque de variantes */}
-        <div className="bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        {/* Sélecteur de document */}
+        <div className="bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-full sm:w-auto overflow-x-auto no-scrollbar">
             {(
               [
@@ -1148,7 +955,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                     setPageSelection(
                       firstId ? { kind: 'headerLine', id: firstId } : null
                     );
-                    setActiveProfileId('');
                   }}
                   className={`flex-1 sm:flex-none justify-center px-3 py-1.5 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
                     active
@@ -1165,79 +971,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 </button>
               );
             })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <span className="text-[11px] font-medium text-slate-500">
-              Variantes :
-            </span>
-            <select
-              value={activeProfileId}
-              onChange={(e) => handleLoadProfile(e.target.value)}
-              aria-label="Charger une variante enregistrée"
-              className="flex-1 sm:flex-none min-w-0 sm:min-w-[180px] max-w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
-            >
-              <option value="">
-                Modèle actif ({kindProfiles.length} variante{kindProfiles.length > 1 ? 's' : ''})
-              </option>
-              {kindProfiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-
-            {activeProfileId && (
-              <button
-                type="button"
-                onClick={() => handleDeleteProfile(activeProfileId)}
-                title="Supprimer cette variante"
-                className="p-1.5 text-red-600 border border-red-200 rounded-md hover:bg-red-50 shrink-0"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            )}
-
-            {savingProfile ? (
-              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-                <input
-                  type="text"
-                  value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSaveProfile();
-                    if (e.key === 'Escape') setSavingProfile(false);
-                  }}
-                  placeholder="Nom de la variante..."
-                  autoFocus
-                  className="flex-1 min-w-0 sm:w-44 px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white"
-                />
-                <button
-                  type="button"
-                  onClick={handleSaveProfile}
-                  disabled={!profileName.trim()}
-                  className="px-2.5 py-1 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 whitespace-nowrap"
-                >
-                  Enregistrer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSavingProfile(false)}
-                  className="px-2 py-1 text-xs text-slate-600 hover:text-slate-900"
-                >
-                  Annuler
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setSavingProfile(true)}
-                className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <BookmarkPlus className="w-3.5 h-3.5" />
-                Enregistrer sous…
-              </button>
-            )}
           </div>
         </div>
 
@@ -1318,7 +1051,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 onChangeTab={setInspectorTab}
                 template={template}
                 sample={sample}
-                patch={patch}
                 patchSection={patchSection}
                 replaceTemplate={replaceTemplate}
                 selectedHeaderLineId={selectedHeaderLineId}
@@ -1348,20 +1080,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setInteractivePreview((v) => !v)}
-                    title="Cliquer sur une zone du document pour ouvrir son réglage"
-                    className={`px-2.5 py-1.5 text-[11px] font-medium rounded border inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                      interactivePreview
-                        ? 'bg-blue-50 border-blue-300 text-blue-800'
-                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <MousePointerClick className="w-3 h-3" />
-                    Sélection directe
-                  </button>
-
                   <button
                     type="button"
                     onClick={() => setShowPrintSheets((v) => !v)}
@@ -1433,7 +1151,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       )
                     }
                     aria-label="Étudiant affiché dans l'aperçu"
-                    className="flex-1 sm:flex-none min-w-0 max-w-full sm:max-w-[240px] px-2 py-1 text-[11px] border border-slate-300 rounded bg-white"
+                    className="flex-1 sm:flex-none min-w-0 max-w-full sm:max-w-[260px] px-2 py-1 text-[11px] border border-slate-300 rounded bg-white"
                   >
                     <option value="auto">
                       Par défaut ({defaultSample.nom} {defaultSample.prenom})
@@ -1444,48 +1162,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       </option>
                     ))}
                   </select>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  {maleSample && (
-                    <button
-                      type="button"
-                      onClick={() => setSampleId(maleSample.idInscription)}
-                      className={`px-2 py-0.5 rounded border ${
-                        sample.idInscription === maleSample.idInscription
-                          ? 'bg-blue-600 border-blue-600 text-white'
-                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      Test Homme (M)
-                    </button>
-                  )}
-                  {femaleSample && (
-                    <button
-                      type="button"
-                      onClick={() => setSampleId(femaleSample.idInscription)}
-                      className={`px-2 py-0.5 rounded border ${
-                        sample.idInscription === femaleSample.idInscription
-                          ? 'bg-blue-600 border-blue-600 text-white'
-                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      Test Femme (F)
-                    </button>
-                  )}
-                  {photoSample && (
-                    <button
-                      type="button"
-                      onClick={() => setSampleId(photoSample.idInscription)}
-                      className={`px-2 py-0.5 rounded border ${
-                        sample.idInscription === photoSample.idInscription
-                          ? 'bg-blue-600 border-blue-600 text-white'
-                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      Avec photo
-                    </button>
-                  )}
                 </div>
               </div>
 
@@ -1500,7 +1176,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
               >
                 {kind === 'certificat' &&
                   !showPrintSheets &&
-                  interactivePreview &&
                   pageToolbarProps && (
                     <div className="max-w-[794px] mx-auto">
                       <PageElementToolbar {...pageToolbarProps} />
@@ -1532,96 +1207,51 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       <CertificateDocument
                         record={sample}
                         template={template}
-                        token={sample.certificateToken}
-                        onSelectZone={
-                          interactivePreview ? handleZoneSelect : undefined
+                        onSelectZone={handleZoneSelect}
+                        activeZone={activeZone}
+                        pageSelection={pageSelection}
+                        onSelectPageElement={(sel) => setPageSelection(sel)}
+                        onUpdateHeaderLineText={(id, text) =>
+                          handleUpdateHeaderLine(id, { text })
                         }
-                        activeZone={interactivePreview ? activeZone : null}
-                        pageSelection={interactivePreview ? pageSelection : null}
-                        onSelectPageElement={
-                          interactivePreview
-                            ? (sel) => setPageSelection(sel)
-                            : undefined
+                        onAddHeaderLine={handleAddHeaderLine}
+                        onUpdateReference={(refPatch) =>
+                          patchSection('layout', refPatch)
                         }
-                        onUpdateHeaderLineText={
-                          interactivePreview
-                            ? (id, text) => handleUpdateHeaderLine(id, { text })
-                            : undefined
+                        onUpdateTitleText={(title) =>
+                          patchSection('texts', { title })
                         }
-                        onAddHeaderLine={
-                          interactivePreview ? handleAddHeaderLine : undefined
+                        onUpdateBodyText={({ template: bodyTpl }) => {
+                          if (bodyTpl !== undefined) {
+                            patchSection('body', {
+                              template: bodyTpl,
+                              mode: 'phrase',
+                            });
+                          }
+                        }}
+                        onUpdateSignatureText={({
+                          datePhraseTemplate,
+                          title,
+                          name,
+                        }) => {
+                          if (datePhraseTemplate !== undefined) {
+                            patchSection('layout', { datePhraseTemplate });
+                          }
+                          if (title !== undefined || name !== undefined) {
+                            patchSection('signature', {
+                              ...(title !== undefined ? { title } : {}),
+                              ...(name !== undefined ? { name } : {}),
+                            });
+                          }
+                        }}
+                        onUpdateFooterText={(footerPatch) =>
+                          patchSection('footer', footerPatch)
                         }
-                        onUpdateReference={
-                          interactivePreview
-                            ? (refPatch) => patchSection('layout', refPatch)
-                            : undefined
+                        onUpdateLegalMention={(legalMention) =>
+                          patchSection('texts', { legalMention })
                         }
-                        onUpdateTitleText={
-                          interactivePreview
-                            ? (title) => patchSection('texts', { title })
-                            : undefined
-                        }
-                        onUpdateBodyText={
-                          interactivePreview
-                            ? ({ template: bodyTpl, intro, closing }) => {
-                                if (bodyTpl !== undefined) {
-                                  patchSection('body', { template: bodyTpl });
-                                }
-                                if (intro !== undefined || closing !== undefined) {
-                                  patchSection('texts', {
-                                    ...(intro !== undefined ? { intro } : {}),
-                                    ...(closing !== undefined ? { closing } : {}),
-                                  });
-                                }
-                              }
-                            : undefined
-                        }
-                        onUpdateFreeZoneText={
-                          interactivePreview
-                            ? (zoneId, text) =>
-                                handleUpdateFreeZone(zoneId, { text })
-                            : undefined
-                        }
-                        onAddFreeZone={
-                          interactivePreview ? handleAddFreeZone : undefined
-                        }
-                        onUpdateSignatureText={
-                          interactivePreview
-                            ? ({ datePhraseTemplate, title, name }) => {
-                                if (datePhraseTemplate !== undefined) {
-                                  patchSection('layout', { datePhraseTemplate });
-                                }
-                                if (title !== undefined || name !== undefined) {
-                                  patchSection('signature', {
-                                    ...(title !== undefined ? { title } : {}),
-                                    ...(name !== undefined ? { name } : {}),
-                                  });
-                                }
-                              }
-                            : undefined
-                        }
-                        onUpdateFooterText={
-                          interactivePreview
-                            ? (footerPatch) => patchSection('footer', footerPatch)
-                            : undefined
-                        }
-                        onUpdateLegalMention={
-                          interactivePreview
-                            ? (legalMention) =>
-                                patchSection('texts', { legalMention })
-                            : undefined
-                        }
-                        onUpdateZonePosition={
-                          interactivePreview ? handleUpdateZonePosition : undefined
-                        }
-                        onUpdateFreeZonePosition={
-                          interactivePreview
-                            ? handleUpdateFreeZonePosition
-                            : undefined
-                        }
-                        onRestoreSection={
-                          interactivePreview ? handleRestoreSection : undefined
-                        }
+                        onUpdateZonePosition={handleUpdateZonePosition}
+                        onRestoreSection={handleRestoreSection}
                       />
                     )
                   ) : showPrintSheets ? (
@@ -1641,7 +1271,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       template={template}
                       fillSheet
                     />
-                  ) : interactivePreview ? (
+                  ) : (
                     <StudentCardDocument
                       record={sample}
                       template={template}
@@ -1649,25 +1279,13 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       onSelectZone={handleZoneSelect}
                       activeZone={activeZone}
                     />
-                  ) : (
-                    // Aperçu non interactif : rendu responsive, recto et verso
-                    // côte à côte, qui tient dans la largeur d'un mobile
-                    // (la carte seule mesure 171,2 mm, soit ~647 px).
-                    <StudentCardPreview
-                      record={sample}
-                      template={template}
-                      showBack={showBack}
-                      maxHeightPx={320}
-                    />
                   )}
                 </div>
               </div>
             </div>
 
             <p className="text-[11px] text-slate-500 px-1">
-              {interactivePreview
-                ? 'Astuce : cliquez directement sur n’importe quel élément de la page (ligne d’en-tête, référence, titre, texte, bloc libre, signature, pied de page) pour le modifier en direct.'
-                : `Modèle par défaut : ${DEFAULT_DOCUMENT_TEMPLATES[kind].texts.title}. Utilisez « Exporter » pour sauvegarder ou transférer vos modèles.`}
+              Astuce : cliquez directement sur n’importe quel élément de la page (en-tête, référence, titre, texte, signature, pied de page) pour le modifier en direct.
             </p>
           </div>
         </div>

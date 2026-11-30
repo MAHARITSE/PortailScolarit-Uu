@@ -68,12 +68,6 @@ export interface Inscription {
   reference: string;
   /** Valeurs des champs personnalisés définis dans l'administration */
   customValues?: Record<string, string>;
-  /** Numéro officiel du certificat de scolarité */
-  numeroCertificat?: string;
-  /** Date de délivrance du certificat (AAAA-MM-JJ) */
-  dateDelivrance?: string;
-  /** Jeton unique de vérification d'authenticité */
-  certificateToken?: string;
 }
 
 export interface ScolariteDatabase {
@@ -126,9 +120,6 @@ export interface EnrichedInscription {
   annee: string;
   photo: string;
   customValues: Record<string, string>;
-  numeroCertificat: string;
-  dateDelivrance: string;
-  certificateToken: string;
 }
 
 export interface StudentAssistedAssignment {
@@ -392,19 +383,6 @@ export interface CertificatePrintSettings {
   marginMm: number;
 }
 
-export interface CertificateTokenEntry {
-  token: string;
-  idInscription: number;
-  idEtudiant: number;
-  numeroCertificat: string;
-  nom: string;
-  prenom: string;
-  mention: string;
-  niveau: string;
-  annee: string;
-  issuedAt: string;
-}
-
 export type DocumentBorderStyle = 'none' | 'thin' | 'double';
 export type DocumentFontFamily = 'sans' | 'display' | 'mono';
 
@@ -625,11 +603,3 @@ export interface DocumentTemplate {
 }
 
 export type DocumentTemplates = Record<DocumentKind, DocumentTemplate>;
-
-export interface SavedDocumentProfile {
-  id: string;
-  name: string;
-  kind: DocumentKind;
-  updatedAt: string;
-  template: DocumentTemplate;
-}

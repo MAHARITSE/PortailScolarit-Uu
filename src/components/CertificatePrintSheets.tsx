@@ -86,7 +86,6 @@ export function CertificatePrintSheets({
                 record={record}
                 settings={settings}
                 template={template}
-                token={record.certificateToken}
                 embedded
                 scale={1}
                 qrBoost={1}
@@ -138,7 +137,6 @@ export function CertificatePrintSheets({
                       record={record}
                       settings={settings}
                       template={template}
-                      token={record.certificateToken}
                       embedded
                       compact
                       scale={layout.scale}

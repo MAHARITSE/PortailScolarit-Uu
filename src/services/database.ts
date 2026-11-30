@@ -7,7 +7,6 @@ import {
   CertificateSettings,
   CertificateSectionKey,
   DashboardStats,
-  CertificateTokenEntry,
   DocumentKind,
   DocumentTemplate,
   DocumentTemplateRow,
@@ -25,7 +24,6 @@ import {
   Niveau,
   NormalizedSex,
   SaveResult,
-  SavedDocumentProfile,
   ScolariteDatabase,
   StudentAssistedAssignment,
   StudentAssistedSuggestion,
@@ -36,7 +34,6 @@ const STORAGE_KEY = 'portail_scolarite_uu_db_v1';
 const CERT_SETTINGS_KEY = 'portail_scolarite_uu_cert_settings_v1';
 const ACTIVE_ANNEE_KEY = 'portail_scolarite_uu_active_annee_v1';
 const DOC_TEMPLATES_KEY = 'portail_scolarite_uu_doc_templates_v1';
-const DOC_PROFILES_KEY = 'portail_scolarite_uu_doc_profiles_v1';
 
 export const DEFAULT_SECTION_ORDER: CertificateSectionKey[] = [
   'reference',
@@ -85,6 +82,34 @@ export function getSeedDatabase(): ScolariteDatabase {
   return structuredClone(seedDataRaw as ScolariteDatabase);
 }
 
+/**
+ * Supprime d'éventuels anciens champs de certificat (`numeroCertificat`,
+ * `dateDelivrance`, `certificateToken`) qui ne font plus partie de la base.
+ */
+function stripLegacyCertificateFields(db: ScolariteDatabase): ScolariteDatabase {
+  const inscriptions = db.inscriptions.map((ins) => {
+    const raw = ins as unknown as Record<string, unknown>;
+    if (
+      !('numeroCertificat' in raw) &&
+      !('dateDelivrance' in raw) &&
+      !('certificateToken' in raw)
+    ) {
+      return ins;
+    }
+    const {
+      numeroCertificat: _n,
+      dateDelivrance: _d,
+      certificateToken: _t,
+      ...rest
+    } = raw;
+    void _n;
+    void _d;
+    void _t;
+    return rest as unknown as ScolariteDatabase['inscriptions'][number];
+  });
+  return { ...db, inscriptions };
+}
+
 export function loadDatabase(): ScolariteDatabase {
   try {
     if (typeof localStorage === 'undefined') {
@@ -112,7 +137,7 @@ export function loadDatabase(): ScolariteDatabase {
       saveDatabase(seed);
       return seed;
     }
-    return parsed;
+    return stripLegacyCertificateFields(parsed);
   } catch {
     return getSeedDatabase();
   }
@@ -651,9 +676,6 @@ export function enrichInscriptions(db: ScolariteDatabase): EnrichedInscription[]
       annee: annee.annee,
       photo: etu.photo ?? '',
       customValues: ins.customValues ?? {},
-      numeroCertificat: ins.numeroCertificat ?? '',
-      dateDelivrance: ins.dateDelivrance ?? '',
-      certificateToken: ins.certificateToken ?? '',
     });
   }
 
@@ -1108,8 +1130,6 @@ export const STANDARD_FIELD_DEFINITIONS: FieldDefinition[] = [
   { id: 'mention', label: 'Mention', type: 'text', enabled: true, required: false, custom: false, uppercase: false, dateFormat: 'JJ/MM/AAAA', mask: '', options: [], help: '', fullWidth: false },
   { id: 'annee', label: 'Année scolaire', type: 'text', enabled: true, required: true, custom: false, uppercase: false, dateFormat: 'JJ/MM/AAAA', mask: '', options: [], help: '', fullWidth: false },
   { id: 'matricule', label: 'Matricule', type: 'text', enabled: true, required: false, custom: false, uppercase: false, dateFormat: 'JJ/MM/AAAA', mask: '', options: [], help: '', fullWidth: false },
-  { id: 'numeroCertificat', label: 'Numéro de certificat', type: 'text', enabled: true, required: false, custom: false, uppercase: false, dateFormat: 'JJ/MM/AAAA', mask: '', options: [], help: '', fullWidth: false },
-  { id: 'dateDelivrance', label: 'Date de délivrance', type: 'date', enabled: true, required: false, custom: false, uppercase: false, dateFormat: 'JJ/MM/AAAA', mask: '', options: [], help: '', fullWidth: false },
   { id: 'faculte', label: 'Établissement / Faculté', type: 'text', enabled: false, required: false, custom: false, uppercase: false, dateFormat: 'JJ/MM/AAAA', mask: '', options: [], help: '', fullWidth: false },
   { id: 'domaine', label: 'Domaine', type: 'text', enabled: false, required: false, custom: false, uppercase: false, dateFormat: 'JJ/MM/AAAA', mask: '', options: [], help: '', fullWidth: false },
   { id: 'parcours', label: 'Parcours', type: 'text', enabled: false, required: false, custom: false, uppercase: false, dateFormat: 'JJ/MM/AAAA', mask: '', options: [], help: '', fullWidth: false },
@@ -1138,13 +1158,10 @@ export const CERTIFICATE_VARIABLES: { key: string; label: string }[] = [
   { key: 'email', label: 'E-mail' },
   { key: 'grade', label: 'Grade' },
   { key: 'parcours', label: 'Parcours' },
-  { key: 'numero_certificat', label: 'N° de certificat' },
-  { key: 'date_delivrance', label: 'Date de délivrance' },
   { key: 'faculte', label: 'Établissement' },
   { key: 'signataire_titre', label: 'Titre du signataire' },
   { key: 'signataire_nom', label: 'Nom du signataire' },
   { key: 'lieu_signature', label: 'Lieu de signature' },
-  { key: 'token', label: 'Jeton de vérification' },
 ];
 
 /**
@@ -1157,8 +1174,7 @@ export const DEFAULT_CERTIFICATE_PHRASE =
   'inscrit{{accord_e}} en {{classe}} — mention {{mention}} — au titre de l’année ' +
   'universitaire {{annee_scolaire}}, sous le matricule {{matricule}}.\n\n' +
   'Le présent certificat est délivré à l’intéressé{{accord_e}} pour servir et valoir ' +
-  'ce que de droit.\n\n' +
-  'Certificat n° {{numero_certificat}}, délivré le {{date_delivrance}}.';
+  'ce que de droit.';
 
 export const QR_PIXEL_SIZES: Record<QrSize, number> = {
   small: 72,
@@ -1166,13 +1182,10 @@ export const QR_PIXEL_SIZES: Record<QrSize, number> = {
   large: 128,
 };
 
-const CERT_REGISTRY_KEY = 'portail_scolarite_uu_cert_registry_v1';
-
 /** Valeur affichée pour un champ du certificat. */
 export function getCertificateFieldValue(
   record: EnrichedInscription,
-  field: FieldDefinition,
-  options: { numeroCertificat?: string; dateDelivrance?: string } = {}
+  field: FieldDefinition
 ): string {
   const formatDate = (iso: string) => {
     if (!iso) return '';
@@ -1197,10 +1210,6 @@ export function getCertificateFieldValue(
       return clean(record.annee);
     case 'matricule':
       return clean(record.numInscription);
-    case 'numeroCertificat':
-      return clean(options.numeroCertificat || record.numeroCertificat);
-    case 'dateDelivrance':
-      return formatDate(options.dateDelivrance || record.dateDelivrance);
     case 'faculte':
       return clean(record.faculte);
     case 'domaine':
@@ -1250,15 +1259,10 @@ export function buildCertificateVariables(
   record: EnrichedInscription,
   template: DocumentTemplate,
   extra: {
-    token?: string;
-    numeroCertificat?: string;
-    dateDelivrance?: string;
     signataireTitre?: string;
     signataireNom?: string;
   } = {}
 ): Record<string, string> {
-  const numero = extra.numeroCertificat || record.numeroCertificat;
-  const delivrance = extra.dateDelivrance || record.dateDelivrance;
   const isFemale = (record.sexeNormalized ?? normalizeSex(record.sexe)) === 'F';
   const fieldById = new Map(template.fields.map((f) => [f.id, f]));
   const clean = (raw: string | null | undefined) =>
@@ -1291,8 +1295,6 @@ export function buildCertificateVariables(
     grade: clean(record.grade),
     parcours: clean(record.parcours),
     nationalite: normalizeNationalite(record.nationalite),
-    numero_certificat: clean(numero),
-    date_delivrance: formatStd('dateDelivrance', delivrance),
     faculte: formatStd('faculte', record.faculte),
     accord_e: isFemale ? 'e' : '',
     signataire_titre: extra.signataireTitre ?? template.signature.title,
@@ -1300,7 +1302,6 @@ export function buildCertificateVariables(
     lieu_signature: template.signature.place,
     domaine: formatStd('domaine', record.domaine),
     filiere: formatStd('mention', record.mention),
-    token: extra.token ?? record.certificateToken,
     reference: formatStd('reference', record.reference),
   };
 
@@ -1422,15 +1423,12 @@ export function getQrPixelSize(template: DocumentTemplate, scale = 1): number {
 /** Contenu encodé dans le QR code du certificat (URL, résumé ou les deux). */
 export function buildCertificateQrPayload(
   record: EnrichedInscription,
-  template: DocumentTemplate,
-  extra: { token?: string } = {}
+  template: DocumentTemplate
 ): string {
-  const token = extra.token || record.certificateToken;
-  const numero = record.numeroCertificat;
+  const refValue = record.reference || record.numInscription || String(record.idInscription);
   const fill = (value: string) =>
     value
-      .replace(/\{\{\s*token\s*\}\}/g, token)
-      .replace(/\{\{\s*numero_certificat\s*\}\}/g, numero)
+      .replace(/\{\{\s*reference\s*\}\}/g, refValue)
       .replace(/\{\{\s*matricule\s*\}\}/g, record.numInscription)
       .replace(/\{\{\s*annee\s*\}\}/g, record.annee);
 
@@ -1441,7 +1439,7 @@ export function buildCertificateQrPayload(
   ].filter(Boolean);
   const summaryLines = [
     template.qr.header,
-    `N° certificat : ${numero || '—'}`,
+    `Référence     : ${refValue}`,
     `Matricule     : ${record.numInscription || '—'}`,
     `Étudiant      : ${record.nom} ${record.prenom}`.trim(),
   ];
@@ -1451,305 +1449,12 @@ export function buildCertificateQrPayload(
   if (!isEmptyDocumentValue(record.annee)) {
     summaryLines.push(`Année         : ${record.annee}`);
   }
-  summaryLines.push(
-    `Émis le       : ${formatDateFR(record.dateDelivrance) || formatDateFR(new Date().toISOString().slice(0, 10))}`,
-    `Jeton         : ${token || '—'}`,
-    '========================='
-  );
+  summaryLines.push('=========================');
   const summary = summaryLines.join('\n');
 
   if (template.qr.mode === 'url') return url || summary;
   if (template.qr.mode === 'both') return `${url}\n${summary}`;
   return summary;
-}
-
-/** Jeton unique (16 caractères hexadécimaux) anti-falsification. */
-export function generateCertificateToken(): string {
-  const cryptoObj = typeof crypto !== 'undefined' ? crypto : undefined;
-  if (cryptoObj && typeof cryptoObj.randomUUID === 'function') {
-    return cryptoObj.randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase();
-  }
-  let token = '';
-  for (let i = 0; i < 16; i += 1) {
-    token += Math.floor(Math.random() * 16).toString(16).toUpperCase();
-  }
-  return token;
-}
-
-/** Numéro de certificat lisible : CERT/2024-2025/000123 (ou n° d'inscription). */
-export function formatCertificateNumber(
-  annee: string,
-  numInscription: string,
-  sequence: number
-): string {
-  const base = (numInscription || '').trim() || String(sequence);
-  return `CERT/${annee || '----'}/${String(sequence).padStart(6, '0')}-${base}`;
-}
-
-export function buildCertificateNumber(
-  record: EnrichedInscription,
-  sequence?: number
-): string {
-  return formatCertificateNumber(
-    record.annee,
-    record.numInscription,
-    sequence ?? record.idInscription
-  );
-}
-
-/**
- * Garantit qu'une inscription possède un numéro de certificat, une date de
- * délivrance et un jeton unique. Les valeurs existantes sont conservées.
- */
-export function ensureCertificateIdentity(
-  db: ScolariteDatabase,
-  idInscription: number
-): {
-  nextDb: ScolariteDatabase;
-  record: EnrichedInscription | null;
-  token: string;
-  numeroCertificat: string;
-  dateDelivrance: string;
-  created: boolean;
-} {
-  const before = enrichInscriptions(db).find(
-    (row) => row.idInscription === idInscription
-  ) ?? null;
-  if (!before) {
-    return {
-      nextDb: db,
-      record: null,
-      token: '',
-      numeroCertificat: '',
-      dateDelivrance: '',
-      created: false,
-    };
-  }
-  if (before.certificateToken && before.numeroCertificat && before.dateDelivrance) {
-    return {
-      nextDb: db,
-      record: before,
-      token: before.certificateToken,
-      numeroCertificat: before.numeroCertificat,
-      dateDelivrance: before.dateDelivrance,
-      created: false,
-    };
-  }
-
-  const nextDb = structuredClone(db);
-  const index = nextDb.inscriptions.findIndex((row) => row.id === idInscription);
-  if (index === -1) {
-    return {
-      nextDb: db,
-      record: before,
-      token: '',
-      numeroCertificat: '',
-      dateDelivrance: '',
-      created: false,
-    };
-  }
-  const target = nextDb.inscriptions[index];
-  target.certificateToken = target.certificateToken || generateCertificateToken();
-  target.numeroCertificat =
-    target.numeroCertificat || buildCertificateNumber(before);
-  target.dateDelivrance =
-    target.dateDelivrance || new Date().toISOString().slice(0, 10);
-
-  const record = enrichInscriptions(nextDb).find(
-    (row) => row.idInscription === idInscription
-  ) ?? before;
-
-  return {
-    nextDb,
-    record,
-    token: target.certificateToken,
-    numeroCertificat: target.numeroCertificat,
-    dateDelivrance: target.dateDelivrance,
-    created: true,
-  };
-}
-
-/**
- * Version optimisée en lot de `ensureCertificateIdentity` :
- * effectue un seul enrichissement et un seul clonage de la base,
- * quelle que soit la taille du lot (évite le gel du navigateur sur fichiers lourds).
- */
-export function ensureCertificateIdentitiesBatch(
-  db: ScolariteDatabase,
-  idInscriptions: number[]
-): {
-  nextDb: ScolariteDatabase;
-  records: EnrichedInscription[];
-  createdCount: number;
-} {
-  if (idInscriptions.length === 0) {
-    return { nextDb: db, records: [], createdCount: 0 };
-  }
-
-  const enrichedMap = new Map<number, EnrichedInscription>();
-  for (const row of enrichInscriptions(db)) {
-    enrichedMap.set(row.idInscription, row);
-  }
-
-  const idsNeedingIdentity = new Set<number>();
-  for (const id of idInscriptions) {
-    const existing = enrichedMap.get(id);
-    if (
-      existing &&
-      (!existing.certificateToken ||
-        !existing.numeroCertificat ||
-        !existing.dateDelivrance)
-    ) {
-      idsNeedingIdentity.add(id);
-    }
-  }
-
-  if (idsNeedingIdentity.size === 0) {
-    const records: EnrichedInscription[] = [];
-    for (const id of idInscriptions) {
-      const rec = enrichedMap.get(id);
-      if (rec) records.push(rec);
-    }
-    return { nextDb: db, records, createdCount: 0 };
-  }
-
-  const todayIso = new Date().toISOString().slice(0, 10);
-  let createdCount = 0;
-
-  const nextInscriptions = db.inscriptions.map((ins) => {
-    if (!idsNeedingIdentity.has(ins.id)) return ins;
-    const before = enrichedMap.get(ins.id);
-    if (!before) return ins;
-
-    const certificateToken = ins.certificateToken || generateCertificateToken();
-    const numeroCertificat =
-      ins.numeroCertificat || buildCertificateNumber(before);
-    const dateDelivrance = ins.dateDelivrance || todayIso;
-
-    createdCount++;
-    const updated = {
-      ...ins,
-      certificateToken,
-      numeroCertificat,
-      dateDelivrance,
-    };
-
-    enrichedMap.set(ins.id, {
-      ...before,
-      certificateToken,
-      numeroCertificat,
-      dateDelivrance,
-    });
-
-    return updated;
-  });
-
-  const nextDb: ScolariteDatabase = {
-    ...db,
-    inscriptions: nextInscriptions,
-  };
-
-  const records: EnrichedInscription[] = [];
-  for (const id of idInscriptions) {
-    const rec = enrichedMap.get(id);
-    if (rec) records.push(rec);
-  }
-
-  return { nextDb, records, createdCount };
-}
-
-export function loadCertificateRegistry(): CertificateTokenEntry[] {
-  try {
-    if (typeof localStorage === 'undefined') return [];
-    const raw = localStorage.getItem(CERT_REGISTRY_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as CertificateTokenEntry[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Vide l'historique local des certificats émis. */
-export function clearCertificateRegistry(): void {
-  try {
-    localStorage.removeItem(CERT_REGISTRY_KEY);
-  } catch {
-    /* stockage indisponible */
-  }
-}
-
-export function registerCertificate(entry: CertificateTokenEntry): void {
-  registerCertificatesBatch([entry]);
-}
-
-/**
- * Enregistre un lot de certificats émis en une seule lecture/écriture localStorage.
- */
-export function registerCertificatesBatch(
-  entries: CertificateTokenEntry[]
-): void {
-  if (entries.length === 0) return;
-  try {
-    if (typeof localStorage === 'undefined') return;
-    const tokenSet = new Set<string>();
-    const idSet = new Set<number>();
-    const dedupedNew: CertificateTokenEntry[] = [];
-    for (const entry of entries) {
-      if (idSet.has(entry.idInscription)) continue;
-      if (entry.token) tokenSet.add(entry.token);
-      idSet.add(entry.idInscription);
-      dedupedNew.push(entry);
-    }
-    const existing = loadCertificateRegistry().filter(
-      (item) => !tokenSet.has(item.token) && !idSet.has(item.idInscription)
-    );
-    const merged = [...dedupedNew, ...existing].slice(0, 500);
-    localStorage.setItem(CERT_REGISTRY_KEY, JSON.stringify(merged));
-  } catch {
-    // ignore registry errors
-  }
-}
-
-/** Met à jour l'entrée du registre local si un certificat déjà émis est modifié. */
-export function syncCertificateRegistryForInscription(
-  record: EnrichedInscription
-): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    const registry = loadCertificateRegistry();
-    const index = registry.findIndex(
-      (item) => item.idInscription === record.idInscription
-    );
-    if (index === -1) return;
-    registry[index] = {
-      ...registry[index],
-      token: record.certificateToken || registry[index].token,
-      idEtudiant: record.idEtudiant,
-      numeroCertificat:
-        record.numeroCertificat || registry[index].numeroCertificat,
-      nom: record.nom,
-      prenom: record.prenom,
-      mention: record.mention,
-      niveau: record.niveau,
-      annee: record.annee,
-    };
-    localStorage.setItem(CERT_REGISTRY_KEY, JSON.stringify(registry));
-  } catch {
-    // ignore registry errors
-  }
-}
-
-export function findCertificateByToken(
-  token: string
-): CertificateTokenEntry | null {
-  const normalized = token.trim().toUpperCase();
-  if (!normalized) return null;
-  return (
-    loadCertificateRegistry().find(
-      (entry) => entry.token.toUpperCase() === normalized
-    ) ?? null
-  );
 }
 
 export function buildDefaultHeaderLines(
@@ -1926,7 +1631,7 @@ function baseDocumentTemplate(kind: DocumentKind): DocumentTemplate {
       enabled: true,
       preset: 'medium',
       mode: 'structured',
-      urlTemplate: 'https://scolarite.univ-toliara.mg/verifier?code={{token}}',
+      urlTemplate: 'https://scolarite.univ-toliara.mg/verifier?ref={{reference}}',
       position: 'bottom-left',
       label: "Scanner pour vérifier l'authenticité",
       showLabel: true,
@@ -2151,6 +1856,29 @@ export function mergeDocumentTemplate(
     merged.header = syncHeaderLegacyFields(merged.header, normalizedLines);
   } else {
     merged.header.lines = buildDefaultHeaderLines(merged.header);
+  }
+
+  // Nettoie les anciennes références aux champs supprimés (numero_certificat,
+  // date_delivrance, token) dans les modèles déjà enregistrés dans le navigateur.
+  if (kind === 'certificat') {
+    if (merged.body?.template) {
+      merged.body.template = merged.body.template
+        .split('\n')
+        .filter(
+          (line) =>
+            !/\{\{\s*(?:numero_certificat|date_delivrance|token)\s*\}\}/i.test(line)
+        )
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .replace(/\n+$/, '');
+    }
+    if (
+      merged.qr?.urlTemplate &&
+      /\{\{\s*(?:token|numero_certificat)\s*\}\}/i.test(merged.qr.urlTemplate)
+    ) {
+      merged.qr.urlTemplate =
+        'https://scolarite.univ-toliara.mg/verifier?ref={{reference}}';
+    }
   }
   return merged;
 }
@@ -2443,46 +2171,6 @@ export const DOCUMENT_THEME_PRESETS: DocumentThemePreset[] = [
   },
 ];
 
-export function loadSavedProfiles(): SavedDocumentProfile[] {
-  try {
-    if (typeof localStorage === 'undefined') return [];
-    const raw = localStorage.getItem(DOC_PROFILES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as SavedDocumentProfile[];
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map((item) => ({
-      ...item,
-      template: mergeDocumentTemplate(item.kind, item.template),
-    }));
-  } catch {
-    return [];
-  }
-}
-
-export function saveSavedProfiles(profiles: SavedDocumentProfile[]): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(DOC_PROFILES_KEY, JSON.stringify(profiles));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-export function upsertSavedProfile(
-  profile: SavedDocumentProfile
-): SavedDocumentProfile[] {
-  const existing = loadSavedProfiles().filter((p) => p.id !== profile.id);
-  const next = [profile, ...existing];
-  saveSavedProfiles(next);
-  return next;
-}
-
-export function deleteSavedProfile(id: string): SavedDocumentProfile[] {
-  const next = loadSavedProfiles().filter((p) => p.id !== id);
-  saveSavedProfiles(next);
-  return next;
-}
-
 /** Texte encodé dans le QR Code du document, selon les champs activés. */
 export function buildDocumentQrPayload(
   record: EnrichedInscription,
@@ -2597,28 +2285,11 @@ export function getVisibleCardFrontFields(
 }
 
 /** Étudiant fictif utilisé pour l'aperçu des modèles dans l'administration. */
-/**
- * Complète un enregistrement d'exemple avec l'identité du certificat
- * (numéro, date, jeton) afin que l'aperçu de l'administration soit réaliste.
- */
-function withDisplayIdentity(record: EnrichedInscription): EnrichedInscription {
-  const numero =
-    record.numeroCertificat ||
-    formatCertificateNumber(record.annee, record.numInscription, record.idInscription);
-  return {
-    ...record,
-    numeroCertificat: numero,
-    dateDelivrance: record.dateDelivrance || new Date().toISOString().slice(0, 10),
-    certificateToken:
-      record.certificateToken || `APERCU${String(record.idInscription).padStart(6, '0')}`,
-  };
-}
-
 export function getSampleInscription(db: ScolariteDatabase): EnrichedInscription {
   const rows = enrichInscriptions(db);
   const sample = rows[0];
-  if (sample) return withDisplayIdentity({ ...sample, photo: sample.photo || '' });
-  return withDisplayIdentity({
+  if (sample) return { ...sample, photo: sample.photo || '' };
+  return {
     idInscription: 0,
     idEtudiant: 0,
     idAnnee: 0,
@@ -2655,10 +2326,7 @@ export function getSampleInscription(db: ScolariteDatabase): EnrichedInscription
     annee: '2024-2025',
     photo: '',
     customValues: {},
-    numeroCertificat: 'CERT/2024-2025/000000-000000',
-    dateDelivrance: '2026-11-27',
-    certificateToken: 'EXEMPLE000000000',
-  });
+  };
 }
 
 export function normalizeAllSexCodes(db: ScolariteDatabase): {
@@ -3266,14 +2934,118 @@ export function createHomonymFormDefaults(
     reference: '',
     numInscription: '',
     numInscriptionPedagogique: '',
-    numeroCertificat: '',
-    dateDelivrance: '',
-    certificateToken: '',
     idFaculte: defaults.idFaculte,
     idDomaine: defaults.idDomaine,
     idMention: defaults.idMention,
     idNiveau: defaults.idNiveau,
     idParcours: '' as const,
+  };
+}
+
+/**
+ * Seuls champs facultatifs lors d'une « Nouvelle inscription ».
+ * Tous les autres champs du formulaire de saisie sont obligatoires.
+ */
+export const NEW_INSCRIPTION_OPTIONAL_FIELDS = [
+  'numeroCin',
+  'dateCin',
+  'lieuDelivrance',
+  'nomPere',
+  'idParcours',
+] as const;
+
+export interface NewInscriptionValidationInput {
+  photo: string;
+  nom: string;
+  prenom: string;
+  dateNaissance: string;
+  lieuNaissance: string;
+  sexe: string;
+  telephone: string;
+  email: string;
+  adresse: string;
+  nationalite: string;
+  nomMere: string;
+  reference: string;
+  numInscription: string;
+  numInscriptionPedagogique: string;
+  idAnnee: number;
+  idFaculte: number;
+  idDomaine: number;
+  idMention: number;
+  idNiveau: number;
+}
+
+/**
+ * Valide une « Nouvelle inscription » : tous les champs sont obligatoires sauf
+ * Numéro CIN, Date de délivrance CIN, Lieu de délivrance CIN, Nom du père et Parcours.
+ */
+export function validateNewInscriptionFields(
+  input: NewInscriptionValidationInput
+): { valid: boolean; missingKeys: string[]; missingLabels: string[] } {
+  const checks: Array<{ key: string; label: string; ok: boolean }> = [
+    { key: 'photo', label: "Photo d'identité", ok: Boolean(input.photo?.trim()) },
+    { key: 'nom', label: 'Nom', ok: Boolean(input.nom?.trim()) },
+    { key: 'prenom', label: 'Prénom(s)', ok: Boolean(input.prenom?.trim()) },
+    {
+      key: 'dateNaissance',
+      label: 'Date de naissance',
+      ok: Boolean(input.dateNaissance?.trim()),
+    },
+    {
+      key: 'lieuNaissance',
+      label: 'Lieu de naissance',
+      ok: Boolean(input.lieuNaissance?.trim()),
+    },
+    { key: 'sexe', label: 'Sexe', ok: Boolean(input.sexe?.trim()) },
+    { key: 'telephone', label: 'Téléphone', ok: Boolean(input.telephone?.trim()) },
+    { key: 'email', label: 'E-mail', ok: Boolean(input.email?.trim()) },
+    {
+      key: 'adresse',
+      label: 'Adresse exacte',
+      ok: Boolean(input.adresse?.trim()),
+    },
+    {
+      key: 'nationalite',
+      label: 'Nationalité',
+      ok: Boolean(input.nationalite?.trim()),
+    },
+    {
+      key: 'nomMere',
+      label: 'Nom de la mère',
+      ok: Boolean(input.nomMere?.trim()),
+    },
+    {
+      key: 'reference',
+      label: 'N° de référence',
+      ok: Boolean(input.reference?.trim()),
+    },
+    {
+      key: 'numInscription',
+      label: "N° d'inscription administrative",
+      ok: Boolean(input.numInscription?.trim()),
+    },
+    {
+      key: 'numInscriptionPedagogique',
+      label: "N° d'inscription pédagogique",
+      ok: Boolean(input.numInscriptionPedagogique?.trim()),
+    },
+    { key: 'idAnnee', label: 'Année universitaire', ok: Boolean(input.idAnnee) },
+    {
+      key: 'idFaculte',
+      label: 'Faculté / Établissement',
+      ok: Boolean(input.idFaculte),
+    },
+    { key: 'idDomaine', label: 'Domaine', ok: Boolean(input.idDomaine) },
+    { key: 'idMention', label: 'Mention', ok: Boolean(input.idMention) },
+    { key: 'idNiveau', label: 'Niveau', ok: Boolean(input.idNiveau) },
+  ];
+
+  const missing = checks.filter((c) => !c.ok);
+  return {
+    valid: missing.length === 0,
+    missingKeys: missing.map((c) => c.key),
+    missingLabels: missing.map((c) => c.label),
   };
 }
 
@@ -4354,71 +4126,54 @@ export function verifyCertificateQuery(
 
   const all = enrichInscriptions(db);
 
-  // Jeton unique de vérification (QR Code) ou numéro de certificat
-  const tokenCandidate = trimmed
-    .replace(/\s+/g, '')
-    .replace(/^.*[?&]code=/i, '')
-    .toUpperCase();
-  if (/^[A-Z0-9]{8,20}$/.test(tokenCandidate)) {
-    const byToken = all.filter(
-      (r) => r.certificateToken && r.certificateToken.toUpperCase() === tokenCandidate
-    );
-    if (byToken.length > 0) return byToken;
-    const registryEntry = findCertificateByToken(tokenCandidate);
-    if (registryEntry) {
-      const byRegistry = all.filter(
-        (r) => r.idInscription === registryEntry.idInscription
-      );
-      if (byRegistry.length > 0) return byRegistry;
-    }
-  }
-  if (/^CERT\//i.test(trimmed)) {
-    const byNumber = all.filter(
-      (r) => r.numeroCertificat.toUpperCase() === trimmed.toUpperCase()
-    );
-    if (byNumber.length > 0) return byNumber;
-  }
-
-  // Check if user pasted a multi-line QR payload
-  const tokenLineMatch = trimmed.match(/Jeton\s*:\s*([A-Z0-9-]+)/i);
-  if (tokenLineMatch) {
-    const tokenVal = tokenLineMatch[1].trim().toUpperCase();
-    const byLineToken = all.filter(
-      (r) => r.certificateToken && r.certificateToken.toUpperCase() === tokenVal
-    );
-    if (byLineToken.length > 0) return byLineToken;
-  }
-
-  const certNumLineMatch = trimmed.match(/N°\s*certificat\s*:\s*([^\n\r]+)/i);
-  if (certNumLineMatch) {
-    const numVal = certNumLineMatch[1].trim().toLowerCase();
-    if (numVal && numVal !== '—') {
-      const byLineNum = all.filter(
-        (r) => r.numeroCertificat.toLowerCase() === numVal
-      );
-      if (byLineNum.length > 0) return byLineNum;
-    }
-  }
-
-  const refMatch = trimmed.match(/R[ée]f[ée]rence\s*:\s*([^\n\r]+)/i);
-  const nomMatch = trimmed.match(/NOM\s*:\s*([^\n\r]+)/i);
-  const anneeMatch = trimmed.match(/Ann[ée]e\s*:\s*([^\n\r]+)/i);
-
-  if (refMatch) {
-    const refVal = refMatch[1].trim().toLowerCase();
-    const byRef = all.filter(
+  // URL de vérification (?ref=...)
+  const urlRefMatch = trimmed.match(/[?&]ref=([^&\s]+)/i);
+  if (urlRefMatch) {
+    const refVal = decodeURIComponent(urlRefMatch[1]).trim().toLowerCase();
+    const byUrlRef = all.filter(
       (r) =>
         r.reference.toLowerCase() === refVal ||
         r.numInscription.toLowerCase() === refVal ||
         String(r.idInscription) === refVal
     );
-    if (byRef.length > 0) {
-      if (anneeMatch) {
-        const ann = anneeMatch[1].trim().toLowerCase();
-        const exact = byRef.filter((r) => r.annee.toLowerCase() === ann);
-        if (exact.length > 0) return exact;
-      }
-      return byRef;
+    if (byUrlRef.length > 0) return byUrlRef;
+  }
+
+  // Contenu QR multi-lignes
+  const refMatch = trimmed.match(/R[ée]f[ée]rence\s*:\s*([^\n\r]+)/i);
+  const matriculeMatch = trimmed.match(/Matricule\s*:\s*([^\n\r]+)/i);
+  const nomMatch = trimmed.match(/(?:NOM|[ÉE]tudiant)\s*:\s*([^\n\r]+)/i);
+  const anneeMatch = trimmed.match(/Ann[ée]e\s*:\s*([^\n\r]+)/i);
+
+  const filterByAnnee = (matches: EnrichedInscription[]) => {
+    if (!anneeMatch) return matches;
+    const ann = anneeMatch[1].trim().toLowerCase();
+    const exact = matches.filter((r) => r.annee.toLowerCase() === ann);
+    return exact.length > 0 ? exact : matches;
+  };
+
+  if (refMatch) {
+    const refVal = refMatch[1].trim().toLowerCase();
+    if (refVal && refVal !== '—') {
+      const byRef = all.filter(
+        (r) =>
+          r.reference.toLowerCase() === refVal ||
+          r.numInscription.toLowerCase() === refVal ||
+          String(r.idInscription) === refVal
+      );
+      if (byRef.length > 0) return filterByAnnee(byRef);
+    }
+  }
+
+  if (matriculeMatch) {
+    const matVal = matriculeMatch[1].trim().toLowerCase();
+    if (matVal && matVal !== '—') {
+      const byMat = all.filter(
+        (r) =>
+          r.numInscription.toLowerCase() === matVal ||
+          r.reference.toLowerCase() === matVal
+      );
+      if (byMat.length > 0) return filterByAnnee(byMat);
     }
   }
 
@@ -4427,7 +4182,7 @@ export function verifyCertificateQuery(
     const byName = all.filter(
       (r) => `${r.nom} ${r.prenom}`.trim().toLowerCase() === targetNom
     );
-    if (byName.length > 0) return byName;
+    if (byName.length > 0) return filterByAnnee(byName);
   }
 
   // Handle #idEtudiant / #idInscription format
@@ -4441,7 +4196,6 @@ export function verifyCertificateQuery(
   const q = trimmed.toLowerCase();
   const qNoSpaces = q.replace(/\s+/g, '');
   return all.filter((r) => {
-    if (r.numeroCertificat && r.numeroCertificat.toLowerCase() === q) return true;
     if (r.reference.toLowerCase() === q) return true;
     if (r.numInscription.toLowerCase() === q) return true;
     if (r.numInscriptionPedagogique && r.numInscriptionPedagogique.toLowerCase() === q) return true;
@@ -4515,6 +4269,6 @@ export function importDatabaseJson(rawText: string): ScolariteDatabase {
       throw new Error(`Structure JSON invalide : table "${key}" manquante.`);
     }
   }
-  return parsed as ScolariteDatabase;
+  return stripLegacyCertificateFields(parsed as ScolariteDatabase);
 }
 
