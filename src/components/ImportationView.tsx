@@ -17,6 +17,7 @@ import {
   ExcelHeaderInspection,
   ExcelRowStatus,
   formatDateFR,
+  formatMatchReasonLabel,
   getWorkbookSheetNames,
   inspectExcelHeaders,
   ParsedExcelRow,
@@ -30,6 +31,38 @@ interface ImportationViewProps {
   /** Année universitaire de travail (une seule à la fois) */
   anneeActive: string;
   onUpdateDb: (nextDb: ScolariteDatabase, toastMessage?: string) => void;
+}
+
+function formatRowObservation(r: ParsedExcelRow): string {
+  if (r.error) return r.error;
+  if (r.warning) return r.warning;
+  const reasonLabel = r.matchReason
+    ? formatMatchReasonLabel(r.matchReason)
+    : null;
+  const years = r.existingAnnees ?? [];
+  const yearsSpan =
+    years.length === 0
+      ? ''
+      : years.length <= 2
+        ? `${years.length} an(s) : ${years.join(', ')}`
+        : `${years.length} ans : ${years[0]} → ${years[years.length - 1]}`;
+
+  if (r.status === 'duplicate_inscription') {
+    const via = reasonLabel ? ` (${reasonLabel})` : '';
+    return `Doublon détecté · déjà inscrit en ${r.annee}${via}`;
+  }
+  if (r.status === 'double_filiere') {
+    const fiche = r.matchedEtudiantId ? `Fiche #${r.matchedEtudiantId}` : 'même fichier';
+    return `Double filière · ${fiche}${reasonLabel ? ` (${reasonLabel})` : ''}`;
+  }
+  if (r.status === 'reinscription') {
+    const fiche = r.matchedEtudiantId
+      ? `Fiche #${r.matchedEtudiantId}`
+      : 'Rattaché (multi-années dans ce fichier)';
+    const parts = [fiche, reasonLabel, yearsSpan].filter(Boolean);
+    return parts.join(' · ');
+  }
+  return 'Prêt (nouveau dossier)';
 }
 
 export function ImportationView({
@@ -142,11 +175,19 @@ export function ImportationView({
     try {
       await nextAnimationFrame();
       const result = commitExcelImport(db, rows, duplicateMode);
-      const doubleInfo =
-        result.doubleFiliereCount > 0
-          ? ` (dont ${result.doubleFiliereCount} double(s) filière(s) sur fiche existante)`
-          : '';
-      const msg = `Import terminé : ${result.importedCount} inscription(s) créée(s)${doubleInfo}, ${result.updatedCount} mise(s) à jour, ${result.skippedCount} ignorée(s).`;
+      const details: string[] = [];
+      if (result.reinscriptionCount > 0) {
+        details.push(
+          `${result.reinscriptionCount} réinscription(s) multi-années rattachée(s) sans doublon`
+        );
+      }
+      if (result.doubleFiliereCount > 0) {
+        details.push(
+          `${result.doubleFiliereCount} double(s) filière(s) sur fiche existante`
+        );
+      }
+      const detailText = details.length > 0 ? ` (dont ${details.join(', ')})` : '';
+      const msg = `Import terminé : ${result.importedCount} inscription(s) créée(s)${detailText}, ${result.updatedCount} mise(s) à jour, ${result.skippedCount} doublon(s)/erreur(s) ignoré(s).`;
       onUpdateDb(result.nextDb, msg);
       setImportReport(msg);
       setRows([]);
@@ -182,7 +223,7 @@ export function ImportationView({
                 Importation Excel / CSV
               </h2>
               <p className="text-xs text-slate-500">
-                Support multi-feuilles, détection automatique des 23 champs étudiant et gestion des réinscriptions / doublons
+                Support multi-feuilles, détection automatique des 23 champs et cohérence multi-années (5–10 ans) anti-doublons par CIN, matricule, identité et filiation
               </p>
             </div>
           </div>
@@ -309,18 +350,58 @@ export function ImportationView({
                 className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white"
               >
                 <option value="skip_existing_inscription">
-                  Ignorer les filières identiques déjà présentes (autorise les doubles filières — recommandé)
+                  Rattacher les étudiants multi-années &amp; ignorer les doublons exacts (recommandé)
                 </option>
                 <option value="update_student">
-                  Mettre à jour la fiche étudiant &amp; l&apos;inscription identique (ajoute les doubles filières)
+                  Rattacher les étudiants multi-années &amp; mettre à jour l&apos;inscription identique
                 </option>
                 <option value="create_new">
-                  Tout créer comme nouvelles fiches (homonymes avérés)
+                  Tout créer comme nouvelles fiches (homonymes avérés uniquement)
                 </option>
               </select>
             </div>
           </div>
         )}
+
+        {/* Résumé automatique de cohérence multi-années & doublons */}
+        {rows.length > 0 &&
+          (summary.reinscCount > 0 ||
+            summary.dupCount > 0 ||
+            summary.doubleFiliereCount > 0) && (
+            <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-lg text-xs text-blue-950 space-y-1">
+              <p className="font-semibold text-blue-900">
+                Détection automatique multi-années active (parcours 5 à 10 ans)
+              </p>
+              <p className="text-blue-900/90 leading-relaxed">
+                {summary.reinscCount > 0 && (
+                  <>
+                    <strong>{summary.reinscCount}</strong> étudiant(s) déjà
+                    présent(s) sur des années antérieures (réinscriptions) seront
+                    rattachés automatiquement à leur fiche unique sans créer de
+                    doublon (et leurs champs manquants comme le CIN ou le
+                    téléphone seront complétés).{' '}
+                  </>
+                )}
+                {summary.doubleFiliereCount > 0 && (
+                  <>
+                    <strong>{summary.doubleFiliereCount}</strong> double(s)
+                    filière(s) seront associées à la fiche existante.{' '}
+                  </>
+                )}
+                {summary.dupCount > 0 && (
+                  <>
+                    <strong>{summary.dupCount}</strong> doublon(s) exact(s)
+                    (même étudiant, même année et même filière) ont été détectés
+                    {duplicateMode === 'skip_existing_inscription'
+                      ? ' et seront ignorés automatiquement.'
+                      : duplicateMode === 'update_student'
+                        ? ' et seront mis à jour sans doublon.'
+                        : '.'}
+                  </>
+                )}
+              </p>
+            </div>
+          )}
       </div>
 
       {/* Preview Table */}
@@ -474,15 +555,20 @@ export function ImportationView({
                   </p>
                 )}
 
-                {(r.error || r.warning) && (
-                  <p
-                    className={`text-[11px] font-medium ${
-                      r.error ? 'text-red-700' : 'text-amber-700'
-                    }`}
-                  >
-                    {r.error || r.warning}
-                  </p>
-                )}
+                <p
+                  className={`text-[11px] font-medium ${
+                    r.error
+                      ? 'text-red-700'
+                      : r.warning || r.status === 'duplicate_inscription'
+                        ? 'text-amber-700'
+                        : r.status === 'reinscription' ||
+                            r.status === 'double_filiere'
+                          ? 'text-blue-700'
+                          : 'text-slate-500'
+                  }`}
+                >
+                  {formatRowObservation(r)}
+                </p>
               </div>
             ))}
           </div>
@@ -608,13 +694,7 @@ export function ImportationView({
                       <div className="font-mono text-blue-700">{r.annee}</div>
                     </td>
                     <td className="py-2.5 px-3 text-slate-500">
-                      {r.error ||
-                        r.warning ||
-                        (r.status === 'duplicate_inscription'
-                          ? 'Déjà inscrit sur cette année'
-                          : r.status === 'reinscription'
-                            ? `Étudiant existant #${r.matchedEtudiantId}`
-                            : 'Prêt')}
+                      {formatRowObservation(r)}
                     </td>
                   </tr>
                 ))}

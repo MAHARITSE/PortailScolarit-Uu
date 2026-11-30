@@ -158,14 +158,15 @@ function buildBatchedInserts(
   table: string,
   columns: string[],
   rows: string[],
-  batchSize = 100
+  batchSize = 100,
+  insertVerb: 'INSERT INTO' | 'INSERT IGNORE INTO' = 'INSERT INTO'
 ): string {
   if (rows.length === 0) return '';
   const colList = columns.map((c) => `\`${c}\``).join(', ');
   const out: string[] = [];
   for (let i = 0; i < rows.length; i += batchSize) {
     const chunk = rows.slice(i, i + batchSize);
-    out.push(`INSERT INTO \`${table}\` (${colList}) VALUES\n${chunk.join(',\n')};`);
+    out.push(`${insertVerb} \`${table}\` (${colList}) VALUES\n${chunk.join(',\n')};`);
   }
   return out.join('\n\n');
 }
@@ -314,12 +315,62 @@ CREATE TABLE IF NOT EXISTS \`schema_version\` (
   PRIMARY KEY (\`version\`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`;
 
+export type SqlBackupScope = 'full' | 'annee';
+
+export interface SqlBackupMetadata {
+  scope: SqlBackupScope;
+  anneeLabel: string | null;
+}
+
+export function detectSqlBackupMetadata(sqlText: string): SqlBackupMetadata {
+  const headerSlice = sqlText.slice(0, 4096);
+  const scopeMatch = /^--\s*Portail-Scolarite-Backup-Scope:\s*(annee|full)\b/im.exec(
+    headerSlice
+  );
+  const anneeMatch = /^--\s*Portail-Scolarite-Annee:\s*([^\r\n]+)/im.exec(
+    headerSlice
+  );
+  const scope: SqlBackupScope =
+    scopeMatch?.[1]?.toLowerCase() === 'annee' ? 'annee' : 'full';
+  const anneeLabel = anneeMatch?.[1]?.trim() || null;
+  return { scope, anneeLabel };
+}
+
+export function buildAcademicYearBackupFilename(
+  anneeLabel: string,
+  now = new Date()
+): string {
+  const safeAnnee =
+    anneeLabel
+      .trim()
+      .replace(/[^A-Za-z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'Annee';
+  const stamp = now.toISOString().slice(0, 10);
+  return `Sauvegarde_Annee_${safeAnnee}_${stamp}.sql`;
+}
+
+export function downloadSqlFile(payload: string, fileName: string): void {
+  const blob = new Blob([payload], { type: 'application/sql;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function serializeDatabaseToSql(
   db: ScolariteDatabase,
-  options?: { generatedAt?: Date }
+  options?: { generatedAt?: Date; scope?: SqlBackupScope; anneeLabel?: string }
 ): string {
   const now = options?.generatedAt ?? new Date();
   const timestamp = now.toISOString().replace('T', ' ').slice(0, 19);
+  const scope: SqlBackupScope = options?.scope ?? 'full';
+  const isYearScope = scope === 'annee';
+  const anneeLabel = (options?.anneeLabel ?? db.annees[0]?.annee ?? '').trim();
+  const insertVerb: 'INSERT INTO' | 'INSERT IGNORE INTO' = isYearScope
+    ? 'INSERT IGNORE INTO'
+    : 'INSERT INTO';
 
   const hasLongFacultyLogo = db.facultes.some(
     (f) => typeof f.logo === 'string' && f.logo.length > 255
@@ -334,13 +385,24 @@ export function serializeDatabaseToSql(
     );
   }
 
-  const sections: string[] = [
-    `-- =====================================================================
+  const headerLines = isYearScope
+    ? `-- =====================================================================
+--  Portail Scolarité Uu — Sauvegarde d'année scolaire MySQL / WampServer (.sql)
+--  Portail-Scolarite-Backup-Scope: annee
+--  Portail-Scolarite-Annee: ${anneeLabel}
+--  Générée le : ${timestamp} UTC
+--  Compatible : MySQL 8.0+ / MariaDB / phpMyAdmin (WAMP) & Portail Scolarité Uu
+--  Contenu    : Année ${anneeLabel} — ${db.etudiants.length} étudiant(s), ${db.inscriptions.length} inscription(s), ${photoRows.length} photo(s)
+-- =====================================================================`
+    : `-- =====================================================================
 --  Portail Scolarité Uu — Sauvegarde complète MySQL / WampServer (.sql)
 --  Générée le : ${timestamp} UTC
 --  Compatible : MySQL 8.0+ / MariaDB / phpMyAdmin (WAMP) & Portail Scolarité Uu
 --  Contenu    : ${db.etudiants.length} étudiant(s), ${db.inscriptions.length} inscription(s), ${photoRows.length} photo(s)
--- =====================================================================
+-- =====================================================================`;
+
+  const sections: string[] = [
+    `${headerLines}
 
 SET NAMES utf8mb4;
 SET CHARACTER SET utf8mb4;
@@ -363,7 +425,10 @@ ALTER TABLE \`faculte\` MODIFY COLUMN \`logo\` MEDIUMTEXT NULL;`
     );
   }
 
-  sections.push(`START TRANSACTION;
+  if (isYearScope) {
+    sections.push(`START TRANSACTION;`);
+  } else {
+    sections.push(`START TRANSACTION;
 
 DELETE FROM \`inscription\`;
 DELETE FROM \`student_photo\`;
@@ -374,11 +439,14 @@ DELETE FROM \`mention\`;
 DELETE FROM \`domaine\`;
 DELETE FROM \`faculte\`;
 DELETE FROM \`annee_universitaire\`;`);
+  }
 
   const anneeInsert = buildBatchedInserts(
     'annee_universitaire',
     ['id', 'annee'],
-    db.annees.map((a) => `(${sqlInt(a.id)}, ${sqlString(a.annee ?? '')})`)
+    db.annees.map((a) => `(${sqlInt(a.id)}, ${sqlString(a.annee ?? '')})`),
+    100,
+    insertVerb
   );
   if (anneeInsert) sections.push(anneeInsert);
 
@@ -387,7 +455,9 @@ DELETE FROM \`annee_universitaire\`;`);
     ['id', 'faculte', 'logo'],
     db.facultes.map(
       (f) => `(${sqlInt(f.id)}, ${sqlString(f.faculte ?? '')}, ${sqlNullableString(f.logo)})`
-    )
+    ),
+    100,
+    insertVerb
   );
   if (faculteInsert) sections.push(faculteInsert);
 
@@ -396,7 +466,9 @@ DELETE FROM \`annee_universitaire\`;`);
     ['id', 'domaine', 'id_faculte'],
     db.domaines.map(
       (d) => `(${sqlInt(d.id)}, ${sqlString(d.domaine ?? '')}, ${sqlInt(d.idFaculte)})`
-    )
+    ),
+    100,
+    insertVerb
   );
   if (domaineInsert) sections.push(domaineInsert);
 
@@ -405,7 +477,9 @@ DELETE FROM \`annee_universitaire\`;`);
     ['id', 'mention', 'id_domaine'],
     db.mentions.map(
       (m) => `(${sqlInt(m.id)}, ${sqlString(m.mention ?? '')}, ${sqlInt(m.idDomaine)})`
-    )
+    ),
+    100,
+    insertVerb
   );
   if (mentionInsert) sections.push(mentionInsert);
 
@@ -414,7 +488,9 @@ DELETE FROM \`annee_universitaire\`;`);
     ['id', 'niveau', 'grade'],
     db.niveaux.map(
       (n) => `(${sqlInt(n.id)}, ${sqlString(n.niveau ?? '')}, ${sqlString(n.grade ?? '')})`
-    )
+    ),
+    100,
+    insertVerb
   );
   if (niveauInsert) sections.push(niveauInsert);
 
@@ -424,7 +500,9 @@ DELETE FROM \`annee_universitaire\`;`);
     db.parcours.map(
       (p) =>
         `(${sqlInt(p.id)}, ${sqlString(p.parcours ?? '')}, ${sqlInt(p.idMention)}, ${sqlInt(p.idNiveau)})`
-    )
+    ),
+    100,
+    insertVerb
   );
   if (parcoursInsert) sections.push(parcoursInsert);
 
@@ -450,7 +528,9 @@ DELETE FROM \`annee_universitaire\`;`);
     db.etudiants.map(
       (e) =>
         `(${sqlInt(e.id)}, ${sqlString(e.nom ?? '')}, ${sqlString(e.prenom ?? '')}, ${sqlDateOrNull(e.dateNaissance)}, ${sqlString(e.lieuNaissance ?? '')}, ${sqlString(e.sexe ?? '')}, ${sqlString(e.telephone ?? '')}, ${sqlString(e.adresse ?? '')}, ${sqlString(e.email ?? '')}, ${sqlString(e.numeroCin ?? '')}, ${sqlDateOrNull(e.dateCin)}, ${sqlString(e.lieuDelivrance ?? '')}, ${sqlString(e.nationalite ?? '')}, ${sqlString(e.nomPere ?? '')}, ${sqlString(e.nomMere ?? '')})`
-    )
+    ),
+    100,
+    insertVerb
   );
   if (etudiantInsert) sections.push(etudiantInsert);
 
@@ -459,7 +539,8 @@ DELETE FROM \`annee_universitaire\`;`);
     'student_photo',
     ['etudiant_id', 'data', 'content_type', 'width_px', 'height_px', 'byte_size'],
     photoRows,
-    1
+    1,
+    insertVerb
   );
   if (photoInsert) sections.push(photoInsert);
 
@@ -484,11 +565,23 @@ DELETE FROM \`annee_universitaire\`;`);
         ? sqlString(JSON.stringify(i.customValues))
         : 'NULL';
       return `(${sqlInt(i.id)}, ${sqlInt(i.idEtudiant)}, ${sqlInt(i.idNiveau)}, ${sqlInt(i.idAnnee)}, ${sqlInt(i.idMention)}, ${sqlNullableInt(i.idParcours)}, ${sqlString(i.numInscription ?? '')}, ${sqlString(i.numInscriptionPedagogique ?? '')}, ${sqlString(i.reference ?? '')}, ${customSql})`;
-    })
+    }),
+    100,
+    insertVerb
   );
   if (inscriptionInsert) sections.push(inscriptionInsert);
 
-  sections.push(`INSERT IGNORE INTO \`schema_version\` (\`version\`, \`description\`) VALUES
+  if (isYearScope) {
+    sections.push(`INSERT IGNORE INTO \`schema_version\` (\`version\`, \`description\`) VALUES
+(1, 'Schéma initial : référentiel, étudiants, photos, inscriptions'),
+(2, 'Double filière : unicité par (étudiant, année, mention, niveau, parcours)'),
+(3, 'Suppression des colonnes numero_certificat, date_delivrance et certificate_token');
+
+COMMIT;
+
+SET FOREIGN_KEY_CHECKS = 1;`);
+  } else {
+    sections.push(`INSERT IGNORE INTO \`schema_version\` (\`version\`, \`description\`) VALUES
 (1, 'Schéma initial : référentiel, étudiants, photos, inscriptions'),
 (2, 'Double filière : unicité par (étudiant, année, mention, niveau, parcours)'),
 (3, 'Suppression des colonnes numero_certificat, date_delivrance et certificate_token');
@@ -505,20 +598,15 @@ ALTER TABLE \`etudiant\` AUTO_INCREMENT = ${nextAutoIncrement(db.etudiants)};
 ALTER TABLE \`inscription\` AUTO_INCREMENT = ${nextAutoIncrement(db.inscriptions)};
 
 SET FOREIGN_KEY_CHECKS = 1;`);
+  }
 
   return `${sections.join('\n\n')}\n`;
 }
 
 export function exportDatabaseSql(db: ScolariteDatabase): void {
   const payload = serializeDatabaseToSql(db);
-  const blob = new Blob([payload], { type: 'application/sql;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
   const stamp = new Date().toISOString().slice(0, 10);
-  a.href = url;
-  a.download = `Sauvegarde_Scolarite_Uu_${stamp}.sql`;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadSqlFile(payload, `Sauvegarde_Scolarite_Uu_${stamp}.sql`);
 }
 
 // =====================================================================
