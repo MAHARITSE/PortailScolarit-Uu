@@ -86,11 +86,13 @@ import {
   consolidateMultiYearDuplicates,
   deleteAcademicYear,
   deleteReferentialWithReassignment,
+  checkWampServerConnection,
   describeRemoteDbDiff,
   detectSingleStudentPhotoChange,
   detectSqlBackupMetadata,
   fetchWampBootstrap,
   fetchWampRevision,
+  probeWampServerAvailability,
   getAcademicYearSummary,
   getStudentLastInscription,
   getVisibleCardFrontFields,
@@ -4284,6 +4286,101 @@ describe('Mode silencieux (sans notifications de changement) & masquage WAMP/MyS
       false,
       "deploy/wamp/api/index.php ne doit jamais renvoyer WampServer, phpMyAdmin ou getMessage() dans fail()"
     );
+  });
+});
+
+describe('Surveillance continue de la connexion & page de blocage dédiée (partie WAMP uniquement)', () => {
+  it('détecte la disponibilité ou indisponibilité serveur (503, erreur réseau, timeout, reprise sur retry)', async () => {
+    const origFetch = globalThis.fetch;
+    try {
+      // 1. Serveur joignable -> ok: true + revision
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ ok: true, revision: 'rev-live-1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })) as typeof fetch;
+
+      const alive = await checkWampServerConnection(1000);
+      assert.deepEqual(alive, { ok: true, revision: 'rev-live-1' });
+
+      // 2. Serveur / base indisponible (HTTP 503) -> ok: false
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ ok: false, error: 'Service indisponible' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })) as typeof fetch;
+
+      const down503 = await probeWampServerAvailability({
+        retries: 1,
+        retryDelayMs: 5,
+        timeoutMs: 500,
+      });
+      assert.deepEqual(down503, { ok: false });
+
+      // 3. Coupure réseau (fetch rejette) -> ok: false
+      globalThis.fetch = (async () => {
+        throw new TypeError('Failed to fetch');
+      }) as typeof fetch;
+
+      const downNet = await probeWampServerAvailability({
+        retries: 1,
+        retryDelayMs: 5,
+        timeoutMs: 500,
+      });
+      assert.deepEqual(downNet, { ok: false });
+
+      // 4. Micro-coupure transitoire (1er essai échoue, 2e réussit) -> ok: true
+      let calls = 0;
+      globalThis.fetch = (async () => {
+        calls++;
+        if (calls === 1) {
+          throw new TypeError('Temporary glitch');
+        }
+        return new Response(JSON.stringify({ ok: true, revision: 'rev-recovered' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }) as typeof fetch;
+
+      const recovered = await probeWampServerAvailability({
+        retries: 1,
+        retryDelayMs: 5,
+        timeoutMs: 500,
+      });
+      assert.deepEqual(recovered, { ok: true, revision: 'rev-recovered' });
+      assert.equal(calls, 2);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("verrouille l'accès dans App.tsx sur perte de connexion et génère indisponible.html + sw.js dans deploy/wamp uniquement", () => {
+    const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+    assert.ok(appSrc.includes('lockAccessForServerOutage'));
+    assert.ok(appSrc.includes("window.addEventListener('offline', handleOffline)"));
+    assert.ok(appSrc.includes('probeWampServerAvailability'));
+    assert.ok(appSrc.includes('<ServerUnavailablePage'));
+    assert.ok(appSrc.includes("navigator.serviceWorker.register('./sw.js'"));
+
+    const unavailablePath = path.resolve('deploy/wamp/indisponible.html');
+    const swPath = path.resolve('deploy/wamp/sw.js');
+    assert.ok(fs.existsSync(unavailablePath), 'deploy/wamp/indisponible.html doit exister');
+    assert.ok(fs.existsSync(swPath), 'deploy/wamp/sw.js doit exister');
+
+    // Partie WAMP uniquement : ne doit pas être copié dans dist/
+    assert.equal(fs.existsSync(path.resolve('dist/indisponible.html')), false);
+    assert.equal(fs.existsSync(path.resolve('dist/sw.js')), false);
+
+    const unavailableHtml = fs.readFileSync(unavailablePath, 'utf8');
+    const swJs = fs.readFileSync(swPath, 'utf8');
+    const forbidden = /\b(WampServer|WAMP|MySQL|phpMyAdmin|MariaDB|Apache)\b/i;
+
+    assert.equal(forbidden.test(unavailableHtml), false);
+    assert.equal(forbidden.test(swJs), false);
+    assert.ok(unavailableHtml.includes('./api/version'));
+    assert.ok(unavailableHtml.includes("window.location.replace('./')"));
+    assert.ok(swJs.includes("if (url.pathname.includes('/api/')) return;"));
+    assert.ok(swJs.includes("const FALLBACK_PAGE = './indisponible.html';"));
   });
 });
 

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAssetUrl } from './services/assetUrl';
 import {
-  AlertTriangle,
   BarChart3,
   CalendarRange,
   Database,
@@ -25,20 +24,25 @@ import { DashboardView } from './components/DashboardView';
 import { ImportationView } from './components/ImportationView';
 import { NewAcademicYearModal } from './components/NewAcademicYearModal';
 import { SauvegardeView } from './components/SauvegardeView';
+import { ServerUnavailablePage } from './components/ServerUnavailablePage';
 import { TablesSaisieView } from './components/TablesSaisieView';
 import { ToastContainer, ToastItem } from './components/Toast';
 import {
+  SERVER_HEARTBEAT_TIMEOUT_MS,
+  SERVER_MONITOR_INTERVAL_MS,
   WampMySqlServerInfo,
   auditDatabase,
+  checkWampServerConnection,
   clearLegacyBrowserDbCache,
+  createBlankDatabase,
   detectSingleStudentPhotoChange,
   fetchWampBootstrap,
-  fetchWampRevision,
   getLatestAnneeLabel,
   hydrateWampSettings,
   isWampMySqlMode,
   loadActiveAnnee,
   loadDatabase,
+  probeWampServerAvailability,
   saveActiveAnnee,
   saveDatabase,
   saveWampStudentPhoto,
@@ -67,16 +71,18 @@ const NAV_ITEMS: {
 export default function App() {
   const wampMode = isWampMySqlMode();
   const [db, setDb] = useState<ScolariteDatabase>(() => loadDatabase());
-  const [wampStatus, setWampStatus] = useState<'loading' | 'connected' | 'error'>(
+  const [wampStatus, setWampStatus] = useState<'loading' | 'connected' | 'unavailable'>(
     () => (wampMode ? 'loading' : 'connected')
   );
   const [wampServer, setWampServer] = useState<WampMySqlServerInfo | null>(null);
   const [wampSyncing, setWampSyncing] = useState<boolean>(false);
   const [wampRefreshing, setWampRefreshing] = useState<boolean>(false);
+  const [wampCheckingNow, setWampCheckingNow] = useState<boolean>(false);
   const lastCommittedDbRef = useRef<ScolariteDatabase>(db);
   const lastKnownRevisionRef = useRef<string | null>(null);
   const pendingWritesRef = useRef<number>(0);
   const remoteCheckInFlightRef = useRef<boolean>(false);
+  const reconnectInFlightRef = useRef<boolean>(false);
   const wampSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   // L'application travaille sur une seule année universitaire à la fois.
@@ -110,30 +116,71 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const connectToWampMySql = useCallback(async () => {
-    if (!wampMode) return;
-    setWampStatus('loading');
-    clearLegacyBrowserDbCache();
-    try {
-      const payload = await fetchWampBootstrap();
-      hydrateWampSettings(payload.settings);
-      lastCommittedDbRef.current = payload.database;
-      lastKnownRevisionRef.current = payload.revision ?? null;
-      setDb(payload.database);
-      setWampServer(payload.server);
-      const preferredYear =
-        payload.settings.activeAnnee &&
-        payload.database.annees.some(
-          (a) => a.annee === payload.settings.activeAnnee
-        )
-          ? payload.settings.activeAnnee
-          : getLatestAnneeLabel(payload.database.annees);
-      setAnneeActive(preferredYear);
-      setWampStatus('connected');
-    } catch {
-      setWampStatus('error');
-    }
+  // En mode serveur uniquement : enregistre le garde-fou de navigation (sw.js)
+  // lorsque le contexte navigateur l'autorise (HTTPS ou localhost).
+  useEffect(() => {
+    if (!wampMode || typeof window === 'undefined') return;
+    if (!window.isSecureContext || !('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+      // Silencieux si le navigateur refuse l'enregistrement
+    });
   }, [wampMode]);
+
+  const lockAccessForServerOutage = useCallback(() => {
+    if (!wampMode) return;
+    const empty = createBlankDatabase();
+    lastCommittedDbRef.current = empty;
+    lastKnownRevisionRef.current = null;
+    setDb(empty);
+    setWampServer(null);
+    setWampSyncing(false);
+    setWampRefreshing(false);
+    setMobileMenuOpen(false);
+    setNewYearModalOpen(false);
+    setWampStatus('unavailable');
+  }, [wampMode]);
+
+  const connectToWampMySql = useCallback(
+    async (options?: { background?: boolean; manual?: boolean }) => {
+      if (!wampMode) return;
+      if (reconnectInFlightRef.current) return;
+      reconnectInFlightRef.current = true;
+
+      if (!options?.background) {
+        setWampStatus('loading');
+      }
+      if (options?.manual) {
+        setWampCheckingNow(true);
+      }
+
+      clearLegacyBrowserDbCache();
+      try {
+        const payload = await fetchWampBootstrap();
+        hydrateWampSettings(payload.settings);
+        lastCommittedDbRef.current = payload.database;
+        lastKnownRevisionRef.current = payload.revision ?? null;
+        setDb(payload.database);
+        setWampServer(payload.server);
+        const preferredYear =
+          payload.settings.activeAnnee &&
+          payload.database.annees.some(
+            (a) => a.annee === payload.settings.activeAnnee
+          )
+            ? payload.settings.activeAnnee
+            : getLatestAnneeLabel(payload.database.annees);
+        setAnneeActive(preferredYear);
+        setWampStatus('connected');
+      } catch {
+        lockAccessForServerOutage();
+      } finally {
+        reconnectInFlightRef.current = false;
+        if (options?.manual) {
+          setWampCheckingNow(false);
+        }
+      }
+    },
+    [lockAccessForServerOutage, wampMode]
+  );
 
   useEffect(() => {
     if (wampMode) {
@@ -150,15 +197,23 @@ export default function App() {
       if (options?.manual) setWampRefreshing(true);
 
       try {
-        if (!options?.force) {
-          const remoteRevision = await fetchWampRevision();
-          if (
-            remoteRevision &&
-            lastKnownRevisionRef.current &&
-            remoteRevision === lastKnownRevisionRef.current
-          ) {
-            return;
-          }
+        const probe = await probeWampServerAvailability({
+          retries: options?.manual ? 0 : 1,
+          retryDelayMs: 600,
+          timeoutMs: SERVER_HEARTBEAT_TIMEOUT_MS,
+        });
+        if (!probe.ok) {
+          lockAccessForServerOutage();
+          return;
+        }
+
+        if (
+          !options?.force &&
+          probe.revision &&
+          lastKnownRevisionRef.current &&
+          probe.revision === lastKnownRevisionRef.current
+        ) {
+          return;
         }
 
         const payload = await fetchWampBootstrap();
@@ -173,37 +228,77 @@ export default function App() {
         setDb(payload.database);
         setWampServer(payload.server);
       } catch {
-        // Synchronisation silencieuse en arrière-plan
+        const recheck = await checkWampServerConnection(SERVER_HEARTBEAT_TIMEOUT_MS);
+        if (!recheck.ok) {
+          lockAccessForServerOutage();
+        }
       } finally {
         remoteCheckInFlightRef.current = false;
         if (options?.manual) setWampRefreshing(false);
       }
     },
-    [wampMode, wampStatus]
+    [lockAccessForServerOutage, wampMode, wampStatus]
   );
 
-  // Synchronisation automatique silencieuse en temps réel entre appareils
+  // Surveillance continue de la connexion serveur tant que l'application est ouverte :
+  // bloque immédiatement l'accès si la connexion tombe ou si le serveur ne répond plus.
   useEffect(() => {
     if (!wampMode || wampStatus !== 'connected') return;
 
+    const handleOffline = () => {
+      lockAccessForServerOutage();
+    };
     const triggerCheck = () => {
+      void syncFromWampIfChanged();
+    };
+    const triggerVisibleCheck = () => {
       if (document.visibilityState === 'visible') {
         void syncFromWampIfChanged();
       }
     };
 
-    const intervalId = window.setInterval(triggerCheck, 2500);
+    const intervalId = window.setInterval(triggerCheck, SERVER_MONITOR_INTERVAL_MS);
+    window.addEventListener('offline', handleOffline);
     window.addEventListener('focus', triggerCheck);
     window.addEventListener('online', triggerCheck);
-    document.addEventListener('visibilitychange', triggerCheck);
+    document.addEventListener('visibilitychange', triggerVisibleCheck);
 
     return () => {
       window.clearInterval(intervalId);
+      window.removeEventListener('offline', handleOffline);
       window.removeEventListener('focus', triggerCheck);
       window.removeEventListener('online', triggerCheck);
-      document.removeEventListener('visibilitychange', triggerCheck);
+      document.removeEventListener('visibilitychange', triggerVisibleCheck);
     };
-  }, [wampMode, wampStatus, syncFromWampIfChanged]);
+  }, [lockAccessForServerOutage, syncFromWampIfChanged, wampMode, wampStatus]);
+
+  // Surveillance automatique de reconnexion tant que l'accès est bloqué :
+  // rétablit automatiquement l'application dès que le serveur répond de nouveau.
+  useEffect(() => {
+    if (!wampMode || wampStatus !== 'unavailable') return;
+
+    const tryReconnect = () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      void connectToWampMySql({ background: true });
+    };
+    const tryReconnectVisible = () => {
+      if (document.visibilityState === 'visible') {
+        tryReconnect();
+      }
+    };
+
+    const intervalId = window.setInterval(tryReconnect, SERVER_MONITOR_INTERVAL_MS);
+    window.addEventListener('online', tryReconnect);
+    window.addEventListener('focus', tryReconnect);
+    document.addEventListener('visibilitychange', tryReconnectVisible);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('online', tryReconnect);
+      window.removeEventListener('focus', tryReconnect);
+      document.removeEventListener('visibilitychange', tryReconnectVisible);
+    };
+  }, [connectToWampMySql, wampMode, wampStatus]);
 
   // En mode navigateur local, synchronise silencieusement plusieurs onglets
   useEffect(() => {
@@ -241,6 +336,13 @@ export default function App() {
 
             if (!res.ok) {
               setDb(lastCommittedDbRef.current);
+              const health = await checkWampServerConnection(
+                SERVER_HEARTBEAT_TIMEOUT_MS
+              );
+              if (!health.ok) {
+                lockAccessForServerOutage();
+                return;
+              }
               pushToast(
                 'error',
                 "Impossible d’enregistrer la modification. Veuillez réessayer."
@@ -275,7 +377,7 @@ export default function App() {
         );
       }
     },
-    [pushToast, wampMode]
+    [lockAccessForServerOutage, pushToast, wampMode]
   );
 
   const handleJumpToStudents = useCallback((filter: QuickFilterMode) => {
@@ -338,70 +440,14 @@ export default function App() {
     activeView === 'administration' ||
     activeView === 'sauvegarde';
 
-  // En mode serveur distant, on attend la connexion avant d'afficher le portail
+  // En mode serveur distant, bloque tout accès tant que la connexion au serveur n'est pas active
   if (wampMode && wampStatus !== 'connected') {
     return (
-      <div className="min-h-screen w-full bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white border border-slate-200 rounded-xl shadow-sm max-w-md w-full p-6 space-y-5">
-          <div className="flex items-center gap-3">
-            <img
-              src={resolveAssetUrl('/assets/logo-uu.jpg')}
-              alt="Logo Université de Toliara"
-              referrerPolicy="no-referrer"
-              className="w-11 h-11 object-contain rounded border border-slate-200 bg-white p-0.5 shrink-0"
-            />
-            <div>
-              <h1 className="text-base font-bold text-slate-900 font-display">
-                Portail Scolarité Uu
-              </h1>
-              <p className="text-xs text-slate-500">
-                Université de Toliara
-              </p>
-            </div>
-          </div>
-
-          {wampStatus === 'loading' ? (
-            <div className="flex items-center gap-3 p-4 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900">
-              <Loader2 className="w-5 h-5 animate-spin text-blue-600 shrink-0" />
-              <div>
-                <p className="font-semibold">
-                  Chargement des données en cours...
-                </p>
-                <p className="text-blue-800/80 mt-0.5">
-                  Initialisation de votre espace de gestion.
-                </p>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="flex items-start gap-3 p-4 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900">
-                <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <p className="font-semibold">
-                    Service temporairement indisponible
-                  </p>
-                  <p className="leading-relaxed">
-                    Impossible d&apos;établir la connexion au service de
-                    données. Veuillez réessayer ou contacter l&apos;administrateur
-                    système.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => void connectToWampMySql()}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md"
-                >
-                  <RefreshCw className="w-4 h-4" />
-                  Réessayer
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+      <ServerUnavailablePage
+        mode={wampStatus}
+        checking={wampCheckingNow}
+        onRetry={() => void connectToWampMySql({ background: true, manual: true })}
+      />
     );
   }
 

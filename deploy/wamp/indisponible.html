@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Portail Scolarité Uu — Service indisponible</title>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        min-height: 100vh;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: linear-gradient(135deg, #f1f5f9 0%, #f8fafc 55%, #eff6ff 100%);
+        color: #0f172a;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .card {
+        width: 100%;
+        max-width: 440px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+        overflow: hidden;
+      }
+      .header {
+        background: #0f172a;
+        color: #ffffff;
+        padding: 20px 24px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .logo {
+        width: 44px;
+        height: 44px;
+        border-radius: 8px;
+        object-fit: contain;
+        background: #ffffff;
+        padding: 2px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        flex-shrink: 0;
+      }
+      .title { font-size: 16px; font-weight: 700; line-height: 1.25; }
+      .subtitle { font-size: 12px; color: #cbd5e1; margin-top: 2px; }
+      .body { padding: 24px; text-align: center; }
+      .icon-box {
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 12px;
+        border-radius: 14px;
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #dc2626;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #b91c1c;
+        font-size: 11px;
+        font-weight: 600;
+        margin-bottom: 12px;
+      }
+      h2 { font-size: 18px; font-weight: 700; color: #0f172a; margin-bottom: 10px; }
+      .desc {
+        font-size: 13px;
+        line-height: 1.55;
+        color: #475569;
+        margin-bottom: 18px;
+      }
+      .monitor {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        text-align: left;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 12px 14px;
+        font-size: 12px;
+        line-height: 1.45;
+        color: #475569;
+        margin-bottom: 18px;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 999px;
+        background: #f59e0b;
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55);
+        animation: pulse 1.8s infinite;
+        flex-shrink: 0;
+      }
+      @keyframes pulse {
+        0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
+        70% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+      }
+      .btn {
+        width: 100%;
+        border: 0;
+        border-radius: 10px;
+        background: #2563eb;
+        color: #ffffff;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 11px 16px;
+        cursor: pointer;
+        transition: background 0.15s ease, opacity 0.15s ease;
+      }
+      .btn:hover { background: #1d4ed8; }
+      .btn:disabled { opacity: 0.7; cursor: wait; }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <header class="header">
+        <img
+          class="logo"
+          src="./assets/logo-uu.jpg"
+          alt="Logo Université de Toliara"
+          onerror="this.style.display='none'"
+        />
+        <div>
+          <div class="title">Portail Scolarité Uu</div>
+          <div class="subtitle">Université de Toliara</div>
+        </div>
+      </header>
+      <section class="body">
+        <div class="icon-box" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="2" y1="2" x2="22" y2="22"></line>
+            <path d="M8.5 16.5a5 5 0 0 1 7 0"></path>
+            <path d="M2 8.82a15 15 0 0 1 4.17-2.65"></path>
+            <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"></path>
+            <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"></path>
+            <path d="M5 13a10 10 0 0 1 5.24-2.76"></path>
+            <line x1="12" y1="20" x2="12.01" y2="20"></line>
+          </svg>
+        </div>
+        <div class="badge">Accès temporairement bloqué</div>
+        <h2>Service momentanément indisponible</h2>
+        <p class="desc">
+          La connexion avec le serveur est interrompue ou le service ne répond pas.
+          Par mesure de sécurité, l&#39;accès à l&#39;application est suspendu jusqu&#39;au rétablissement du service.
+        </p>
+        <div class="monitor">
+          <span class="dot" aria-hidden="true"></span>
+          <span>Surveillance automatique de la connexion en cours. L&#39;application s&#39;ouvrira automatiquement dès le retour du serveur.</span>
+        </div>
+        <button id="retry-btn" class="btn" type="button">Vérifier la connexion</button>
+      </section>
+    </main>
+    <script>
+      (function () {
+        var btn = document.getElementById('retry-btn');
+        var checking = false;
+
+        function fetchWithTimeout(url, timeoutMs) {
+          var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          var timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs) : null;
+          return fetch(url, {
+            method: 'GET',
+            cache: 'no-store',
+            headers: { Accept: 'application/json' },
+            signal: controller ? controller.signal : undefined
+          }).finally(function () {
+            if (timer) clearTimeout(timer);
+          });
+        }
+
+        function probeUrl(url) {
+          return fetchWithTimeout(url, 4000).then(function (res) {
+            if (!res.ok) return false;
+            return res.json().then(function (data) {
+              return Boolean(data && data.ok === true);
+            });
+          }).catch(function () {
+            return false;
+          });
+        }
+
+        function checkServer(manual) {
+          if (checking) return;
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+          checking = true;
+          if (manual && btn) {
+            btn.disabled = true;
+            btn.textContent = 'Vérification en cours…';
+          }
+          probeUrl('./api/version').then(function (ok) {
+            if (ok) return true;
+            return probeUrl('./api/index.php?route=%2Fapi%2Fversion');
+          }).then(function (ok) {
+            if (ok) {
+              window.location.replace('./');
+            }
+          }).finally(function () {
+            checking = false;
+            if (manual && btn) {
+              btn.disabled = false;
+              btn.textContent = 'Vérifier la connexion';
+            }
+          });
+        }
+
+        if (btn) {
+          btn.addEventListener('click', function () { checkServer(true); });
+        }
+        window.addEventListener('online', function () { checkServer(false); });
+        window.addEventListener('focus', function () { checkServer(false); });
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') checkServer(false);
+        });
+        setInterval(function () { checkServer(false); }, 3000);
+        checkServer(false);
+      })();
+    </script>
+  </body>
+</html>
