@@ -27,6 +27,9 @@ import {
 import { resolveAssetUrl } from '../services/assetUrl';
 import {
   DEFAULT_NATIONALITE,
+  ReassignableEntityKey,
+  ReferentialReassignmentTarget,
+  deleteReferentialWithReassignment,
   formatCinDisplay,
   formatCinMask,
   formatDateFR,
@@ -57,6 +60,30 @@ const TABLE_TABS: { key: TableEntityKey; label: string }[] = [
   { key: 'etudiants', label: 'Étudiants' },
   { key: 'inscriptions', label: 'Inscriptions' },
 ];
+
+const REASSIGNABLE_ENTITIES = new Set<TableEntityKey>([
+  'facultes',
+  'domaines',
+  'mentions',
+  'niveaux',
+  'parcours',
+  'annees',
+]);
+
+function isReassignableEntity(
+  entity: TableEntityKey
+): entity is ReassignableEntityKey {
+  return REASSIGNABLE_ENTITIES.has(entity);
+}
+
+const ENTITY_SINGULAR_LABELS: Record<ReassignableEntityKey, string> = {
+  facultes: 'faculté',
+  domaines: 'domaine',
+  mentions: 'filière / mention',
+  niveaux: 'niveau',
+  parcours: 'parcours',
+  annees: 'année universitaire',
+};
 
 const PAGE_SIZE = 50;
 const DEFAULT_FACULTE_LOGO = '/assets/logo-uu.jpg';
@@ -123,12 +150,23 @@ export function TablesSaisieView({
   const [isDraggingLogo, setIsDraggingLogo] = useState(false);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Delete confirmation with dependency check
+  // Delete confirmation with dependency check & reassignment / create-new target
   const [pendingDelete, setPendingDelete] = useState<{
+    entity: TableEntityKey;
     id: number;
     label: string;
     blocked: boolean;
+    count: number;
     message: string;
+    reassignMode: 'existing' | 'create';
+    targetExistingId: string; // numeric string or '__NULL__' for parcours detach
+    newLabel: string;
+    newParentFaculteId: number;
+    newParentDomaineId: number;
+    newGrade: string;
+    newParentMentionId: number;
+    newParentNiveauId: number;
+    error: string | null;
   } | null>(null);
 
   const counts: Record<TableEntityKey, number> = {
@@ -305,32 +343,137 @@ export function TablesSaisieView({
           row.reference ??
           `${row.nom ?? ''} ${row.prenom ?? ''}`.trim()
       ) || `#${id}`;
+
+    // Calcule la meilleure destination par défaut si des enregistrements sont rattachés
+    const otherIds = (
+      db[activeTable] as unknown as Array<{ id: number }>
+    )
+      .filter((item) => item.id !== id)
+      .map((item) => item.id);
+
+    const hasExistingOption =
+      otherIds.length > 0 || activeTable === 'parcours';
+    const defaultTargetExistingId =
+      otherIds.length > 0
+        ? String(otherIds[0])
+        : activeTable === 'parcours'
+          ? '__NULL__'
+          : '';
+
     setPendingDelete({
+      entity: activeTable,
       id,
       label,
       blocked: deps.blocked,
+      count: deps.count,
       message: deps.message,
+      reassignMode: hasExistingOption ? 'existing' : 'create',
+      targetExistingId: defaultTargetExistingId,
+      newLabel:
+        activeTable === 'annees' ? suggestNextAnneeLabel(db.annees) : '',
+      newParentFaculteId: Number(row.idFaculte ?? db.facultes[0]?.id ?? 0),
+      newParentDomaineId: Number(row.idDomaine ?? db.domaines[0]?.id ?? 0),
+      newGrade: String(row.grade ?? 'Licence'),
+      newParentMentionId: Number(row.idMention ?? db.mentions[0]?.id ?? 0),
+      newParentNiveauId: Number(row.idNiveau ?? db.niveaux[0]?.id ?? 0),
+      error: null,
     });
   };
 
   const confirmDelete = () => {
-    if (!pendingDelete || pendingDelete.blocked) return;
-    const id = pendingDelete.id;
+    if (!pendingDelete) return;
+    const { entity, id, label } = pendingDelete;
+
+    // Cas 1 : élément référentiel utilisé -> réaffectation (existant ou création) puis suppression
+    if (pendingDelete.blocked && isReassignableEntity(entity)) {
+      let target: ReferentialReassignmentTarget;
+      if (pendingDelete.reassignMode === 'existing') {
+        if (pendingDelete.targetExistingId === '__NULL__') {
+          target = { mode: 'existing', targetId: null };
+        } else {
+          const parsedId = Number(pendingDelete.targetExistingId);
+          if (!Number.isFinite(parsedId) || parsedId <= 0) {
+            setPendingDelete((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    error:
+                      'Veuillez sélectionner un élément existant ou choisir d’en créer un nouveau.',
+                  }
+                : null
+            );
+            return;
+          }
+          target = { mode: 'existing', targetId: parsedId };
+        }
+      } else {
+        target = {
+          mode: 'create',
+          label: pendingDelete.newLabel,
+          idFaculte: pendingDelete.newParentFaculteId || undefined,
+          idDomaine: pendingDelete.newParentDomaineId || undefined,
+          grade: pendingDelete.newGrade,
+          idMention: pendingDelete.newParentMentionId || undefined,
+          idNiveau: pendingDelete.newParentNiveauId || undefined,
+        };
+      }
+
+      try {
+        const res = deleteReferentialWithReassignment(db, entity, id, target);
+        const parts: string[] = [];
+        if (res.reassignedCount > 0) {
+          parts.push(`${res.reassignedCount} enregistrement(s) rattaché(s)`);
+        }
+        if (res.reassignedSecondaryCount > 0) {
+          parts.push(`${res.reassignedSecondaryCount} parcours rattaché(s)`);
+        }
+        if (res.deduplicatedInscriptionsCount > 0) {
+          parts.push(
+            `${res.deduplicatedInscriptionsCount} doublon(s) d'inscription fusionné(s)`
+          );
+        }
+        const actionDesc = res.createdNewTarget
+          ? `au nouvel élément « ${res.targetLabel} »`
+          : `à « ${res.targetLabel} »`;
+        const summaryText =
+          parts.length > 0 ? ` (${parts.join(', ')} ${actionDesc})` : '';
+        onUpdateDb(
+          res.nextDb,
+          `« ${label} » supprimé${summaryText}.`
+        );
+        setPendingDelete(null);
+      } catch (err) {
+        setPendingDelete((prev) =>
+          prev
+            ? {
+                ...prev,
+                error:
+                  err instanceof Error
+                    ? err.message
+                    : 'Impossible de réaffecter et supprimer cet élément.',
+              }
+            : null
+        );
+      }
+      return;
+    }
+
+    if (pendingDelete.blocked) return;
     const nextList = (
-      db[activeTable] as unknown as Array<{ id: number }>
+      db[entity] as unknown as Array<{ id: number }>
     ).filter((r) => r.id !== id);
 
     // Cascade delete inscriptions if an etudiant is deleted so no orphans remain
     const nextDb: ScolariteDatabase = {
       ...db,
-      [activeTable]: nextList,
+      [entity]: nextList,
       inscriptions:
-        activeTable === 'etudiants'
+        entity === 'etudiants'
           ? db.inscriptions.filter((ins) => ins.idEtudiant !== id)
           : db.inscriptions,
     };
 
-    onUpdateDb(nextDb, `Enregistrement #${id} supprimé de ${activeTable}.`);
+    onUpdateDb(nextDb, `Enregistrement #${id} supprimé de ${entity}.`);
     setPendingDelete(null);
   };
 
@@ -1675,62 +1818,433 @@ export function TablesSaisieView({
         </div>
       )}
 
-      {/* Delete Confirmation Modal with Dependency Check */}
-      {pendingDelete && (
-        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-lg shadow-xl max-w-md w-full border border-slate-200 p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <div
-                className={`p-2 rounded-full shrink-0 ${
-                  pendingDelete.blocked
-                    ? 'bg-amber-50 text-amber-600'
-                    : 'bg-red-50 text-red-600'
-                }`}
-              >
-                {pendingDelete.blocked ? (
-                  <ShieldAlert className="w-5 h-5" />
-                ) : (
-                  <AlertTriangle className="w-5 h-5" />
-                )}
+      {/* Delete Confirmation Modal with Reassignment / Create-New Target */}
+      {pendingDelete && (() => {
+        const reassignable =
+          pendingDelete.blocked && isReassignableEntity(pendingDelete.entity);
+        const entityKey = isReassignableEntity(pendingDelete.entity)
+          ? pendingDelete.entity
+          : null;
+        const singularLabel = entityKey
+          ? ENTITY_SINGULAR_LABELS[entityKey]
+          : pendingDelete.entity;
+
+        const existingOptions: { value: string; label: string }[] = [];
+        if (entityKey === 'facultes') {
+          for (const f of db.facultes) {
+            if (f.id !== pendingDelete.id) {
+              existingOptions.push({ value: String(f.id), label: f.faculte });
+            }
+          }
+        } else if (entityKey === 'domaines') {
+          for (const d of db.domaines) {
+            if (d.id !== pendingDelete.id) {
+              const facName = faculteById.get(d.idFaculte);
+              existingOptions.push({
+                value: String(d.id),
+                label: facName ? `${d.domaine} (${facName})` : d.domaine,
+              });
+            }
+          }
+        } else if (entityKey === 'mentions') {
+          for (const m of db.mentions) {
+            if (m.id !== pendingDelete.id) {
+              const dom = db.domaines.find((d) => d.id === m.idDomaine);
+              const facName = dom ? faculteById.get(dom.idFaculte) : undefined;
+              const ctx = [dom?.domaine, facName].filter(Boolean).join(' · ');
+              existingOptions.push({
+                value: String(m.id),
+                label: ctx ? `${m.mention} (${ctx})` : m.mention,
+              });
+            }
+          }
+        } else if (entityKey === 'niveaux') {
+          for (const n of db.niveaux) {
+            if (n.id !== pendingDelete.id) {
+              existingOptions.push({
+                value: String(n.id),
+                label: `${n.niveau} (${n.grade})`,
+              });
+            }
+          }
+        } else if (entityKey === 'parcours') {
+          for (const p of db.parcours) {
+            if (p.id !== pendingDelete.id) {
+              const menName = mentionById.get(p.idMention);
+              const nivName = niveauById.get(p.idNiveau);
+              const ctx = [menName, nivName].filter(Boolean).join(' · ');
+              existingOptions.push({
+                value: String(p.id),
+                label: ctx ? `${p.parcours} (${ctx})` : p.parcours,
+              });
+            }
+          }
+          existingOptions.push({
+            value: '__NULL__',
+            label: '— Aucun parcours (détacher les inscriptions) —',
+          });
+        } else if (entityKey === 'annees') {
+          for (const a of db.annees) {
+            if (a.id !== pendingDelete.id) {
+              existingOptions.push({ value: String(a.id), label: a.annee });
+            }
+          }
+        }
+
+        const canUseExisting = existingOptions.length > 0;
+
+        return (
+          <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div
+              className={`bg-white rounded-lg shadow-xl w-full border border-slate-200 p-6 space-y-4 max-h-[90vh] overflow-y-auto ${
+                reassignable ? 'max-w-lg' : 'max-w-md'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <div
+                  className={`p-2 rounded-full shrink-0 ${
+                    pendingDelete.blocked
+                      ? 'bg-amber-50 text-amber-600'
+                      : 'bg-red-50 text-red-600'
+                  }`}
+                >
+                  {pendingDelete.blocked ? (
+                    <ShieldAlert className="w-5 h-5" />
+                  ) : (
+                    <AlertTriangle className="w-5 h-5" />
+                  )}
+                </div>
+                <div className="space-y-1.5 text-xs min-w-0 flex-1">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    {reassignable
+                      ? `Rattacher les enregistrements avant de supprimer (${singularLabel})`
+                      : pendingDelete.blocked
+                        ? 'Suppression bloquée par intégrité référentielle'
+                        : 'Confirmer la suppression'}
+                  </h3>
+                  <p className="text-slate-600">
+                    Élément à supprimer :{' '}
+                    <strong>{pendingDelete.label}</strong> (#{pendingDelete.id})
+                    dans <strong>{pendingDelete.entity}</strong>.
+                  </p>
+                  {pendingDelete.message && (
+                    <div className="mt-2 p-3 bg-amber-50 border border-amber-200 rounded text-amber-900">
+                      {reassignable
+                        ? `${pendingDelete.count} enregistrement(s) déjà inscrit(s) sont liés à cet élément. Choisissez où les rattacher avant la suppression :`
+                        : pendingDelete.message}
+                    </div>
+                  )}
+                </div>
               </div>
-              <div className="space-y-1.5 text-xs">
-                <h3 className="text-sm font-semibold text-slate-900">
-                  {pendingDelete.blocked
-                    ? 'Suppression bloquée par intégrité référentielle'
-                    : 'Confirmer la suppression'}
-                </h3>
-                <p className="text-slate-600">
-                  Enregistrement : <strong>{pendingDelete.label}</strong> (#
-                  {pendingDelete.id}) dans <strong>{activeTable}</strong>.
-                </p>
-                {pendingDelete.message && (
-                  <div className="mt-2 p-3 bg-amber-50 border border-amber-200 rounded text-amber-800">
-                    {pendingDelete.message}
+
+              {reassignable && entityKey && (
+                <div className="space-y-3 text-xs pt-1">
+                  {/* Option 1 : affecter à un élément existant */}
+                  <div
+                    className={`p-3 rounded-lg border transition-colors ${
+                      pendingDelete.reassignMode === 'existing'
+                        ? 'border-blue-400 bg-blue-50/40'
+                        : 'border-slate-200 bg-white'
+                    } ${!canUseExisting ? 'opacity-60' : ''}`}
+                  >
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="delete-reassign-mode"
+                        disabled={!canUseExisting}
+                        checked={pendingDelete.reassignMode === 'existing'}
+                        onChange={() =>
+                          setPendingDelete((prev) =>
+                            prev
+                              ? { ...prev, reassignMode: 'existing', error: null }
+                              : null
+                          )
+                        }
+                        className="mt-0.5"
+                      />
+                      <span className="flex-1 space-y-2">
+                        <span className="block font-semibold text-slate-900">
+                          Affecter à un(e) autre {singularLabel} existant(e)
+                        </span>
+                        {!canUseExisting ? (
+                          <span className="block text-[11px] text-slate-500">
+                            Aucun autre élément disponible dans cette table :
+                            utilisez l&apos;option ci-dessous pour en créer un
+                            nouveau.
+                          </span>
+                        ) : (
+                          pendingDelete.reassignMode === 'existing' && (
+                            <select
+                              value={pendingDelete.targetExistingId}
+                              onChange={(e) =>
+                                setPendingDelete((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        targetExistingId: e.target.value,
+                                        error: null,
+                                      }
+                                    : null
+                                )
+                              }
+                              className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white text-xs text-slate-800"
+                            >
+                              {existingOptions.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          )
+                        )}
+                      </span>
+                    </label>
                   </div>
-                )}
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setPendingDelete(null)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
-              >
-                Fermer
-              </button>
-              {!pendingDelete.blocked && (
+
+                  {/* Option 2 : créer un nouvel élément et y rattacher */}
+                  <div
+                    className={`p-3 rounded-lg border transition-colors ${
+                      pendingDelete.reassignMode === 'create'
+                        ? 'border-blue-400 bg-blue-50/40'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="delete-reassign-mode"
+                        checked={pendingDelete.reassignMode === 'create'}
+                        onChange={() =>
+                          setPendingDelete((prev) =>
+                            prev
+                              ? { ...prev, reassignMode: 'create', error: null }
+                              : null
+                          )
+                        }
+                        className="mt-0.5"
+                      />
+                      <span className="flex-1 space-y-2.5">
+                        <span className="block font-semibold text-slate-900">
+                          Ajouter un(e) nouveau/nouvelle {singularLabel} et y
+                          rattacher les enregistrements
+                        </span>
+
+                        {pendingDelete.reassignMode === 'create' && (
+                          <div
+                            className="space-y-2 pt-0.5"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                Nom du nouveau / de la nouvelle {singularLabel}{' '}
+                                *
+                              </label>
+                              <input
+                                type="text"
+                                autoFocus
+                                value={pendingDelete.newLabel}
+                                onChange={(e) =>
+                                  setPendingDelete((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          newLabel: e.target.value,
+                                          error: null,
+                                        }
+                                      : null
+                                  )
+                                }
+                                placeholder={
+                                  entityKey === 'annees'
+                                    ? 'ex. 2025-2026'
+                                    : entityKey === 'niveaux'
+                                      ? 'ex. L1, Master 1...'
+                                      : `Saisir le libellé (${singularLabel})`
+                                }
+                                className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white text-xs text-slate-900"
+                              />
+                            </div>
+
+                            {entityKey === 'domaines' && (
+                              <div>
+                                <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                  Faculté de rattachement
+                                </label>
+                                <select
+                                  value={pendingDelete.newParentFaculteId}
+                                  onChange={(e) =>
+                                    setPendingDelete((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            newParentFaculteId: Number(
+                                              e.target.value
+                                            ),
+                                          }
+                                        : null
+                                    )
+                                  }
+                                  className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white text-xs"
+                                >
+                                  {db.facultes.map((f) => (
+                                    <option key={f.id} value={f.id}>
+                                      {f.faculte}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+
+                            {entityKey === 'mentions' && (
+                              <div>
+                                <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                  Domaine de rattachement
+                                </label>
+                                <select
+                                  value={pendingDelete.newParentDomaineId}
+                                  onChange={(e) =>
+                                    setPendingDelete((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            newParentDomaineId: Number(
+                                              e.target.value
+                                            ),
+                                          }
+                                        : null
+                                    )
+                                  }
+                                  className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white text-xs"
+                                >
+                                  {db.domaines.map((d) => (
+                                    <option key={d.id} value={d.id}>
+                                      {d.domaine} (
+                                      {faculteById.get(d.idFaculte) ?? '—'})
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+
+                            {entityKey === 'niveaux' && (
+                              <div>
+                                <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                  Grade
+                                </label>
+                                <input
+                                  type="text"
+                                  value={pendingDelete.newGrade}
+                                  onChange={(e) =>
+                                    setPendingDelete((prev) =>
+                                      prev
+                                        ? { ...prev, newGrade: e.target.value }
+                                        : null
+                                    )
+                                  }
+                                  placeholder="Licence, Master, Doctorat..."
+                                  className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white text-xs"
+                                />
+                              </div>
+                            )}
+
+                            {entityKey === 'parcours' && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div>
+                                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                    Filière / Mention
+                                  </label>
+                                  <select
+                                    value={pendingDelete.newParentMentionId}
+                                    onChange={(e) =>
+                                      setPendingDelete((prev) =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              newParentMentionId: Number(
+                                                e.target.value
+                                              ),
+                                            }
+                                          : null
+                                      )
+                                    }
+                                    className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white text-xs"
+                                  >
+                                    {db.mentions.map((m) => (
+                                      <option key={m.id} value={m.id}>
+                                        {m.mention}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                    Niveau
+                                  </label>
+                                  <select
+                                    value={pendingDelete.newParentNiveauId}
+                                    onChange={(e) =>
+                                      setPendingDelete((prev) =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              newParentNiveauId: Number(
+                                                e.target.value
+                                              ),
+                                            }
+                                          : null
+                                      )
+                                    }
+                                    className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white text-xs"
+                                  >
+                                    {db.niveaux.map((n) => (
+                                      <option key={n.id} value={n.id}>
+                                        {n.niveau} ({n.grade})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </span>
+                    </label>
+                  </div>
+
+                  {pendingDelete.error && (
+                    <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-700 text-xs">
+                      {pendingDelete.error}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={confirmDelete}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-red-600 rounded-md hover:bg-red-700"
+                  onClick={() => setPendingDelete(null)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
                 >
-                  Supprimer
+                  Annuler
                 </button>
-              )}
+                {(!pendingDelete.blocked || reassignable) && (
+                  <button
+                    type="button"
+                    onClick={confirmDelete}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-red-600 rounded-md hover:bg-red-700"
+                  >
+                    {reassignable
+                      ? pendingDelete.reassignMode === 'create'
+                        ? 'Créer, rattacher et supprimer'
+                        : 'Réaffecter et supprimer'
+                      : 'Supprimer'}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

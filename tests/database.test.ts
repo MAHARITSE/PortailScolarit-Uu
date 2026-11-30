@@ -77,6 +77,7 @@ import {
   buildAcademicYearBackup,
   consolidateMultiYearDuplicates,
   deleteAcademicYear,
+  deleteReferentialWithReassignment,
   detectSqlBackupMetadata,
   fetchWampBootstrap,
   getAcademicYearSummary,
@@ -111,6 +112,7 @@ import {
   serializeDatabaseToSql,
   parseDateToISO,
   parseExcelWorkbook,
+  previewExcelReferentialsToCreate,
   sortAnneesDesc,
   validateNewInscriptionFields,
   suggestNextAnneeLabel,
@@ -3723,6 +3725,230 @@ describe('Cohérence multi-années (5 à 10 ans) & détection automatique des do
     assert.equal(
       applied.nextDb.inscriptions.filter((i) => i.idEtudiant === db.etudiants[1].id).length,
       2
+    );
+  });
+});
+
+describe('Import auto-création (faculté/filière/parcours vides) & suppression avec réaffectation ou création', () => {
+  const makeSheetBuffer = (rows: Record<string, string>[]): ArrayBuffer => {
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Feuille1');
+    return XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+  };
+
+  it('crée automatiquement faculté, domaine, filière/mention, niveau, parcours et année même sur base vide ou colonnes vides', () => {
+    // Cas A : base vide (WAMP) + colonnes Faculté/Filière/Parcours présentes mais Domaine vide
+    const emptyDb = createEmptyDatabase();
+    const bufA = makeSheetBuffer([
+      {
+        Nom: 'RABE',
+        Prénoms: 'Jean',
+        Sexe: 'M',
+        Faculté: 'DEGS',
+        Filière: 'Gestion',
+        Parcours: 'Finance & Audit',
+        Niveau: 'L3',
+        'Année Universitaire': '2025-2026',
+      },
+    ]);
+    const parsedA = parseExcelWorkbook(bufA, 'Feuille1', emptyDb, {
+      autoCreateEmptyReferentials: true,
+    });
+    assert.equal(parsedA.length, 1);
+    assert.equal(parsedA[0].valid, true);
+    assert.equal(parsedA[0].domaine, 'Domaine DEGS');
+    assert.deepEqual(parsedA[0].autoFilledFields, ['Domaine']);
+
+    const previewA = previewExcelReferentialsToCreate(emptyDb, parsedA);
+    assert.deepEqual(previewA.facultes, ['DEGS']);
+    assert.deepEqual(previewA.domaines, ['Domaine DEGS']);
+    assert.deepEqual(previewA.mentions, ['Gestion']);
+    assert.deepEqual(previewA.parcours, ['Finance & Audit']);
+    assert.deepEqual(previewA.niveaux, ['L3']);
+    assert.deepEqual(previewA.annees, ['2025-2026']);
+    assert.equal(previewA.totalNew, 6);
+
+    const resA = commitExcelImport(emptyDb, parsedA, 'skip_existing_inscription');
+    assert.equal(resA.importedCount, 1);
+    assert.equal(resA.createdReferentials.facultes, 1);
+    assert.equal(resA.createdReferentials.domaines, 1);
+    assert.equal(resA.createdReferentials.mentions, 1);
+    assert.equal(resA.createdReferentials.parcours, 1);
+    assert.equal(resA.nextDb.facultes[0].faculte, 'DEGS');
+    assert.equal(resA.nextDb.mentions[0].mention, 'Gestion');
+    assert.equal(resA.nextDb.parcours[0].parcours, 'Finance & Audit');
+
+    // Cas B : fichier minimal où Faculté, Domaine, Filière, Parcours, Niveau et Année sont vides
+    const bufB = makeSheetBuffer([
+      {
+        Nom: 'RASOA',
+        Prénoms: 'Fanja',
+        Sexe: 'F',
+      },
+    ]);
+    const parsedB = parseExcelWorkbook(bufB, 'Feuille1', emptyDb, {
+      autoCreateEmptyReferentials: true,
+      autoCreateEmptyParcours: true,
+    });
+    assert.equal(parsedB.length, 1);
+    assert.equal(parsedB[0].valid, true);
+    assert.equal(parsedB[0].faculte, 'Faculté à définir');
+    assert.equal(parsedB[0].domaine, 'Domaine à définir');
+    assert.equal(parsedB[0].mention, 'Filière à définir');
+    assert.equal(parsedB[0].parcours, 'Parcours général');
+    assert.equal(parsedB[0].niveau, 'Niveau à définir');
+    assert.ok(parsedB[0].annee.length >= 9);
+
+    const resB = commitExcelImport(emptyDb, parsedB, 'skip_existing_inscription');
+    assert.equal(resB.importedCount, 1);
+    assert.equal(resB.nextDb.facultes.length, 1);
+    assert.equal(resB.nextDb.mentions.length, 1);
+    assert.equal(resB.nextDb.parcours.length, 1);
+    assert.equal(resB.nextDb.inscriptions[0].idParcours, resB.nextDb.parcours[0].id);
+  });
+
+  it('supprime faculté, filière/mention et parcours en réaffectant à un existant ou en créant un nouveau pour rattacher les inscrits', () => {
+    const db: ScolariteDatabase = {
+      annees: [{ id: 1, annee: '2025-2026' }],
+      facultes: [
+        { id: 1, faculte: 'Faculté à définir', logo: '/assets/logo-uu.jpg' },
+        { id: 2, faculte: 'DEGS', logo: '/assets/logo-uu.jpg' },
+      ],
+      domaines: [
+        { id: 10, domaine: 'Domaine à définir', idFaculte: 1 },
+        { id: 11, domaine: 'Sciences de la Société', idFaculte: 2 },
+      ],
+      mentions: [
+        { id: 20, mention: 'Filière à définir', idDomaine: 10 },
+        { id: 21, mention: 'Gestion', idDomaine: 11 },
+      ],
+      niveaux: [{ id: 30, niveau: 'L1', grade: 'Licence' }],
+      parcours: [
+        { id: 40, parcours: 'Parcours général', idMention: 20, idNiveau: 30 },
+        { id: 41, parcours: 'Finance', idMention: 21, idNiveau: 30 },
+      ],
+      etudiants: [
+        {
+          id: 100,
+          nom: 'RAKOTO',
+          prenom: 'Mamy',
+          dateNaissance: '2004-01-10',
+          lieuNaissance: 'Toliara',
+          sexe: 'M',
+          telephone: '',
+          adresse: '',
+          email: '',
+          numeroCin: '',
+          dateCin: '',
+          lieuDelivrance: '',
+          nationalite: 'MALAGASY',
+          nomPere: '',
+          nomMere: '',
+        },
+        {
+          id: 101,
+          nom: 'RASOA',
+          prenom: 'Niry',
+          dateNaissance: '2005-03-20',
+          lieuNaissance: 'Toliara',
+          sexe: 'F',
+          telephone: '',
+          adresse: '',
+          email: '',
+          numeroCin: '',
+          dateCin: '',
+          lieuDelivrance: '',
+          nationalite: 'MALAGASY',
+          nomPere: '',
+          nomMere: '',
+        },
+      ],
+      inscriptions: [
+        {
+          id: 500,
+          idEtudiant: 100,
+          idNiveau: 30,
+          idAnnee: 1,
+          idMention: 20,
+          idParcours: 40,
+          numInscription: '25-001',
+          reference: 'REF-1',
+        },
+        {
+          id: 501,
+          idEtudiant: 101,
+          idNiveau: 30,
+          idAnnee: 1,
+          idMention: 20,
+          idParcours: 40,
+          numInscription: '25-002',
+          reference: 'REF-2',
+        },
+      ],
+    };
+
+    // 1. Supprimer la faculté temporaire #1 en créant une nouvelle faculté « Sciences »
+    const facRes = deleteReferentialWithReassignment(db, 'facultes', 1, {
+      mode: 'create',
+      label: 'Faculté des Sciences',
+    });
+    assert.equal(facRes.createdNewTarget, true);
+    assert.equal(facRes.reassignedCount, 1);
+    assert.equal(facRes.nextDb.facultes.some((f) => f.id === 1), false);
+    assert.equal(
+      facRes.nextDb.domaines.find((d) => d.id === 10)?.idFaculte,
+      facRes.targetId
+    );
+
+    // 2. Supprimer la filière/mention #20 en rattachant parcours + inscriptions à la mention existante #21 (Gestion)
+    const menRes = deleteReferentialWithReassignment(
+      facRes.nextDb,
+      'mentions',
+      20,
+      { mode: 'existing', targetId: 21 }
+    );
+    assert.equal(menRes.createdNewTarget, false);
+    assert.equal(menRes.reassignedCount, 2);
+    assert.equal(menRes.reassignedSecondaryCount, 1);
+    assert.equal(menRes.nextDb.mentions.some((m) => m.id === 20), false);
+    assert.ok(menRes.nextDb.inscriptions.every((i) => i.idMention === 21));
+    assert.equal(
+      menRes.nextDb.parcours.find((p) => p.id === 40)?.idMention,
+      21
+    );
+
+    // 3. Supprimer le parcours #40 en créant un nouveau parcours « Comptabilité »
+    const parCreateRes = deleteReferentialWithReassignment(
+      menRes.nextDb,
+      'parcours',
+      40,
+      {
+        mode: 'create',
+        label: 'Comptabilité',
+        idMention: 21,
+        idNiveau: 30,
+      }
+    );
+    assert.equal(parCreateRes.createdNewTarget, true);
+    assert.equal(parCreateRes.reassignedCount, 2);
+    assert.equal(parCreateRes.nextDb.parcours.some((p) => p.id === 40), false);
+    assert.ok(
+      parCreateRes.nextDb.inscriptions.every(
+        (i) => i.idParcours === parCreateRes.targetId
+      )
+    );
+
+    // 4. Supprimer le nouveau parcours en détachant les inscriptions (« Aucun parcours »)
+    const parDetachRes = deleteReferentialWithReassignment(
+      parCreateRes.nextDb,
+      'parcours',
+      parCreateRes.targetId!,
+      { mode: 'existing', targetId: null }
+    );
+    assert.equal(parDetachRes.reassignedCount, 2);
+    assert.ok(
+      parDetachRes.nextDb.inscriptions.every((i) => i.idParcours === null)
     );
   });
 });
