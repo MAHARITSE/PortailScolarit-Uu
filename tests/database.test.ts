@@ -11,6 +11,14 @@ import {
 } from '../src/services/certificatePrintLayout';
 import { resolveAssetUrl } from '../src/services/assetUrl';
 import {
+  CARD_MM,
+  CARD_PER_SHEET_OPTIONS,
+  buildCardPrintPages,
+  clampCardPerSheet,
+  computeCardPrintMetrics,
+  countCardSheets,
+} from '../src/services/cardPrintLayout';
+import {
   STUDENT_PHOTO_MAX_FILE_BYTES,
   STUDENT_PHOTO_MAX_SIDE_PX,
   computePhotoTargetDimensions,
@@ -67,6 +75,7 @@ import {
   inspectExcelHeaders,
   isEmptyDocumentValue,
   loadDocumentTemplates,
+  migrateCardPrintDefaults,
   mergeDocumentTemplate,
   mergeDuplicateStudents,
   loadActiveAnnee,
@@ -708,6 +717,267 @@ describe('Certificat rédigé en phrase (sans tableau)', () => {
   });
 });
 
+
+describe('Impression multiple des cartes sur une feuille A4', () => {
+  const carte = DEFAULT_DOCUMENT_TEMPLATES.carte;
+
+  it('remplit la feuille A4 sans jamais déborder', () => {
+    assert.equal(carte.card.sheetLayout, 'sheet');
+    // Par défaut (recto/verso côte à côte), la feuille est remplie de rangées :
+    // 5 cartes par feuille (maximum physique d'une A4), et non 2 ni 4.
+    assert.equal(carte.card.perSheet, 5);
+
+    for (const printMode of ['fold', 'side'] as const) {
+      const tpl = mergeDocumentTemplate('carte', {
+        card: { printMode },
+      } as never);
+      for (const perSheet of CARD_PER_SHEET_OPTIONS) {
+        const metrics = computeCardPrintMetrics(tpl, perSheet);
+        // Le nombre effectif ne dépasse jamais ce que la hauteur A4 accueille
+        assert.ok(metrics.perSheet > 0);
+        assert.ok(metrics.rows >= 1);
+        assert.equal(
+          metrics.columns * metrics.rows >= metrics.perSheet,
+          true,
+          'La planche doit offrir au moins autant de cases que de cartes'
+        );
+
+        // En mode pliage, une paire recto/verso (2 × 85,6 mm) par rangée :
+        // on vérifie la largeur réellement occupée (recto + verso jointifs).
+        const visualColumns =
+          printMode === 'fold' ? metrics.columns * 2 : metrics.columns;
+        // Les cartes peuvent être réduites homothétiquement pour tenir sur la
+        // feuille : on mesure la taille réelle rendue.
+        const blockWidth =
+          visualColumns * metrics.cardWidthMm +
+          (metrics.columns - 1) * metrics.gapXMm;
+        const blockHeight =
+          metrics.rows * metrics.cardHeightMm +
+          (metrics.rows - 1) * metrics.gapYMm;
+        assert.ok(
+          blockWidth + metrics.paddingXMm * 2 <= metrics.sheetWidthMm + 0.01,
+          `Les ${perSheet} cartes (${printMode}) doivent tenir en largeur sur une A4`
+        );
+        assert.ok(
+          blockHeight + metrics.paddingYMm * 2 <= metrics.sheetHeightMm + 0.01,
+          `Les ${perSheet} cartes (${printMode}) doivent tenir en hauteur sur une A4`
+        );
+      }
+    }
+  });
+
+  it('garde une marge d’impression suffisante pour 5 cartes (pas de 5e carte perdue)', () => {
+    // Régression : avec 5 cartes, il ne restait que 0,48 mm au-delà du minimum
+    // garanti. L'arrondi au pixel du navigateur (et la zone non imprimable de
+    // l'imprimante) faisait basculer la 5e rangée sur une 2e page : la feuille
+    // semblait n'en contenir que 4.
+    for (const perSheet of [5, 6, 8, 10] as const) {
+      for (const printMode of ['fold', 'side'] as const) {
+        const tpl = mergeDocumentTemplate('carte', {
+          card: { printMode, perSheet },
+        } as never);
+        const m = computeCardPrintMetrics(tpl, perSheet);
+        const blockHeight =
+          m.rows * m.cardHeightMm + (m.rows - 1) * m.gapYMm;
+        const blockWidth =
+          (printMode === 'fold' ? 2 : 1) * m.columns * m.cardWidthMm +
+          (m.columns - 1) * m.gapXMm;
+        const marginY = (m.sheetHeightMm - blockHeight) / 2;
+        const marginX = (m.sheetWidthMm - blockWidth) / 2;
+
+        assert.ok(
+          marginY >= 6,
+          `Marge verticale insuffisante (${marginY.toFixed(2)} mm) pour ${perSheet} cartes en ${printMode}`
+        );
+        assert.ok(
+          marginX >= 2,
+          `Marge horizontale insuffisante (${marginX.toFixed(2)} mm) pour ${perSheet} cartes en ${printMode}`
+        );
+      }
+    }
+  });
+
+  it('migre un modèle resté sur l’ancien défaut de 4 cartes vers 5', () => {
+    // Régression : le défaut était 4 cartes/feuille. Un modèle déjà enregistré
+    // sur cette valeur restait bloqué à 4 après mise à jour, l'aperçu comme
+    // l'impression n'affichant que 4 cartes.
+    const legacy = { ...DEFAULT_DOCUMENT_TEMPLATES.carte.card, perSheet: 4 };
+    const migrated = migrateCardPrintDefaults(legacy);
+    assert.equal(migrated.perSheet, 5, 'un modèle non personnalisé passe à 5');
+    assert.equal(legacy.perSheet, 4, 'l’objet d’origine n’est pas muté');
+
+    // Toute personnalisation explicite est respectée, à l'identique.
+    const customized = [
+      { sizeToSheet: false },
+      { printMode: 'side' as const },
+      { sheetLayout: 'pair' as const },
+      { marginMm: 5 },
+      { cutLine: false },
+    ];
+    for (const patch of customized) {
+      const card = { ...DEFAULT_DOCUMENT_TEMPLATES.carte.card, perSheet: 4, ...patch };
+      assert.equal(
+        migrateCardPrintDefaults(card),
+        card,
+        `le réglage personnalisé ${JSON.stringify(patch)} ne doit pas être migré`
+      );
+    }
+
+    // Un modèle déjà à 5 (ou à une autre valeur) n'est pas touché.
+    for (const perSheet of [2, 5, 6, 10]) {
+      const card = { ...DEFAULT_DOCUMENT_TEMPLATES.carte.card, perSheet };
+      assert.equal(migrateCardPrintDefaults(card), card);
+    }
+  });
+
+  it('imprime 5 cartes par feuille A4 (recto/verso côte à côte)', () => {
+    const fold = mergeDocumentTemplate('carte', {
+      card: { printMode: 'fold', perSheet: 5 },
+    } as never);
+    const metrics = computeCardPrintMetrics(fold, 5);
+    assert.equal(metrics.perSheet, 5, '5 cartes par feuille');
+    assert.equal(metrics.rows, 5);
+
+    // Les cartes sont légèrement réduites (5 rangées ne tiennent pas en taille
+    // réelle), mais restent très lisibles et les proportions sont conservées.
+    assert.ok(metrics.scale < 1, 'Réduction nécessaire pour 5 rangées');
+    assert.ok(metrics.scale > 0.9, 'Réduction minime : cartes toujours lisibles');
+    assert.equal(
+      Math.round((metrics.cardWidthMm / metrics.cardHeightMm) * 100),
+      Math.round((CARD_MM.width / CARD_MM.height) * 100),
+      'Les proportions CR80 sont conservées'
+    );
+
+    // Le bloc tient entièrement dans la feuille avec une marge de sécurité
+    const blockWidth = 2 * metrics.cardWidthMm;
+    const blockHeight =
+      metrics.rows * metrics.cardHeightMm + (metrics.rows - 1) * metrics.gapYMm;
+    assert.ok(blockWidth + metrics.paddingXMm * 2 <= metrics.sheetWidthMm);
+    assert.ok(blockHeight + metrics.paddingYMm * 2 <= metrics.sheetHeightMm + 0.01);
+
+    // 5 cartes tiennent sur une seule feuille
+    const pages = buildCardPrintPages([1, 2, 3, 4, 5], 5, 'fold');
+    assert.equal(pages.length, 1);
+    assert.equal(pages[0].filter(Boolean).length, 10, '5 rectos + 5 versos');
+  });
+
+  it('remplit toutes les rangées disponibles en recto/verso côte à côte', () => {
+    // Régression : 2 cartes seulement par feuille alors que 4 à 5 rangées
+    // tiennent sur une A4 (feuille à moitié vide).
+    const fold = mergeDocumentTemplate('carte', {
+      card: { printMode: 'fold' },
+    } as never);
+    const metrics = computeCardPrintMetrics(fold, 4);
+    assert.equal(metrics.perSheet, 4, '4 rangées de 2 cartes jointives');
+    assert.equal(metrics.rows, 4);
+
+    // 4 cartes => une seule feuille contenant les 4 paires recto/verso
+    const pages = buildCardPrintPages([1, 2, 3, 4], 4, 'fold');
+    assert.equal(pages.length, 1);
+    assert.equal(pages[0].filter(Boolean).length, 8, '8 faces = 4 cartes');
+  });
+
+  it('respecte la marge d’impression demandée sans écraser le remplissage', () => {
+    const narrow = mergeDocumentTemplate('carte', {
+      card: { perSheet: 4, marginMm: 20 },
+    } as never);
+    const wide = mergeDocumentTemplate('carte', {
+      card: { perSheet: 4, marginMm: 0 },
+    } as never);
+    // La marge demandée ne dépasse jamais 20 mm…
+    assert.ok(computeCardPrintMetrics(narrow, 4).paddingXMm <= 20);
+    assert.ok(computeCardPrintMetrics(narrow, 4).paddingYMm <= 20);
+    // …et une marge nulle laisse le bloc se centrer sur la feuille
+    const centered = computeCardPrintMetrics(wide, 4);
+    assert.ok(centered.paddingXMm > 20, 'Bloc centré quand aucune marge n’est imposée');
+    assert.equal(computeCardPrintMetrics(narrow, 4).perSheet, 4);
+  });
+
+  it('rectos puis versos, versos en miroir pour l’impression recto/verso', () => {
+    const records = [1, 2, 3, 4];
+    const pages = buildCardPrintPages(records, 4, 'side');
+    // 4 cartes sur 4 cases → 1 page de rectos + 1 page de versos
+    assert.equal(pages.length, 2);
+    assert.ok(pages[0].every((slot) => slot?.side === 'front'));
+    assert.ok(pages[1].every((slot) => slot?.side === 'back'));
+    assert.deepEqual(
+      pages[0].map((slot) => slot?.record),
+      [1, 2, 3, 4]
+    );
+    // Le verso est mis en miroir : colonne de gauche ↔ colonne de droite
+    assert.deepEqual(
+      pages[1].map((slot) => slot?.record),
+      [2, 1, 4, 3]
+    );
+  });
+
+  it('ne décale pas les versos quand la dernière feuille est incomplète', () => {
+    const pages = buildCardPrintPages([1, 2, 3], 4, 'side');
+    assert.equal(pages.length, 2);
+    // Rangée 1 complète : miroir 2 / 1 — Rangée 2 incomplète : case vide / 3
+    assert.deepEqual(
+      pages[1].map((slot) => slot?.record ?? null),
+      [2, 1, null, 3]
+    );
+  });
+
+  it('recto et verso côte à côte quand la feuille est pliée en 2', () => {
+    // Avec 2 cartes par feuille (une colonne, deux rangées), les deux cartes
+    // pliées tiennent sur une même feuille : recto et verso toujours jointifs.
+    const single = buildCardPrintPages([7, 8], 2, 'fold');
+    assert.equal(single.length, 1);
+    assert.deepEqual(
+      single[0].map((slot) => `${slot?.record}:${slot?.side}`),
+      ['7:front', '7:back', '8:front', '8:back']
+    );
+    // Avec 4 cartes par feuille, deux cartes pliées par feuille.
+    const pages = buildCardPrintPages([7, 8], 4, 'fold');
+    assert.equal(pages.length, 1);
+    assert.deepEqual(
+      pages[0].map((slot) => `${slot?.record}:${slot?.side}`),
+      ['7:front', '7:back', '8:front', '8:back']
+    );
+  });
+
+  it('compte les feuilles A4 nécessaires', () => {
+    assert.equal(countCardSheets(0, carte), 0);
+    // Par défaut (recto/verso côte à côte) : 5 cartes tiennent sur une seule
+    // feuille, rectos et versos joints par rangée.
+    assert.equal(countCardSheets(4, carte), 1);
+    assert.equal(countCardSheets(5, carte), 1, '5 cartes sur une seule feuille');
+    assert.equal(countCardSheets(10, carte), 2, '5 + 5 cartes');
+    assert.equal(countCardSheets(11, carte), 3, '5 + 5 + 1 carte');
+    const pair = mergeDocumentTemplate('carte', {
+      card: { sheetLayout: 'pair' },
+    } as never);
+    assert.equal(countCardSheets(5, pair), 5);
+  });
+
+  it('imprime plusieurs exemplaires du même certificat (impression multiple)', () => {
+    const one = buildCertificatePrintSheets([1]);
+    assert.equal(one.length, 1);
+    assert.equal(one[0].length, 1);
+
+    const duplicated = buildCertificatePrintSheets([1, 2], true);
+    assert.equal(duplicated.length, 2);
+    assert.deepEqual(duplicated[0], [1, 1]);
+    assert.deepEqual(duplicated[1], [2, 2]);
+
+    // Un seul destinataire avec duplication = 2 exemplaires sur une feuille A4
+    const tplDuplicate = mergeDocumentTemplate('certificat', {
+      print: { duplicateSame: true },
+    } as never);
+    assert.equal(computeCertificatePrintLayout(tplDuplicate, 1).perSheet, 2);
+    assert.equal(computeCertificatePrintLayout(DEFAULT_DOCUMENT_TEMPLATES.certificat, 1).perSheet, 1);
+  });
+
+  it('normalise le nombre de cartes par feuille', () => {
+    assert.equal(clampCardPerSheet(4), 4);
+    assert.equal(clampCardPerSheet(999), 4);
+    assert.equal(clampCardPerSheet(undefined), 4);
+    assert.equal(clampCardPerSheet(8), 8);
+  });
+});
 
 describe('Impression des cartes & choix de la fiche à conserver', () => {
   it('imprime recto/verso côte à côte par défaut (feuille pliée en 2)', () => {
@@ -1769,6 +2039,66 @@ describe('Masque CIN 509 132 011 877, homonyme épuré et alternative double fil
   });
 });
 
+describe('Cohérence des dépendances et du lockfile', () => {
+  const root = process.cwd();
+  const pkg = JSON.parse(
+    fs.readFileSync(path.join(root, 'package.json'), 'utf8')
+  ) as {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+
+  it('ne versionne aucun bun.lock (builder Cloudflare)', () => {
+    // Cloudflare Workers Builds installe avec `bun install --frozen-lockfile`.
+    // Un bun.lock versionné, même synchronisé, casse le déploiement dès que le
+    // builder en restaure une version obsolète (cache de dépendances ou
+    // branche de fonctionnalité) : « lockfile had changes, but lockfile is
+    // frozen ». Sans bun.lock, bun résout les dépendances normalement.
+    assert.equal(
+      fs.existsSync(path.join(root, 'bun.lock')),
+      false,
+      'bun.lock ne doit pas être présent dans le dépôt'
+    );
+    assert.equal(
+      fs.existsSync(path.join(root, 'bun.lockb')),
+      false,
+      'bun.lockb ne doit pas être présent dans le dépôt'
+    );
+    const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+    assert.match(
+      gitignore,
+      /^bun\.lockb?$/m,
+      'bun.lock doit être ignoré par git pour ne pas être recommité'
+    );
+  });
+
+  it('conserve package-lock.json synchronisé avec package.json', () => {
+    const lock = JSON.parse(
+      fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')
+    ) as {
+      packages?: Record<
+        string,
+        {
+          dependencies?: Record<string, string>;
+          devDependencies?: Record<string, string>;
+        }
+      >;
+    };
+    const workspace = lock.packages?.[''];
+    assert.ok(workspace, 'package-lock.json doit décrire le workspace racine');
+    assert.deepEqual(
+      workspace?.dependencies ?? {},
+      pkg.dependencies ?? {},
+      'dependencies de package.json et package-lock.json doivent être identiques'
+    );
+    assert.deepEqual(
+      workspace?.devDependencies ?? {},
+      pkg.devDependencies ?? {},
+      'devDependencies de package.json et package-lock.json doivent être identiques'
+    );
+  });
+});
+
 describe('Carte étudiant (QR Page 2 uniquement) et résolution d’assets WAMP', () => {
   it('place par défaut le QR code de la carte sur le verso (Page 2) uniquement', () => {
     assert.equal(DEFAULT_DOCUMENT_TEMPLATES.carte.card.qrPlacement, 'back');
@@ -1791,6 +2121,62 @@ describe('Carte étudiant (QR Page 2 uniquement) et résolution d’assets WAMP'
   });
 });
 
+describe('Paquet de déploiement WAMP', () => {
+  const root = process.cwd();
+  const deploy = path.join(root, 'deploy', 'wamp');
 
+  it('fournit le schéma, l’API et le guide', () => {
+    for (const file of [
+      'schema.sql',
+      'apache-vhost.conf',
+      'GUIDE-DEPLOIEMENT.md',
+      path.join('api', 'index.php'),
+      path.join('api', 'config.example.php'),
+      path.join('api', '.htaccess'),
+      path.join('scripts', 'backup.bat'),
+      path.join('scripts', 'verifier-restauration.sql'),
+    ]) {
+      assert.equal(
+        fs.existsSync(path.join(deploy, file)),
+        true,
+        `fichier de déploiement manquant : ${file}`
+      );
+    }
+  });
 
+  it('stocke les photos en MEDIUMBLOB, jamais en TEXT ni base64', () => {
+    // On analyse uniquement les instructions SQL, pas les commentaires
+    // d'explication (qui mentionnent légitimement « base64 » et « TEXT »).
+    const schema = fs
+      .readFileSync(path.join(deploy, 'schema.sql'), 'utf8')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('--'))
+      .join('\n');
 
+    assert.match(schema, /data\s+MEDIUMBLOB\s+NOT NULL/);
+    // Une photo en TEXT casserait silencieusement à 65 535 octets.
+    assert.doesNotMatch(
+      schema,
+      /data\s+(TINY|MEDIUM|LONG)?TEXT/i,
+      'la colonne photo ne doit pas être un type TEXT'
+    );
+    // Le base64 est un format d'échange, pas de stockage : on retire les
+    // COMMENT (qui documentent justement cette règle) avant de vérifier.
+    const withoutComments = schema.replace(/COMMENT\s+'(?:[^']|'')*'/gi, '');
+    assert.doesNotMatch(
+      withoutComments,
+      /base64/i,
+      'aucune donnée base64 ne doit être stockée en base'
+    );
+  });
+
+  it('ne versionne jamais la configuration contenant les identifiants', () => {
+    const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+    assert.match(gitignore, /^deploy\/wamp\/api\/config\.php$/m);
+    assert.equal(
+      fs.existsSync(path.join(deploy, 'api', 'config.php')),
+      false,
+      'config.php (identifiants) ne doit pas être dans le dépôt'
+    );
+  });
+});

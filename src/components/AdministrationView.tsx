@@ -61,6 +61,7 @@ import {
 } from './CertificateTemplateEditor';
 import { PageElementToolbar } from './PageElementToolbar';
 import { StudentCardDocument } from './StudentCardDocument';
+import { StudentCardPreview } from './StudentCardPreview';
 import { StudentCardPrintSheets } from './StudentCardPrintSheets';
 
 const BODY_TO_TOOLBAR_FONT: Record<BodyFontFamily, string> = {
@@ -1283,23 +1284,50 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
 
         {/* Espace principal : Inspecteur 440px + Aperçu interactif */}
         <div className="grid grid-cols-1 xl:grid-cols-[440px_minmax(0,1fr)] gap-5 items-start">
-          {/* Panneau de réglages */}
-          <div className={`${mobilePane === 'editor' ? 'block' : 'hidden xl:block'} min-w-0`}>
-            <CertificateTemplateEditor
-              kind={kind}
-              tab={inspectorTab}
-              onChangeTab={setInspectorTab}
-              template={template}
-              sample={sample}
-              patch={patch}
-              patchSection={patchSection}
-              replaceTemplate={replaceTemplate}
-              selectedHeaderLineId={selectedHeaderLineId}
-              onSelectHeaderLine={(lineId) => {
-                setPageSelection(lineId ? { kind: 'headerLine', id: lineId } : null);
-                if (lineId) setActiveZone('header');
-              }}
-            />
+          {/* Panneau de réglages : aperçu de la carte en haut, réglages défilants en dessous */}
+          <div
+            className={`${
+              mobilePane === 'editor' ? 'block' : 'hidden xl:block'
+            } min-w-0 xl:sticky xl:top-4 space-y-3 xl:max-h-[calc(100dvh-2rem)] xl:flex xl:flex-col`}
+          >
+            {kind === 'carte' && (
+              <div className="shrink-0 rounded-lg border border-slate-200 bg-white p-2.5">
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                  <CreditCard className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  Aperçu de la carte
+                  <span className="font-normal text-slate-500">· temps réel</span>
+                </div>
+                <div className="rounded bg-slate-100/80 p-2">
+                  <StudentCardPreview
+                    record={sample}
+                    template={template}
+                    showBack={showBack}
+                    maxHeightPx={180}
+                  />
+                </div>
+                <p className="mt-1.5 text-[10px] text-slate-500">
+                  {showBack ? 'Recto & verso' : 'Recto'} · CR80 85,6 × 54 mm
+                </p>
+              </div>
+            )}
+
+            <div className="min-w-0 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
+              <CertificateTemplateEditor
+                kind={kind}
+                tab={inspectorTab}
+                onChangeTab={setInspectorTab}
+                template={template}
+                sample={sample}
+                patch={patch}
+                patchSection={patchSection}
+                replaceTemplate={replaceTemplate}
+                selectedHeaderLineId={selectedHeaderLineId}
+                onSelectHeaderLine={(lineId) => {
+                  setPageSelection(lineId ? { kind: 'headerLine', id: lineId } : null);
+                  if (lineId) setActiveZone('header');
+                }}
+              />
+            </div>
           </div>
 
           {/* Aperçu interactif en direct */}
@@ -1598,18 +1626,38 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                     )
                   ) : showPrintSheets ? (
                     <StudentCardPrintSheets
-                      records={[sample]}
+                      records={
+                        allEnriched.length >= 2
+                          ? [
+                              sample,
+                              ...allEnriched
+                                .filter(
+                                  (r) => r.idInscription !== sample.idInscription
+                                )
+                                .slice(0, 9),
+                            ]
+                          : [sample]
+                      }
                       template={template}
+                      fillSheet
                     />
-                  ) : (
+                  ) : interactivePreview ? (
                     <StudentCardDocument
                       record={sample}
                       template={template}
                       side={showBack ? 'both' : 'front'}
-                      onSelectZone={
-                        interactivePreview ? handleZoneSelect : undefined
-                      }
-                      activeZone={interactivePreview ? activeZone : null}
+                      onSelectZone={handleZoneSelect}
+                      activeZone={activeZone}
+                    />
+                  ) : (
+                    // Aperçu non interactif : rendu responsive, recto et verso
+                    // côte à côte, qui tient dans la largeur d'un mobile
+                    // (la carte seule mesure 171,2 mm, soit ~647 px).
+                    <StudentCardPreview
+                      record={sample}
+                      template={template}
+                      showBack={showBack}
+                      maxHeightPx={320}
                     />
                   )}
                 </div>

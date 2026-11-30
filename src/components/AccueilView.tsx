@@ -494,7 +494,7 @@ export function AccueilView({
   const handlePrintSelectedCards = async () => {
     if (selectedRows.length === 0) return;
     const jobId = ++printJobIdRef.current;
-    const targets = selectedRows.slice(0, 100);
+    const targets = selectedRows.slice(0, 200);
     const total = targets.length;
 
     setPrintLoading({
@@ -872,6 +872,11 @@ export function AccueilView({
               <span className="font-semibold tabular-nums">
                 {selectedRows.length} inscription(s) sélectionnée(s)
               </span>
+              <span className="hidden sm:inline text-[11px] text-blue-700/80">
+                Cartes : {docTemplates.carte.card.sheetLayout === 'pair'
+                  ? '1 carte par feuille A4'
+                  : `${docTemplates.carte.card.perSheet} cartes par feuille A4`}
+              </span>
               {selectedRows.length < filteredRows.length && (
                 <button
                   type="button"
@@ -902,11 +907,11 @@ export function AccueilView({
               <button
                 type="button"
                 onClick={handlePrintSelectedCards}
-                title="Imprimer les cartes étudiantes (recto / verso)"
+                title="Imprimer les cartes étudiantes (plusieurs cartes par feuille A4, recto / verso)"
                 className="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 inline-flex items-center gap-1.5"
               >
                 <CreditCard className="w-3.5 h-3.5" />
-                Cartes ({Math.min(selectedRows.length, 100)})
+                Cartes ({Math.min(selectedRows.length, 200)})
               </button>
               <button
                 type="button"

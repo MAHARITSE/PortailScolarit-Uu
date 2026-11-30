@@ -20,6 +20,11 @@ interface StudentCardDocumentProps {
   /** Mode interactif du studio : clic sur une zone pour l'inspecter */
   onSelectZone?: (zone: DocumentZoneTarget) => void;
   activeZone?: DocumentZoneTarget | null;
+  /**
+   * Facteur d'échelle appliqué à la carte (1 = taille réelle CR80).
+   * Utilisé pour faire tenir plusieurs cartes sur une même feuille A4.
+   */
+  scale?: number;
 }
 
 const FONT_CLASS: Record<DocumentTemplate['appearance']['fontFamily'], string> = {
@@ -38,6 +43,7 @@ export function StudentCardDocument({
   side = 'front',
   onSelectZone,
   activeZone,
+  scale = 1,
 }: StudentCardDocumentProps) {
   const tpl = template ?? DEFAULT_DOCUMENT_TEMPLATES.carte;
   const { header, texts, appearance, card, blocks } = tpl;
@@ -74,9 +80,20 @@ export function StudentCardDocument({
   const cardBase =
     'text-slate-900 overflow-hidden shadow-sm print:shadow-none relative flex flex-col';
   const radius = card.rounded ? 'rounded-[3mm]' : 'rounded-none';
+  // Réduction homothétique (`transform: scale`) : la mise en page interne reste
+  // identique (aucun débordement, aucun texte tronqué) et la carte occupe
+  // `85,6 mm × scale` dans la feuille. Le conteneur (`.card-cell`) est
+  // dimensionné à la taille réduite pour que la pagination reste exacte.
+  const scaled = scale !== 1;
   const cardStyle = {
     width: '85.6mm',
     height: '54mm',
+    ...(scaled
+      ? {
+          transform: `scale(${scale})`,
+          transformOrigin: 'top left',
+        }
+      : {}),
     backgroundColor: layout.backgroundColor || '#ffffff',
     border: `${Math.max(0.3, (layout.borderWidthPx ?? 1) * 0.4)}mm solid ${appearance.accentColor}`,
     color: appearance.textColor,

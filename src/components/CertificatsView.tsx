@@ -3,6 +3,7 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
   FileBadge,
   Pencil,
   Printer,
@@ -36,6 +37,8 @@ import {
 } from '../types/scolarite';
 import { CertificateDocument } from './CertificateDocument';
 import { CertificatePrintSheets } from './CertificatePrintSheets';
+import { StudentCardPrintSheets } from './StudentCardPrintSheets';
+import { computeCardPrintMetrics } from '../services/cardPrintLayout';
 import { LoadingWaitModal, nextAnimationFrame } from './LoadingWaitModal';
 import { ResponsiveDocumentFrame } from './ResponsiveDocumentFrame';
 import { StudentInscriptionModal } from './StudentInscriptionModal';
@@ -73,6 +76,10 @@ export function CertificatsView({
     null
   );
   const [printTargets, setPrintTargets] = useState<EnrichedInscription[]>([]);
+  /** Cartes étudiantes en attente d'impression (planches A4 multiples) */
+  const [cardPrintTargets, setCardPrintTargets] = useState<EnrichedInscription[]>(
+    []
+  );
   const [printLoading, setPrintLoading] = useState<{
     message: string;
     processed?: number;
@@ -87,6 +94,7 @@ export function CertificatsView({
   // Modèle de document défini dans la page Administration
   const [docTemplates] = useState(() => loadDocumentTemplates());
   const template = docTemplates.certificat;
+  const cardTemplate = docTemplates.carte;
 
   const [showSettings, setShowSettings] = useState(false);
 
@@ -231,6 +239,64 @@ export function CertificatsView({
     printJobIdRef.current++;
     setPrintLoading(null);
     setPrintTargets([]);
+    setCardPrintTargets([]);
+  };
+
+  /**
+   * Impression des cartes étudiantes depuis l'onglet Certificats :
+   * plusieurs cartes par feuille A4 (recto/verso selon le modèle « Carte »),
+   * avec montage progressif pour ne jamais figer le navigateur.
+   */
+  const triggerCardPrint = async (targets: EnrichedInscription[]) => {
+    if (targets.length === 0) return;
+    const jobId = ++printJobIdRef.current;
+    const limited = targets.slice(0, 200);
+    const total = limited.length;
+
+    setPrintLoading({
+      message:
+        total > 1
+          ? `Chargement de l'état pour ${total.toLocaleString('fr-FR')} cartes...`
+          : "Chargement de l'état d'impression...",
+      processed: total > 1 ? 0 : undefined,
+      total: total > 1 ? total : undefined,
+    });
+    setPrintTargets([]);
+    setCardPrintTargets([]);
+
+    // Laisse le navigateur afficher « Veuillez patienter... »
+    await nextAnimationFrame();
+    if (printJobIdRef.current !== jobId) return;
+
+    const RENDER_BATCH = 20;
+    if (limited.length <= RENDER_BATCH) {
+      setCardPrintTargets(limited);
+      await nextAnimationFrame();
+      await nextAnimationFrame();
+    } else {
+      for (
+        let end = RENDER_BATCH;
+        end < limited.length + RENDER_BATCH;
+        end += RENDER_BATCH
+      ) {
+        if (printJobIdRef.current !== jobId) return;
+        const clampedEnd = Math.min(end, limited.length);
+        setCardPrintTargets(limited.slice(0, clampedEnd));
+        setPrintLoading({
+          message: "Préparation des cartes d'étudiant pour l'impression...",
+          processed: clampedEnd,
+          total,
+        });
+        await nextAnimationFrame();
+      }
+      await nextAnimationFrame();
+    }
+
+    if (printJobIdRef.current !== jobId) return;
+    setPrintLoading(null);
+    await nextAnimationFrame();
+    if (printJobIdRef.current !== jobId) return;
+    window.print();
   };
 
   const triggerPrint = async (targets: EnrichedInscription[]) => {
@@ -247,6 +313,7 @@ export function CertificatsView({
       total: total > 1 ? total : undefined,
     });
     setPrintTargets([]);
+    setCardPrintTargets([]);
 
     // Laisse le navigateur afficher « Veuillez patienter... » avant tout traitement lourd
     await nextAnimationFrame();
@@ -390,6 +457,18 @@ export function CertificatsView({
                 </button>
               )}
 
+              {selectedRows.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => triggerCardPrint(selectedRows)}
+                  title="Imprimer les cartes d'étudiant des inscriptions sélectionnées (plusieurs cartes par feuille A4)"
+                  className="px-3 sm:px-3.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 inline-flex items-center gap-1.5"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  Cartes ({selectedRows.length})
+                </button>
+              )}
+
               <button
                 type="button"
                 disabled={filtered.length === 0}
@@ -399,10 +478,28 @@ export function CertificatsView({
                 <Printer className="w-4 h-4" />
                 Tout imprimer ({filtered.length})
               </button>
+
+              <button
+                type="button"
+                disabled={filtered.length === 0}
+                onClick={() => triggerCardPrint(filtered)}
+                title="Imprimer toutes les cartes d'étudiant de la sélection courante"
+                className="flex-1 sm:flex-none justify-center px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <CreditCard className="w-4 h-4" />
+                Toutes les cartes ({filtered.length})
+              </button>
             </div>
           </div>
 
           {/* Impression : automatique — 1 destinataire = 1 par A4 · plusieurs = 2 par A4 */}
+          <p className="text-[11px] text-slate-500">
+            <span className="font-medium text-slate-700">Cartes d&apos;étudiant :</span>{' '}
+            {cardTemplate.card.sheetLayout === 'pair'
+              ? '1 carte par feuille A4 (recto / verso côte à côte).'
+              : `${computeCardPrintMetrics(cardTemplate).perSheet} cartes par feuille A4, recto / verso, avec lignes de découpe.`}{' '}
+            Format modifiable dans <span className="font-medium text-slate-700">Administration · Modèles</span>.
+          </p>
 
           {/* Certificate Settings Panel */}
           {showSettings && (
@@ -644,6 +741,15 @@ export function CertificatsView({
                         <Printer className="w-3.5 h-3.5" />
                         Imprimer
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => triggerCardPrint([item])}
+                        title="Imprimer la carte d'étudiant"
+                        className="px-2.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-md inline-flex items-center gap-1"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        Carte
+                      </button>
                     </div>
                   </div>
                 );
@@ -756,6 +862,15 @@ export function CertificatsView({
                             >
                               <Printer className="w-3.5 h-3.5" />
                               Imprimer
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => triggerCardPrint([item])}
+                              title="Imprimer la carte d'étudiant (recto / verso)"
+                              className="px-2.5 py-1 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded inline-flex items-center gap-1"
+                            >
+                              <CreditCard className="w-3.5 h-3.5" />
+                              Carte
                             </button>
                           </div>
                         </td>
@@ -954,12 +1069,22 @@ export function CertificatsView({
       )}
 
       {/* Batch Print Container — 1 ou 2 certificats par feuille A4 */}
-      {!previewItem && printTargets.length > 0 && (
+      {!previewItem && cardPrintTargets.length === 0 && printTargets.length > 0 && (
         <div className="hidden print:block print:mt-0">
           <CertificatePrintSheets
             records={printTargets}
             template={template}
             settings={settings}
+          />
+        </div>
+      )}
+
+      {/* Impression des cartes d'étudiant — plusieurs cartes par feuille A4 */}
+      {!previewItem && cardPrintTargets.length > 0 && (
+        <div className="hidden print:block print:mt-0">
+          <StudentCardPrintSheets
+            records={cardPrintTargets}
+            template={cardTemplate}
           />
         </div>
       )}
