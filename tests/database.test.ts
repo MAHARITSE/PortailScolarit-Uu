@@ -43,6 +43,7 @@ import {
   calculateAge,
   compareNiveauKeys,
   commitExcelImport,
+  createEmptyDatabase,
   computeDashboardStats,
   createAcademicYear,
   createHomonymFormDefaults,
@@ -71,6 +72,7 @@ import {
   getVisibleDocumentRows,
   getWorkbookSheetNames,
   importDatabaseJson,
+  importDatabaseSql,
   isDoubleFiliereInscription,
   inspectExcelHeaders,
   isEmptyDocumentValue,
@@ -87,6 +89,7 @@ import {
   normalizePhone,
   normalizeSex,
   searchStudentsForAssistedEntry,
+  serializeDatabaseToSql,
   parseDateToISO,
   parseExcelWorkbook,
   sortAnneesDesc,
@@ -96,6 +99,7 @@ import {
   updateStudentPhoto,
   verifyCertificateQuery,
 } from '../src/services/database';
+import type { ScolariteDatabase } from '../src/types/scolarite';
 
 describe('Normalisation & Formatage', () => {
   it('normalise correctement les codes sexe (G/g/M -> M, f/F -> F, D -> Autre)', () => {
@@ -2499,6 +2503,143 @@ describe('Validation « Nouvelle inscription » (champs obligatoires)', () => {
       assert.deepEqual(res.missingKeys, [key]);
       assert.equal(res.missingLabels.length, 1);
     }
+  });
+});
+
+describe('Sauvegarde & Restauration SQL (WAMP / MySQL 8)', () => {
+  it('exporte puis restaure sans perte l’intégralité de la base initiale (727 étudiants)', () => {
+    const db = getSeedDatabase();
+    const sql = serializeDatabaseToSql(db, {
+      generatedAt: new Date('2026-11-30T08:00:00Z'),
+    });
+
+    assert.match(sql, /CREATE DATABASE IF NOT EXISTS `portail_scolarite`/);
+    assert.match(sql, /USE `portail_scolarite`;/);
+    assert.match(sql, /`data`\s+MEDIUMBLOB\s+NOT NULL/);
+    assert.match(sql, /UNIQUE KEY `uq_inscription_filiere`/);
+    assert.match(sql, /SET FOREIGN_KEY_CHECKS = 0;/);
+    assert.match(sql, /SET FOREIGN_KEY_CHECKS = 1;/);
+
+    const ddlAndInserts = sql
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('--'))
+      .join('\n')
+      .replace(/INSERT IGNORE INTO `schema_version`[\s\S]*?;/gi, '');
+    assert.doesNotMatch(ddlAndInserts, /\bnumero_certificat\b/i);
+    assert.doesNotMatch(ddlAndInserts, /\bdate_delivrance\b/i);
+    assert.doesNotMatch(ddlAndInserts, /\bcertificate_token\b/i);
+
+    const restored = importDatabaseSql(sql);
+    assert.deepEqual(restored, db);
+  });
+
+  it('préserve les caractères spéciaux, dates nulles, customValues et photos binaires MEDIUMBLOB (0x...)', () => {
+    const sampleBytes = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+    const photoDataUrl = `data:image/jpeg;base64,${Buffer.from(sampleBytes).toString('base64')}`;
+
+    const db: ScolariteDatabase = {
+      annees: [{ id: 1, annee: '2025-2026' }],
+      facultes: [
+        { id: 1, faculte: "Faculté des Lettres & Sciences d'Aujourd'hui", logo: '/assets/logo-uu.jpg' },
+      ],
+      domaines: [{ id: 1, domaine: 'Arts, Lettres & Sciences Humaines', idFaculte: 1 }],
+      mentions: [{ id: 1, mention: "Droit & Sciences Politiques (Option 'A')", idDomaine: 1 }],
+      niveaux: [{ id: 1, niveau: 'L1', grade: 'Licence' }],
+      parcours: [{ id: 2, parcours: 'Parcours Droit Public; Interne', idMention: 1, idNiveau: 1 }],
+      etudiants: [
+        {
+          id: 10,
+          nom: "D'ALMEIDA",
+          prenom: 'Jean-Luc \\ "Test"',
+          dateNaissance: '2003-04-15',
+          lieuNaissance: "Toliara (Sud-Ouest); Lot II\nLigne 2",
+          sexe: 'M',
+          telephone: '034 12 345 67',
+          adresse: "Quartier d'Andaboly",
+          email: 'jean@univ-toliara.mg',
+          numeroCin: '501 011 012 345',
+          dateCin: '',
+          lieuDelivrance: '',
+          nationalite: 'MALAGASY',
+          nomPere: "RABE d'Anosy",
+          nomMere: 'RASOA Marie',
+          photo: photoDataUrl,
+        },
+      ],
+      inscriptions: [
+        {
+          id: 20,
+          idEtudiant: 10,
+          idNiveau: 1,
+          idAnnee: 1,
+          idMention: 1,
+          idParcours: 2,
+          numInscription: '250010',
+          numInscriptionPedagogique: 'PED-2025-10',
+          reference: 'REF-10',
+          customValues: { bourse: "Oui (n° 12; 'national')" },
+        },
+        {
+          id: 21,
+          idEtudiant: 10,
+          idNiveau: 1,
+          idAnnee: 1,
+          idMention: 1,
+          idParcours: null,
+          numInscription: '250011',
+          reference: 'REF-11',
+        },
+      ],
+    };
+
+    const sql = serializeDatabaseToSql(db);
+    assert.match(sql, /0xFFD8FFE000104A464946/);
+    assert.doesNotMatch(sql, /data:image\/jpeg;base64/);
+
+    const restored = importDatabaseSql(sql);
+    assert.deepEqual(restored, db);
+  });
+
+  it('importe un dump mysqldump / phpMyAdmin (sans liste de colonnes, commentaires, X hex et FROM_BASE64)', () => {
+    const rawBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const hex = Buffer.from(rawBytes).toString('hex').toUpperCase();
+    const expectedPhoto = `data:image/png;base64,${Buffer.from(rawBytes).toString('base64')}`;
+
+    const dump = `
+-- phpMyAdmin SQL Dump
+# Commentaire hash MySQL
+/*!40101 SET NAMES utf8mb4 */;
+INSERT INTO \`portail_scolarite\`.\`annee_universitaire\` VALUES (1,'2025-2026');
+INSERT INTO \`faculte\` VALUES (1,'DEGS','/assets/logo-uu.jpg');
+INSERT INTO \`domaine\` VALUES (1,'Sciences de la Société',1);
+INSERT INTO \`mention\` VALUES (1,'Économie',1);
+INSERT INTO \`niveau\` VALUES (1,'L1','Licence');
+INSERT INTO \`etudiant\` VALUES (7,'RAKOTO','Hery''s','2004-01-20','Toliara','M','034 00 000 01','Toliara','hery@example.mg','',NULL,'','MALAGASY','','RASOA','2026-11-30 08:00:00','2026-11-30 08:00:00');
+INSERT INTO \`student_photo\` VALUES (7, X'${hex}', 'image/png', 100, 100, 8, '2026-11-30 08:00:00');
+INSERT INTO \`inscription\` VALUES (99,7,1,1,1,NULL,'250099','PED-99','REF-99',NULL,'2026-11-30 08:00:00','2026-11-30 08:00:00');
+`;
+
+    const restored = importDatabaseSql(dump);
+    assert.equal(restored.annees.length, 1);
+    assert.equal(restored.etudiants.length, 1);
+    assert.equal(restored.etudiants[0].prenom, "Hery's");
+    assert.equal(restored.etudiants[0].dateCin, '');
+    assert.equal(restored.etudiants[0].photo, expectedPhoto);
+    assert.equal(restored.inscriptions.length, 1);
+    assert.equal(restored.inscriptions[0].idParcours, null);
+    assert.equal(restored.inscriptions[0].numInscription, '250099');
+  });
+
+  it('accepte une sauvegarde SQL vide valide et rejette un fichier non reconnu', () => {
+    const emptySql = serializeDatabaseToSql(createEmptyDatabase());
+    const restored = importDatabaseSql(emptySql);
+    assert.deepEqual(restored, createEmptyDatabase());
+
+    assert.throws(() => importDatabaseSql(''), /vide/i);
+    assert.throws(
+      () => importDatabaseSql('SELECT 1; INSERT INTO autre_table VALUES (1);'),
+      /invalide/i
+    );
   });
 });
 

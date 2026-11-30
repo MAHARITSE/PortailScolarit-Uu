@@ -197,29 +197,27 @@ Doit renvoyer un JSON avec `annees`, `etudiants`, `inscriptions` (vides au débu
 
 Les données actuelles sont dans le navigateur. Deux étapes :
 
-1. **Exporter** depuis l'application : onglet *Sauvegarde* → télécharger le
-   fichier `Sauvegarde_Scolarite_Uu_*.json`.
+1. **Exporter** depuis l'application : onglet *Sauvegarde & Purge* → télécharger
+   le fichier `Sauvegarde_Scolarite_Uu_*.sql`.
 
-2. **Importer** côté serveur, avec le script fourni :
+2. **Importer** directement dans MySQL / WAMP :
+
+   - **Option A — phpMyAdmin** : ouvrir `http://localhost/phpmyadmin` → onglet
+     **Importer** → choisir `Sauvegarde_Scolarite_Uu_2026-11-30.sql` → **Exécuter**.
+   - **Option B — ligne de commande** :
 
 ```bat
-curl -X POST http://portail-scolarite.local/api/import ^
-     -H "Content-Type: application/json" ^
-     --data-binary "@Sauvegarde_Scolarite_Uu_2026-11-29.json"
+cd C:\wamp64\bin\mysql\mysql8.4.0\bin
+mysql -u root -p < C:\chemin\vers\Sauvegarde_Scolarite_Uu_2026-11-30.sql
 ```
 
-Réponse attendue :
-
-```json
-{"ok":true,"etudiants":812,"inscriptions":1503,"photos":790}
-```
-
-**Le script décode automatiquement les photos** : chaque `data:image/jpeg;base64,…`
-est converti en octets bruts et stocké dans `student_photo.data` (`MEDIUMBLOB`).
-L'import est transactionnel : en cas d'erreur, tout est annulé.
+Le fichier `.sql` contient le schéma complet (`CREATE TABLE IF NOT EXISTS`),
+les 8 tables relationnelles et les photos d'identité encodées en octets bruts
+(`0x...` vers `student_photo.data` en `MEDIUMBLOB`). Il peut aussi être
+réimporté à tout moment dans le portail depuis l'onglet *Sauvegarde & Purge*.
 
 > Faites l'export **avant** de basculer les utilisateurs sur la nouvelle version,
-> et conservez le fichier JSON comme archive.
+> et conservez le fichier SQL comme archive.
 
 ---
 

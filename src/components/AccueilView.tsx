@@ -11,16 +11,22 @@ import {
   FileCheck2,
   FileSpreadsheet,
   Layers,
+  LayoutTemplate,
   Pencil,
   Plus,
   Printer,
+  QrCode,
   RefreshCw,
   RotateCcw,
   Search,
+  Settings2,
+  ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
+import { computeCardPrintMetrics } from '../services/cardPrintLayout';
 import {
   buildDoubleFiliereCountMap,
   buildNiveauFilterOptions,
@@ -33,8 +39,14 @@ import {
   loadCertificateSettings,
   loadDocumentTemplates,
   normalizeNiveauKey,
+  saveCertificateSettings,
+  verifyCertificateQuery,
 } from '../services/database';
-import { EnrichedInscription, ScolariteDatabase } from '../types/scolarite';
+import {
+  CertificateSettings,
+  EnrichedInscription,
+  ScolariteDatabase,
+} from '../types/scolarite';
 import { BatchReinscriptionModal } from './BatchReinscriptionModal';
 import { CertificateDocument } from './CertificateDocument';
 import { CertificatePrintSheets } from './CertificatePrintSheets';
@@ -49,9 +61,13 @@ interface AccueilViewProps {
   /** Année universitaire de travail (une seule à la fois) */
   anneeActive: string;
   onUpdateDb: (nextDb: ScolariteDatabase, toastMessage?: string) => void;
+  /** Ouvre la page Administration · Modèles de documents */
+  onOpenTemplates?: () => void;
   initialQuickFilter?: QuickFilterMode;
   onClearInitialFilter?: () => void;
 }
+
+const CERT_CHUNK_SIZE = 150;
 
 export type QuickFilterMode =
   | 'all'
@@ -76,6 +92,7 @@ export function AccueilView({
   db,
   anneeActive,
   onUpdateDb,
+  onOpenTemplates,
   initialQuickFilter = 'all',
   onClearInitialFilter,
 }: AccueilViewProps) {
@@ -115,6 +132,25 @@ export function AccueilView({
   const [deleteTarget, setDeleteTarget] = useState<EnrichedInscription | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState<boolean>(false);
 
+  // Options d'édition des certificats (date affichée) & vérificateur QR
+  const [certSettings, setCertSettings] = useState<CertificateSettings>(() => ({
+    ...loadCertificateSettings(),
+    signatoryTitle: '',
+    signatoryName: '',
+    showFiliation: true,
+  }));
+  const [showCertOptions, setShowCertOptions] = useState<boolean>(false);
+  const [showVerifier, setShowVerifier] = useState<boolean>(false);
+  const [verifyInput, setVerifyInput] = useState<string>('');
+
+  const updateCertSettings = (patch: Partial<CertificateSettings>) => {
+    setCertSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveCertificateSettings(next);
+      return next;
+    });
+  };
+
   useEffect(() => {
     if (initialQuickFilter && initialQuickFilter !== 'all') {
       setQuickFilter(initialQuickFilter);
@@ -127,25 +163,30 @@ export function AccueilView({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !modalOpen) {
         if (certificateRow) setCertificateRow(null);
+        else if (showVerifier) setShowVerifier(false);
         else if (deleteTarget) setDeleteTarget(null);
         else if (bulkDeleteOpen) setBulkDeleteOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [certificateRow, deleteTarget, bulkDeleteOpen, modalOpen]);
+  }, [certificateRow, showVerifier, deleteTarget, bulkDeleteOpen, modalOpen]);
 
   useEffect(() => {
     const onAfterPrint = () => {
       setBatchCardPrint(false);
+      setBatchPrintActive(false);
     };
     window.addEventListener('afterprint', onAfterPrint);
     return () => window.removeEventListener('afterprint', onAfterPrint);
   }, []);
 
-  const certSettings = useMemo(() => loadCertificateSettings(), []);
   const docTemplates = useMemo(() => loadDocumentTemplates(), []);
   const allEnriched = useMemo(() => enrichInscriptions(db), [db]);
+  const verifyResults = useMemo(() => {
+    if (!verifyInput.trim()) return null;
+    return verifyCertificateQuery(db, verifyInput);
+  }, [db, verifyInput]);
 
   // Une seule année universitaire de travail : celle choisie dans l'en-tête
   const effectiveAnnee = anneeActive;
@@ -426,10 +467,10 @@ export function AccueilView({
     setBatchCardRecords([]);
   };
 
-  const handlePrintSelectedCertificates = async () => {
-    if (selectedRows.length === 0) return;
+  const handlePrintCertificates = async (targets: EnrichedInscription[]) => {
+    if (targets.length === 0) return;
     const jobId = ++printJobIdRef.current;
-    const total = selectedRows.length;
+    const total = targets.length;
 
     setPrintLoading({
       message:
@@ -439,6 +480,7 @@ export function AccueilView({
       processed: total > 1 ? 0 : undefined,
       total: total > 1 ? total : undefined,
     });
+    setCertificateRow(null);
     setBatchCardPrint(false);
     setBatchCertRecords([]);
     setBatchPrintActive(true);
@@ -446,7 +488,7 @@ export function AccueilView({
     await nextAnimationFrame();
     if (printJobIdRef.current !== jobId) return;
 
-    const prepared = selectedRows;
+    const prepared = targets;
 
     const RENDER_BATCH = 20;
     if (prepared.length <= RENDER_BATCH) {
@@ -475,10 +517,10 @@ export function AccueilView({
     window.print();
   };
 
-  const handlePrintSelectedCards = async () => {
-    if (selectedRows.length === 0) return;
+  const handlePrintCards = async (records: EnrichedInscription[]) => {
+    if (records.length === 0) return;
     const jobId = ++printJobIdRef.current;
-    const targets = selectedRows.slice(0, 200);
+    const targets = records.slice(0, 200);
     const total = targets.length;
 
     setPrintLoading({
@@ -489,6 +531,7 @@ export function AccueilView({
       processed: total > 1 ? 0 : undefined,
       total: total > 1 ? total : undefined,
     });
+    setCertificateRow(null);
     setBatchPrintActive(false);
     setBatchCardRecords([]);
     setBatchCardPrint(true);
@@ -524,13 +567,7 @@ export function AccueilView({
   };
 
   const handlePrintSingleCard = async (record: EnrichedInscription) => {
-    setBatchPrintActive(false);
-    setCertificateRow(null);
-    setBatchCardRecords([record]);
-    setBatchCardPrint(true);
-    await nextAnimationFrame();
-    await nextAnimationFrame();
-    window.print();
+    await handlePrintCards([record]);
   };
 
   const handlePrintRoster = async () => {
@@ -564,6 +601,12 @@ export function AccueilView({
     selectedNiveau,
     selectedParcours,
   ].filter(Boolean).length;
+
+  const certChunkCount = Math.ceil(filteredRows.length / CERT_CHUNK_SIZE);
+  const cardPerSheetLabel =
+    docTemplates.carte.card.sheetLayout === 'pair'
+      ? '1 carte par feuille A4 (recto / verso côte à côte)'
+      : `${computeCardPrintMetrics(docTemplates.carte).perSheet} cartes par feuille A4 (recto / verso)`;
 
   return (
     <div className="space-y-4 sm:space-y-5 min-w-0 print:space-y-0">
@@ -867,6 +910,136 @@ export function AccueilView({
               );
             })}
           </div>
+
+          {/* Certificats de scolarité & Cartes d'étudiant */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={filteredRows.length === 0}
+                onClick={() => handlePrintCertificates(filteredRows)}
+                title="Imprimer les certificats de scolarité de la liste affichée"
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Certificats ({filteredRows.length})
+              </button>
+              <button
+                type="button"
+                disabled={filteredRows.length === 0}
+                onClick={() => handlePrintCards(filteredRows)}
+                title={`Imprimer les cartes d'étudiant de la liste affichée (${cardPerSheetLabel})`}
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                Cartes ({Math.min(filteredRows.length, 200)})
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowVerifier(true)}
+                className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <QrCode className="w-3.5 h-3.5 text-blue-600" />
+                Vérifier QR
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCertOptions((s) => !s)}
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 whitespace-nowrap ${
+                  showCertOptions || certSettings.issueDate
+                    ? 'bg-blue-50 text-blue-800 border-blue-200'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <Settings2 className="w-3.5 h-3.5" />
+                Options
+              </button>
+              {onOpenTemplates && (
+                <button
+                  type="button"
+                  onClick={onOpenTemplates}
+                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <LayoutTemplate className="w-3.5 h-3.5 text-blue-600" />
+                  Modèles
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Options d'édition des certificats */}
+          {showCertOptions && (
+            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md flex flex-wrap items-end justify-between gap-3">
+              <div className="w-full sm:w-64">
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Date d&apos;édition affichée (vide = aujourd&apos;hui)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="date"
+                    value={certSettings.issueDate}
+                    onChange={(e) =>
+                      updateCertSettings({ issueDate: e.target.value })
+                    }
+                    className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                  />
+                  {certSettings.issueDate && (
+                    <button
+                      type="button"
+                      onClick={() => updateCertSettings({ issueDate: '' })}
+                      className="px-2 py-1.5 text-[11px] font-medium text-slate-600 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                    >
+                      Aujourd&apos;hui
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="text-[11px] text-slate-500 space-y-0.5">
+                <p>
+                  <span className="font-medium text-slate-700">Cartes :</span>{' '}
+                  {cardPerSheetLabel}.
+                </p>
+                <p>
+                  En-tête, texte, signataire, QR code et mise en page se règlent dans{' '}
+                  <span className="font-medium text-slate-700">
+                    Administration · Modèles
+                  </span>
+                  .
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Impression par tranches quand le lot filtré dépasse 150 certificats */}
+          {filteredRows.length > CERT_CHUNK_SIZE && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+              <span className="text-slate-600">
+                Lot volumineux ({filteredRows.length} certificats) — impression par
+                tranches recommandée ({CERT_CHUNK_SIZE}/tranche) :
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {Array.from({ length: certChunkCount }, (_, i) => {
+                  const start = i * CERT_CHUNK_SIZE;
+                  const end = Math.min(filteredRows.length, start + CERT_CHUNK_SIZE);
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() =>
+                        handlePrintCertificates(filteredRows.slice(start, end))
+                      }
+                      className="px-2.5 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 rounded border border-slate-200 font-mono text-[11px]"
+                    >
+                      Tranche {i + 1} ({start + 1}–{end})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Bulk Selection Bar */}
@@ -877,9 +1050,7 @@ export function AccueilView({
                 {selectedRows.length} inscription(s) sélectionnée(s)
               </span>
               <span className="hidden sm:inline text-[11px] text-blue-700/80">
-                Cartes : {docTemplates.carte.card.sheetLayout === 'pair'
-                  ? '1 carte par feuille A4'
-                  : `${docTemplates.carte.card.perSheet} cartes par feuille A4`}
+                Cartes : {cardPerSheetLabel}
               </span>
               {selectedRows.length < filteredRows.length && (
                 <button
@@ -902,15 +1073,15 @@ export function AccueilView({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={handlePrintSelectedCertificates}
+                onClick={() => handlePrintCertificates(selectedRows)}
                 className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5"
               >
                 <Printer className="w-3.5 h-3.5" />
-                Imprimer certificats ({Math.min(selectedRows.length, 200)})
+                Imprimer certificats ({selectedRows.length})
               </button>
               <button
                 type="button"
-                onClick={handlePrintSelectedCards}
+                onClick={() => handlePrintCards(selectedRows)}
                 title="Imprimer les cartes étudiantes (plusieurs cartes par feuille A4, recto / verso)"
                 className="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 inline-flex items-center gap-1.5"
               >
@@ -1149,6 +1320,14 @@ export function AccueilView({
                       >
                         <FileCheck2 className="w-3.5 h-3.5" />
                         Certificat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePrintSingleCard(row)}
+                        className="px-2.5 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 inline-flex items-center gap-1"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        Carte
                       </button>
                       <button
                         type="button"
@@ -1447,10 +1626,18 @@ export function AccueilView({
                             <button
                               type="button"
                               onClick={() => openCertificate(row)}
-                              title="Imprimer le certificat de scolarité"
+                              title="Aperçu et impression du certificat de scolarité"
                               className="p-1.5 text-blue-700 hover:bg-blue-50 rounded-md transition-colors"
                             >
                               <FileCheck2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePrintSingleCard(row)}
+                              title="Imprimer la carte d'étudiant"
+                              className="p-1.5 text-indigo-700 hover:bg-indigo-50 rounded-md transition-colors"
+                            >
+                              <CreditCard className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
@@ -1755,6 +1942,101 @@ export function AccueilView({
                 template={docTemplates.certificat}
               />
             </ResponsiveDocumentFrame>
+          </div>
+        </div>
+      )}
+
+      {/* Certificate QR Verifier Modal */}
+      {showVerifier && (
+        <div
+          className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => setShowVerifier(false)}
+        >
+          <div
+            className="bg-white rounded-lg shadow-xl max-w-lg w-full border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <QrCode className="w-4 h-4 text-blue-600" />
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Vérifier l&apos;authenticité d&apos;un certificat
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowVerifier(false)}
+                className="p-1 rounded hover:bg-slate-100 text-slate-500"
+                aria-label="Fermer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs">
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">
+                  Contenu du QR Code, Référence, N° Inscription, CIN ou Nom
+                </label>
+                <textarea
+                  rows={2}
+                  autoFocus
+                  value={verifyInput}
+                  onChange={(e) => setVerifyInput(e.target.value)}
+                  placeholder="Ex: 240001 ou 501011012345 ou texte complet du QR Code..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md font-mono text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                />
+              </div>
+
+              {verifyResults === null ? (
+                <p className="text-slate-500">
+                  Collez le contenu d&apos;un QR Code ou saisissez une référence
+                  pour vérifier sa présence dans le registre officiel.
+                </p>
+              ) : verifyResults.length === 0 ? (
+                <div className="p-3.5 bg-red-50 border border-red-200 rounded-md text-red-800 flex items-start gap-2.5">
+                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold">
+                      Aucune correspondance trouvée
+                    </p>
+                    <p className="mt-0.5 text-red-700">
+                      Ce numéro ou code QR ne correspond à aucune inscription
+                      enregistrée dans la base locale.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-64 overflow-y-auto">
+                  {verifyResults.map((match) => (
+                    <div
+                      key={match.idInscription}
+                      className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-md text-emerald-900 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold inline-flex items-center gap-1.5 text-emerald-800">
+                          <ShieldCheck className="w-4 h-4" />
+                          Certificat authentique vérifié
+                        </span>
+                        <span className="font-mono font-semibold text-emerald-700">
+                          {match.numInscription || `#${match.idInscription}`}
+                        </span>
+                      </div>
+                      <p className="font-bold text-slate-900">
+                        {match.nom} {match.prenom}
+                      </p>
+                      <p className="text-slate-700">
+                        {match.niveau} · {match.mention} ({match.faculte}) —
+                        Année <strong>{match.annee}</strong>
+                      </p>
+                      <p className="text-[11px] text-slate-600 font-mono">
+                        Réf : {match.reference || '—'} · Né(e) le{' '}
+                        {formatDateFR(match.dateNaissance) || '—'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

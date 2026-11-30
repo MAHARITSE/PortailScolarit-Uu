@@ -1053,11 +1053,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 sample={sample}
                 patchSection={patchSection}
                 replaceTemplate={replaceTemplate}
-                selectedHeaderLineId={selectedHeaderLineId}
-                onSelectHeaderLine={(lineId) => {
-                  setPageSelection(lineId ? { kind: 'headerLine', id: lineId } : null);
-                  if (lineId) setActiveZone('header');
-                }}
               />
             </div>
           </div>

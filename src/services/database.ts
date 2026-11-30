@@ -159,7 +159,7 @@ export function saveDatabase(db: ScolariteDatabase): SaveResult {
     return {
       ok: false,
       error: isQuota
-        ? 'Espace de stockage local saturé (5 Mo). Exportez une sauvegarde JSON et réduisez la taille des logos ou données.'
+        ? 'Espace de stockage local saturé (5 Mo). Exportez une sauvegarde SQL et réduisez la taille des logos ou données.'
         : 'Erreur lors de la sauvegarde locale des données.',
     };
   }
@@ -4271,4 +4271,10 @@ export function importDatabaseJson(rawText: string): ScolariteDatabase {
   }
   return stripLegacyCertificateFields(parsed as ScolariteDatabase);
 }
+
+export {
+  exportDatabaseSql,
+  importDatabaseSql,
+  serializeDatabaseToSql,
+} from './sqlBackup';
 
