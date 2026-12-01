@@ -1260,6 +1260,8 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       record={sample}
                       template={template}
                       side={showBack ? 'both' : 'front'}
+                      editable
+                      onChangeTemplate={(nextTpl) => updateTemplate(() => nextTpl)}
                       onSelectZone={handleZoneSelect}
                       activeZone={activeZone}
                     />
