@@ -105,6 +105,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('structure');
   const [zoom, setZoom] = useState(0.85);
   const [cardSide, setCardSide] = useState<'front' | 'back'>('front');
+  const [livePreview, setLivePreview] = useState(true);
   const [showPrintSheets, setShowPrintSheets] = useState(false);
   const [activeZone, setActiveZone] = useState<DocumentZoneTarget | null>('header');
   const [pageSelection, setPageSelection] = useState<PageElementSelection | null>(
@@ -1083,6 +1084,21 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       : 'Feuille A4'}
                   </button>
 
+                  {kind === 'carte' && !showPrintSheets && (
+                    <button
+                      type="button"
+                      onClick={() => setLivePreview((v) => !v)}
+                      className={`px-2.5 py-1.5 text-[11px] font-medium rounded border inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                        livePreview
+                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Eye className="w-3 h-3" />
+                      Afficher en temps réel
+                    </button>
+                  )}
+
                   <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
                     <input
                       type="range"
@@ -1148,17 +1164,21 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                   setPageSelection(null);
                 }}
               >
-                {kind === 'certificat' &&
-                  !showPrintSheets &&
-                  pageToolbarProps && (
-                    <div className="max-w-[794px] mx-auto">
-                      <PageElementToolbar {...pageToolbarProps} />
-                    </div>
-                  )}
+                {!showPrintSheets && pageToolbarProps && (
+                  <div className="max-w-[794px] mx-auto">
+                    <PageElementToolbar {...pageToolbarProps} />
+                  </div>
+                )}
 
                 <div
                   style={{
-                    zoom: effectivePreviewZoom,
+                    zoom:
+                      kind === 'carte' && !showPrintSheets
+                        ? Math.max(
+                            effectivePreviewZoom,
+                            Math.min(2.3, ((previewBaseWidth || 720) - 48) / 324)
+                          )
+                        : effectivePreviewZoom,
                   }}
                   className="mx-auto w-fit"
                 >
