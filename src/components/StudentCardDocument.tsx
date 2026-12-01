@@ -427,28 +427,31 @@ export function StudentCardDocument({
                 </p>
               )}
               {blocks.signature && (
-                <div className="text-center leading-tight mt-[0.6mm] w-full">
-                  <p className="text-[4.2pt] text-slate-500 truncate">
-                    {tpl.signature.title}
+                <div className="text-center leading-tight mt-[0.2mm] w-full">
+                  <p className="text-[4.2pt] text-slate-600 font-medium">
+                    {!tpl.signature.title ||
+                    tpl.signature.title === 'Le Responsable de la Scolarité Centrale'
+                      ? 'Chef Scolarité Centrale'
+                      : tpl.signature.title}
                   </p>
-                  {tpl.signature.showImage && tpl.signature.imageUrl ? (
+                  {tpl.signature.imageUrl ? (
                     <img
                       src={resolveAssetUrl(tpl.signature.imageUrl)}
                       alt="Signature du Chef Scolarité"
                       referrerPolicy="no-referrer"
-                      className="mx-auto my-[0.4mm] max-h-[6.5mm] w-auto object-contain"
+                      className="mx-auto my-[0.3mm] max-h-[7mm] w-auto object-contain"
                     />
                   ) : null}
-                  <div
-                    className={`${
-                      tpl.signature.showImage && tpl.signature.imageUrl
-                        ? 'mt-[0.3mm]'
-                        : 'mt-[1.6mm]'
-                    } pt-[0.5mm] text-[4.4pt] font-semibold truncate`}
-                    style={{ borderTop: `0.2mm solid ${appearance.textColor}55` }}
-                  >
-                    {tpl.signature.name || 'Signature & cachet'}
-                  </div>
+                  {tpl.signature.name ? (
+                    <div
+                      className={`${
+                        tpl.signature.imageUrl ? 'mt-[0.2mm]' : 'mt-[1.4mm]'
+                      } pt-[0.4mm] text-[4.4pt] font-semibold`}
+                      style={{ borderTop: `0.2mm solid ${appearance.textColor}55` }}
+                    >
+                      {tpl.signature.name}
+                    </div>
+                  ) : null}
                 </div>
               )}
             </div>
