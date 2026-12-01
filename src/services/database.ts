@@ -3734,9 +3734,10 @@ export function getDefaultInitialAcademicSelection(db: ScolariteDatabase): {
 
 export function exportInscriptionsToXlsx(
   rows: EnrichedInscription[],
-  anneeLabel: string
+  anneeLabel: string,
+  includePhotos = true
 ): void {
-  const bytes = buildStudentsExcelBuffer(rows, formatDateFR);
+  const bytes = buildStudentsExcelBuffer(rows, formatDateFR, includePhotos);
   const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
@@ -3839,6 +3840,8 @@ export interface ExcelImportDefaults {
   autoCreateEmptyReferentials?: boolean;
   /** Crée aussi un parcours par défaut lorsque la cellule Parcours est vide */
   autoCreateEmptyParcours?: boolean;
+  /** Inclut l'extraction et l'importation des photos d'identité intégrées (défaut: true) */
+  includePhotos?: boolean;
   faculte?: string;
   domaine?: string;
   mention?: string;
@@ -4168,7 +4171,10 @@ export function parseExcelWorkbook(
   if (rawRows.length <= 1) return [];
 
   const { colIndex } = resolveExcelColumnMap(rawRows);
-  const embeddedPhotos = extractExcelSheetPhotos(buffer, targetSheet);
+  const includePhotos = defaults?.includePhotos !== false;
+  const embeddedPhotos = includePhotos
+    ? extractExcelSheetPhotos(buffer, targetSheet)
+    : new Map<number, string>();
   const startSheetRow = sheet['!ref']
     ? XLSX.utils.decode_range(sheet['!ref']).s.r
     : 0;
@@ -4436,11 +4442,12 @@ export function parseExcelWorkbook(
 
     const cellPhotoRaw = cell('photo');
     const embeddedPhoto = embeddedPhotos.get(startSheetRow + i);
-    const photo =
-      embeddedPhoto ||
-      (/^data:image\/[a-z0-9.+-]+;base64,/i.test(cellPhotoRaw)
-        ? cellPhotoRaw
-        : undefined);
+    const photo = includePhotos
+      ? embeddedPhoto ||
+        (/^data:image\/[a-z0-9.+-]+;base64,/i.test(cellPhotoRaw)
+          ? cellPhotoRaw
+          : undefined)
+      : undefined;
 
     parsed.push({
       rowIndex: i + 1,

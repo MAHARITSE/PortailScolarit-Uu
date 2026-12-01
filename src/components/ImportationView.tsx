@@ -96,6 +96,7 @@ export function ImportationView({
   const [importDefaults, setImportDefaults] = useState<ExcelImportDefaults>({
     autoCreateEmptyReferentials: true,
     autoCreateEmptyParcours: false,
+    includePhotos: true,
     faculte: '',
     domaine: '',
     mention: '',
@@ -104,6 +105,13 @@ export function ImportationView({
     annee: anneeActive || '',
   });
   const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
+  const [pendingExcelImport, setPendingExcelImport] = useState<{
+    fileName: string;
+    buffer: ArrayBuffer;
+    sheets: string[];
+    firstSheet: string;
+    inspection: ExcelHeaderInspection;
+  } | null>(null);
 
   // Recalcule l'aperçu si l'utilisateur ajuste les valeurs par défaut (si vide)
   useEffect(() => {
@@ -114,7 +122,7 @@ export function ImportationView({
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setLoadingMessage(`Chargement et analyse de "${file.name}" en cours...`);
+    setLoadingMessage(`Chargement de "${file.name}" en cours...`);
     try {
       await nextAnimationFrame();
       const buffer = await file.arrayBuffer();
@@ -122,17 +130,46 @@ export function ImportationView({
       const sheets = getWorkbookSheetNames(buffer);
       const firstSheet = sheets[0] ?? '';
       const inspection = inspectExcelHeaders(buffer, firstSheet);
-      const parsed = parseExcelWorkbook(buffer, firstSheet, db, importDefaults);
-      setFileBuffer(buffer);
-      setFileName(file.name);
-      setSheetNames(sheets);
-      setSelectedSheet(firstSheet);
-      setHeaderInspection(inspection);
+      setPendingExcelImport({
+        fileName: file.name,
+        buffer,
+        sheets,
+        firstSheet,
+        inspection,
+      });
+    } finally {
+      setLoadingMessage(null);
+      e.target.value = '';
+    }
+  };
+
+  const confirmExcelImportWithPhotos = async (includePhotos: boolean) => {
+    if (!pendingExcelImport) return;
+    const pending = pendingExcelImport;
+    setPendingExcelImport(null);
+    setLoadingMessage(`Analyse de "${pending.fileName}" en cours...`);
+    try {
+      await nextAnimationFrame();
+      const nextDefaults: ExcelImportDefaults = {
+        ...importDefaults,
+        includePhotos,
+      };
+      const parsed = parseExcelWorkbook(
+        pending.buffer,
+        pending.firstSheet,
+        db,
+        nextDefaults
+      );
+      setImportDefaults(nextDefaults);
+      setFileBuffer(pending.buffer);
+      setFileName(pending.fileName);
+      setSheetNames(pending.sheets);
+      setSelectedSheet(pending.firstSheet);
+      setHeaderInspection(pending.inspection);
       setRows(parsed);
       setStatusFilter('ALL');
     } finally {
       setLoadingMessage(null);
-      e.target.value = '';
     }
   };
 
@@ -941,6 +978,68 @@ export function ImportationView({
               valides seront traitées lors de l&apos;importation.
             </div>
           )}
+        </div>
+      )}
+      {pendingExcelImport && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Options d'importation Excel"
+        >
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-md w-full p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+                <FileSpreadsheet className="w-5 h-5 text-emerald-700" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-slate-900">
+                  Importer depuis Excel
+                </h3>
+                <p className="text-xs text-slate-600 mt-1 break-words">
+                  Fichier : <span className="font-medium text-slate-800">{pendingExcelImport.fileName}</span>.
+                  Souhaitez-vous importer les photos d&apos;identité intégrées ?
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => void confirmExcelImportWithPhotos(true)}
+                className="px-3.5 py-2.5 text-left rounded-lg border border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100/80 transition-colors"
+              >
+                <div className="text-xs font-semibold text-emerald-900">
+                  Avec photos
+                </div>
+                <div className="text-[11px] text-emerald-800/80 mt-0.5">
+                  Extrait et importe les photos de la colonne Photo
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmExcelImportWithPhotos(false)}
+                className="px-3.5 py-2.5 text-left rounded-lg border border-slate-300 bg-white hover:bg-slate-50 transition-colors"
+              >
+                <div className="text-xs font-semibold text-slate-900">
+                  Sans photos
+                </div>
+                <div className="text-[11px] text-slate-600 mt-0.5">
+                  Données uniquement (plus rapide, sans images)
+                </div>
+              </button>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingExcelImport(null)}
+                className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 rounded-md hover:bg-slate-100"
+              >
+                Annuler
+              </button>
+            </div>
+          </div>
         </div>
       )}
       <LoadingWaitModal
