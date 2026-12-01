@@ -391,6 +391,7 @@ interface TemplateInspectorProps {
     value: Partial<DocumentTemplate[K]>
   ) => void;
   replaceTemplate: (next: DocumentTemplate) => void;
+  cardSide?: 'front' | 'back';
 }
 
 export function CertificateTemplateEditor({
@@ -401,6 +402,7 @@ export function CertificateTemplateEditor({
   sample,
   patchSection,
   replaceTemplate,
+  cardSide = 'front',
 }: TemplateInspectorProps) {
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const signatureInputRef = useRef<HTMLInputElement | null>(null);
@@ -1251,30 +1253,36 @@ export function CertificateTemplateEditor({
                   className={inputClass}
                 />
               </Field>
-              <Field
-                label="Pied de carte recto (vide = nom de la faculté)"
-              >
-                <input
-                  type="text"
-                  value={template.card.footerText ?? ''}
-                  placeholder="Ex. Campus Maninday · Toliara"
-                  onChange={(e) =>
-                    patchSection('card', { footerText: e.target.value })
-                  }
-                  className={inputClass}
-                />
-              </Field>
-              <Field label="Texte si aucune photo">
-                <input
-                  type="text"
-                  value={template.card.photoHint}
-                  onChange={(e) =>
-                    patchSection('card', { photoHint: e.target.value })
-                  }
-                  className={inputClass}
-                />
-              </Field>
-              <Field label="Titre du verso">
+              {cardSide !== 'back' && (
+                <>
+                  <Field
+                    label="Pied de carte recto (vide = nom de la faculté)"
+                  >
+                    <input
+                      type="text"
+                      value={template.card.footerText ?? ''}
+                      placeholder="Ex. Campus Maninday · Toliara"
+                      onChange={(e) =>
+                        patchSection('card', { footerText: e.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </Field>
+                  <Field label="Texte si aucune photo">
+                    <input
+                      type="text"
+                      value={template.card.photoHint}
+                      onChange={(e) =>
+                        patchSection('card', { photoHint: e.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </Field>
+                </>
+              )}
+              {cardSide === 'back' && (
+                <>
+                <Field label="Titre du verso">
                 <input
                   type="text"
                   value={template.card.backTitle}
@@ -1304,6 +1312,8 @@ export function CertificateTemplateEditor({
                   className={inputClass}
                 />
               </Field>
+                </>
+              )}
             </EditorSection>
           )}
         </div>

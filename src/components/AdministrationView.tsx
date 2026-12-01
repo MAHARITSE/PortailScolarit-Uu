@@ -1045,6 +1045,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 sample={sample}
                 patchSection={patchSection}
                 replaceTemplate={replaceTemplate}
+                cardSide={cardSide}
               />
             </div>
           </div>
@@ -1176,7 +1177,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       kind === 'carte' && !showPrintSheets
                         ? Math.max(
                             effectivePreviewZoom,
-                            Math.min(2.3, ((previewBaseWidth || 720) - 48) / 324)
+                            Math.min(4, ((previewBaseWidth || 720) - 32) / 324)
                           )
                         : effectivePreviewZoom,
                   }}
