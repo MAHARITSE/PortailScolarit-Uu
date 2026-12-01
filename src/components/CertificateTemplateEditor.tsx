@@ -456,12 +456,13 @@ export function CertificateTemplateEditor({
 
   return (
     <div className="space-y-3">
-      {/* Onglets de l'inspecteur */}
-      <div
-        role="tablist"
-        aria-label="Sections du modèle"
-        className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200 overflow-x-auto no-scrollbar"
-      >
+      {/* Onglets de l'inspecteur (masqués pour la carte : tout est fusionné) */}
+      {kind !== 'carte' && (
+        <div
+          role="tablist"
+          aria-label="Sections du modèle"
+          className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200 overflow-x-auto no-scrollbar"
+        >
         {INSPECTOR_TABS.map((item) => {
           const Icon = item.icon;
           const active = tab === item.key;
@@ -483,10 +484,11 @@ export function CertificateTemplateEditor({
             </button>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* ONGLET 1 · STRUCTURE ------------------------------------------------ */}
-      {tab === 'structure' && (
+      {(kind === 'carte' || tab === 'structure') && (
         <div className="space-y-3">
           {kind === 'certificat' && (
             <EditorSection
@@ -1046,7 +1048,7 @@ export function CertificateTemplateEditor({
       )}
 
       {/* ONGLET 2 · CONTENU -------------------------------------------------- */}
-      {tab === 'contenu' && (
+      {(kind === 'carte' || tab === 'contenu') && (
         <div className="space-y-3">
           {kind === 'certificat' && (
             <>
@@ -1282,31 +1284,91 @@ export function CertificateTemplateEditor({
                     <p className="text-[11px] font-semibold text-slate-700 mb-1.5">
                       Données affichées au recto
                     </p>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {CARD_FRONT_FIELD_OPTIONS.map((opt) => {
+                    <div className="space-y-1">
+                      {(() => {
                         const currentFields =
                           template.card.frontFields ?? DEFAULT_CARD_FRONT_FIELDS;
-                        const checked = currentFields.includes(opt.id);
-                        return (
-                          <label
-                            key={opt.id}
-                            className="flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) => {
-                                const next = e.target.checked
-                                  ? [...currentFields, opt.id]
-                                  : currentFields.filter((id) => id !== opt.id);
-                                patchSection('card', { frontFields: next });
-                              }}
-                              className="rounded border-slate-300 text-blue-600"
-                            />
-                            <span className="truncate">{opt.label}</span>
-                          </label>
-                        );
-                      })}
+                        const orderedOptions = [
+                          ...currentFields
+                            .map((id) =>
+                              CARD_FRONT_FIELD_OPTIONS.find((o) => o.id === id)
+                            )
+                            .filter(
+                              (o): o is (typeof CARD_FRONT_FIELD_OPTIONS)[number] =>
+                                Boolean(o)
+                            ),
+                          ...CARD_FRONT_FIELD_OPTIONS.filter(
+                            (o) => !currentFields.includes(o.id)
+                          ),
+                        ];
+                        return orderedOptions.map((opt) => {
+                          const idx = currentFields.indexOf(opt.id);
+                          const checked = idx !== -1;
+                          return (
+                            <div
+                              key={opt.id}
+                              className="flex items-center justify-between gap-1.5 text-[11px] text-slate-700 bg-slate-50/70 px-2 py-1 rounded border border-slate-200/70"
+                            >
+                              <label className="flex items-center gap-1.5 cursor-pointer min-w-0 flex-1">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    const next = e.target.checked
+                                      ? [...currentFields, opt.id]
+                                      : currentFields.filter(
+                                          (id) => id !== opt.id
+                                        );
+                                    patchSection('card', { frontFields: next });
+                                  }}
+                                  className="rounded border-slate-300 text-blue-600 shrink-0"
+                                />
+                                <span className="truncate">{opt.label}</span>
+                              </label>
+                              {checked && (
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={idx === 0}
+                                    onClick={() => {
+                                      const next = [...currentFields];
+                                      [next[idx - 1], next[idx]] = [
+                                        next[idx],
+                                        next[idx - 1],
+                                      ];
+                                      patchSection('card', {
+                                        frontFields: next,
+                                      });
+                                    }}
+                                    title="Monter"
+                                    className="px-1.5 py-0.5 text-[10px] rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30"
+                                  >
+                                    ↑
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={idx === currentFields.length - 1}
+                                    onClick={() => {
+                                      const next = [...currentFields];
+                                      [next[idx], next[idx + 1]] = [
+                                        next[idx + 1],
+                                        next[idx],
+                                      ];
+                                      patchSection('card', {
+                                        frontFields: next,
+                                      });
+                                    }}
+                                    title="Descendre"
+                                    className="px-1.5 py-0.5 text-[10px] rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30"
+                                  >
+                                    ↓
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        });
+                      })()}
                     </div>
                   </div>
                 </>
@@ -1351,7 +1413,7 @@ export function CertificateTemplateEditor({
       )}
 
       {/* ONGLET 3 · STYLE ---------------------------------------------------- */}
-      {tab === 'style' && (
+      {(kind === 'carte' || tab === 'style') && (
         <div className="space-y-3">
           <EditorSection
             title="Thèmes rapides"
@@ -1555,7 +1617,7 @@ export function CertificateTemplateEditor({
       )}
 
       {/* ONGLET 5 · SIGNATURE, QR & IMPRESSION ------------------------------- */}
-      {tab === 'signature' && (
+      {(kind === 'carte' || tab === 'signature') && (
         <div className="space-y-3">
           <EditorSection
             title="Signature & cachet"
