@@ -656,8 +656,16 @@ export function TablesSaisieView({
     switch (activeTable) {
       case 'annees': {
         const insCount = anneeInscriptionCounts.get(id) ?? 0;
+        const chefNom = String(row.chefScolariteNom ?? '').trim();
+        const hasSig = Boolean(row.chefScolariteSignature);
         primary = String(row.annee ?? '');
-        detail = `Année universitaire · ${insCount} inscription(s)`;
+        detail = [
+          `Année universitaire · ${insCount} inscription(s)`,
+          chefNom ? `Chef Scolarité : ${chefNom}` : null,
+          hasSig ? 'Signature configurée' : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
         break;
       }
       case 'facultes':
@@ -989,21 +997,101 @@ export function TablesSaisieView({
               className="p-4 sm:p-6 pb-safe space-y-4 overflow-y-auto text-xs"
             >
               {activeTable === 'annees' && (
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">
-                    Année universitaire *
-                  </label>
-                  <input
-                    required
-                    value={String(editingRecord.annee ?? '')}
-                    onChange={(e) =>
-                      setEditingRecord({
-                        ...editingRecord,
-                        annee: e.target.value,
-                      })
-                    }
-                    className="w-full px-3 py-2 border border-slate-300 rounded"
-                  />
+                <div className="space-y-4">
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">
+                      Année universitaire *
+                    </label>
+                    <input
+                      required
+                      value={String(editingRecord.annee ?? '')}
+                      onChange={(e) =>
+                        setEditingRecord({
+                          ...editingRecord,
+                          annee: e.target.value,
+                        })
+                      }
+                      className="w-full px-3 py-2 border border-slate-300 rounded"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">
+                      Nom du Chef de la Scolarité
+                    </label>
+                    <input
+                      type="text"
+                      value={String(editingRecord.chefScolariteNom ?? '')}
+                      onChange={(e) =>
+                        setEditingRecord({
+                          ...editingRecord,
+                          chefScolariteNom: e.target.value,
+                        })
+                      }
+                      placeholder="ex. RAKOTO Jean"
+                      className="w-full px-3 py-2 border border-slate-300 rounded"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">
+                      Signature scannée du Chef de la Scolarité
+                    </label>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {editingRecord.chefScolariteSignature ? (
+                        <img
+                          src={String(editingRecord.chefScolariteSignature)}
+                          alt="Signature Chef Scolarité"
+                          className="h-12 w-auto object-contain border border-slate-200 rounded bg-white p-1"
+                        />
+                      ) : (
+                        <span className="text-[11px] text-slate-400">
+                          Aucune signature importée
+                        </span>
+                      )}
+                      <label className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 cursor-pointer">
+                        {editingRecord.chefScolariteSignature
+                          ? 'Changer la signature'
+                          : 'Importer une signature'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              if (typeof reader.result === 'string') {
+                                setEditingRecord((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        chefScolariteSignature: reader.result as string,
+                                      }
+                                    : prev
+                                );
+                              }
+                            };
+                            reader.readAsDataURL(file);
+                          }}
+                        />
+                      </label>
+                      {Boolean(editingRecord.chefScolariteSignature) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingRecord({
+                              ...editingRecord,
+                              chefScolariteSignature: '',
+                            })
+                          }
+                          className="px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded hover:bg-red-100"
+                        >
+                          Supprimer
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
 
