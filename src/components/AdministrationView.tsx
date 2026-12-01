@@ -1173,13 +1173,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
 
                 <div
                   style={{
-                    zoom:
-                      kind === 'carte' && !showPrintSheets
-                        ? Math.max(
-                            effectivePreviewZoom,
-                            Math.min(4, ((previewBaseWidth || 720) - 32) / 324)
-                          )
-                        : effectivePreviewZoom,
+                    zoom: kind === 'carte' && !showPrintSheets ? 1 : effectivePreviewZoom,
                   }}
                   className="mx-auto w-fit"
                 >
@@ -1267,13 +1261,32 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       fillSheet
                     />
                   ) : (
-                    <StudentCardDocument
-                      record={sample}
-                      template={template}
-                      side={cardSide}
-                      onSelectZone={handleZoneSelect}
-                      activeZone={activeZone}
-                    />
+                    (() => {
+                      const targetWidth =
+                        canvasWidth > 0 ? canvasWidth - 48 : 680;
+                      const cardScale = Math.max(
+                        1,
+                        Math.min(3.5, targetWidth / 324)
+                      );
+                      return (
+                        <div
+                          style={{
+                            width: `${324 * cardScale}px`,
+                            height: `${204 * cardScale}px`,
+                          }}
+                          className="mx-auto shrink-0"
+                        >
+                          <StudentCardDocument
+                            record={sample}
+                            template={template}
+                            side={cardSide}
+                            scale={cardScale}
+                            onSelectZone={handleZoneSelect}
+                            activeZone={activeZone}
+                          />
+                        </div>
+                      );
+                    })()
                   )}
                 </div>
               </div>
