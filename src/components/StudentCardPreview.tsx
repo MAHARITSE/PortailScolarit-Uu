@@ -17,6 +17,8 @@ interface StudentCardPreviewProps {
   showBack?: boolean;
   /** Hauteur maximale du cadre d'aperçu, en pixels. */
   maxHeightPx?: number;
+  activeSide?: 'front' | 'back';
+  onSelectSide?: (side: 'front' | 'back') => void;
 }
 
 /**
@@ -34,6 +36,8 @@ export function StudentCardPreview({
   template,
   showBack = true,
   maxHeightPx = 240,
+  activeSide,
+  onSelectSide,
 }: StudentCardPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
@@ -89,19 +93,47 @@ export function StudentCardPreview({
             transformOrigin: 'top left',
           }}
         >
-          <StudentCardDocument
-            record={record}
-            template={template}
-            side="front"
-            scale={1}
-          />
-          {showBack && (
+          <div
+            onClick={onSelectSide ? () => onSelectSide('front') : undefined}
+            className={
+              onSelectSide
+                ? `cursor-pointer rounded-xl transition-all ${
+                    activeSide === 'front'
+                      ? 'ring-4 ring-blue-500 ring-offset-2'
+                      : 'opacity-80 hover:opacity-100'
+                  }`
+                : undefined
+            }
+            title={onSelectSide ? 'Afficher le recto dans l’aperçu en direct' : undefined}
+          >
             <StudentCardDocument
               record={record}
               template={template}
-              side="back"
+              side="front"
               scale={1}
             />
+          </div>
+          {showBack && (
+            <div
+              onClick={onSelectSide ? () => onSelectSide('back') : undefined}
+              className={
+                onSelectSide
+                  ? `cursor-pointer rounded-xl transition-all ${
+                      activeSide === 'back'
+                        ? 'ring-4 ring-blue-500 ring-offset-2'
+                        : 'opacity-80 hover:opacity-100'
+                    }`
+                  : undefined
+              }
+              title={onSelectSide ? 'Afficher le verso dans l’aperçu en direct' : undefined}
+            >
+              <StudentCardDocument
+                record={record}
+                template={template}
+                side="back"
+                scale={1}
+              />
+            </div>
           )}
         </div>
       </div>
