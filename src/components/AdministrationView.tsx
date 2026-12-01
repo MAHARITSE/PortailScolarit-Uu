@@ -1152,7 +1152,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
               {/* Canevas du document */}
               <div
                 ref={previewCanvasRef}
-                className="p-3 sm:p-5 bg-slate-100/80 overflow-auto max-h-[75vh] space-y-3"
+                className="p-4 sm:p-6 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px] bg-slate-100/70 overflow-auto max-h-[78vh] min-h-[420px] space-y-3"
                 onClick={() => {
                   setActiveZone(null);
                   setPageSelection(null);
@@ -1260,8 +1260,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       record={sample}
                       template={template}
                       side={showBack ? 'both' : 'front'}
-                      editable
-                      onChangeTemplate={(nextTpl) => updateTemplate(() => nextTpl)}
                       onSelectZone={handleZoneSelect}
                       activeZone={activeZone}
                     />
