@@ -454,10 +454,6 @@ export default function App() {
     };
   }, [mobileMenuOpen]);
 
-  const isDrawerOnlyView =
-    activeView === 'administration' ||
-    activeView === 'sauvegarde';
-
   // En mode serveur distant, bloque tout accès tant que la connexion au serveur n'est pas active
   if (wampMode && wampStatus !== 'connected') {
     return (
@@ -780,67 +776,6 @@ export default function App() {
         </footer>
       </div>
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav
-        aria-label="Navigation rapide mobile"
-        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 pb-safe"
-      >
-        <div className="grid grid-cols-5 h-14">
-          {(
-            [
-              { key: 'accueil' as NavigationView, label: 'Accueil', icon: Home },
-              {
-                key: 'dashboard' as NavigationView,
-                label: 'Stats',
-                icon: BarChart3,
-              },
-              {
-                key: 'importation' as NavigationView,
-                label: 'Import',
-                icon: FileSpreadsheet,
-              },
-              { key: 'tables' as NavigationView, label: 'Tables', icon: Table2 },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            const active = activeView === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => {
-                  setActiveView(item.key);
-                  setMobileMenuOpen(false);
-                }}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors min-w-0 px-1 ${
-                  active ? 'text-blue-600' : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate max-w-full">{item.label}</span>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors min-w-0 px-1 ${
-              isDrawerOnlyView || mobileMenuOpen
-                ? 'text-blue-600'
-                : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <Menu className="w-4 h-4 shrink-0" />
-            <span className="truncate max-w-full">Plus</span>
-            {anomalyCount > 0 && (
-              <span
-                aria-hidden="true"
-                className="absolute top-2 right-[calc(50%-12px)] w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white"
-              />
-            )}
-          </button>
-        </div>
-      </nav>
 
       {newYearModalOpen && (
         <NewAcademicYearModal

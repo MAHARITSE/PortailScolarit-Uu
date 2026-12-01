@@ -274,10 +274,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const handleZoneSelect = (zone: DocumentZoneTarget) => {
     setActiveZone(zone);
     setInspectorTab(ZONE_TO_TAB[zone] ?? 'structure');
-    if (kind !== 'certificat') {
-      setPageSelection(null);
-      return;
-    }
     if (zone === 'header') {
       const lines = getResolvedHeaderLines(template.header);
       setPageSelection((prev) =>
