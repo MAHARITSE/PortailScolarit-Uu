@@ -15,7 +15,6 @@ import {
   Pencil,
   Plus,
   Printer,
-  QrCode,
   RefreshCw,
   RotateCcw,
   Search,
@@ -25,7 +24,6 @@ import {
   X,
 } from 'lucide-react';
 import { computeCardPrintMetrics } from '../services/cardPrintLayout';
-import { QrVerifierModal } from './QrVerifierModal';
 import {
   buildDoubleFiliereCountMap,
   buildNiveauFilterOptions,
@@ -140,7 +138,6 @@ export function AccueilView({
     showFiliation: true,
   }));
   const [showCertOptions, setShowCertOptions] = useState<boolean>(false);
-  const [showVerifier, setShowVerifier] = useState<boolean>(false);
 
   const updateCertSettings = (patch: Partial<CertificateSettings>) => {
     setCertSettings((prev) => {
@@ -162,14 +159,13 @@ export function AccueilView({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !modalOpen) {
         if (certificateRow) setCertificateRow(null);
-        else if (showVerifier) setShowVerifier(false);
         else if (deleteTarget) setDeleteTarget(null);
         else if (bulkDeleteOpen) setBulkDeleteOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [certificateRow, showVerifier, deleteTarget, bulkDeleteOpen, modalOpen]);
+  }, [certificateRow, deleteTarget, bulkDeleteOpen, modalOpen]);
 
   useEffect(() => {
     const onAfterPrint = () => {
@@ -937,14 +933,6 @@ export function AccueilView({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setShowVerifier(true)}
-                className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <QrCode className="w-3.5 h-3.5 text-blue-600" />
-                Vérifier QR
-              </button>
               <button
                 type="button"
                 onClick={() => setShowCertOptions((s) => !s)}
@@ -1945,13 +1933,6 @@ export function AccueilView({
           </div>
         </div>
       )}
-
-      {/* Certificate QR Verifier Modal */}
-      <QrVerifierModal
-        open={showVerifier}
-        db={db}
-        onClose={() => setShowVerifier(false)}
-      />
 
       {/* Delete Confirmation Modal (FEN_ChoixAvantSuppression) */}
       {deleteTarget && (
