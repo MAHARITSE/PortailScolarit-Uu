@@ -138,6 +138,10 @@ export function AccueilView({
     showFiliation: true,
   }));
   const [showCertOptions, setShowCertOptions] = useState<boolean>(false);
+  const [enlargedPhoto, setEnlargedPhoto] = useState<{
+    src: string;
+    name: string;
+  } | null>(null);
 
   const updateCertSettings = (patch: Partial<CertificateSettings>) => {
     setCertSettings((prev) => {
@@ -158,14 +162,15 @@ export function AccueilView({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !modalOpen) {
-        if (certificateRow) setCertificateRow(null);
+        if (enlargedPhoto) setEnlargedPhoto(null);
+        else if (certificateRow) setCertificateRow(null);
         else if (deleteTarget) setDeleteTarget(null);
         else if (bulkDeleteOpen) setBulkDeleteOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [certificateRow, deleteTarget, bulkDeleteOpen, modalOpen]);
+  }, [enlargedPhoto, certificateRow, deleteTarget, bulkDeleteOpen, modalOpen]);
 
   useEffect(() => {
     const onAfterPrint = () => {
@@ -1358,6 +1363,9 @@ export function AccueilView({
                       className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
                     />
                   </th>
+                  <th className="px-3 py-2.5 whitespace-nowrap text-center">
+                    Photo
+                  </th>
                   <th className="px-3 py-2.5 whitespace-nowrap">
                     <button
                       type="button"
@@ -1440,7 +1448,7 @@ export function AccueilView({
                 {paginatedRows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={13}
+                      colSpan={14}
                       className="px-6 py-12 text-center text-slate-500"
                     >
                       {allEnriched.every((r) => r.annee !== effectiveAnnee) ? (
@@ -1503,6 +1511,30 @@ export function AccueilView({
                             className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
                           />
                         </td>
+                        <td className="px-3 py-2 text-center">
+                          {row.photo ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEnlargedPhoto({
+                                  src: row.photo!,
+                                  name: `${row.nom} ${row.prenom}`.trim(),
+                                });
+                              }}
+                              title="Cliquer pour agrandir la photo"
+                              className="inline-flex items-center justify-center rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            >
+                              <img
+                                src={row.photo}
+                                alt={`Photo de ${row.nom}`}
+                                className="w-8 h-8 rounded-full object-cover object-top border border-slate-200 hover:scale-110 transition-transform cursor-zoom-in"
+                              />
+                            </button>
+                          ) : (
+                            <span className="text-slate-300 text-xs">—</span>
+                          )}
+                        </td>
                         <td className="px-3 py-2 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
                           {row.reference || '—'}
                         </td>
@@ -1524,13 +1556,6 @@ export function AccueilView({
                               onClick={() => setDetailStudentId(row.idEtudiant)}
                               className="text-left hover:text-blue-700 hover:underline inline-flex items-center gap-2"
                             >
-                              {row.photo && (
-                                <img
-                                  src={row.photo}
-                                  alt={`Photo de ${row.nom}`}
-                                  className="w-6 h-6 rounded-full object-cover object-top border border-slate-200 shrink-0"
-                                />
-                              )}
                               <span>{row.nom}</span>
                             </button>
                             {isDoubleFiliereInscription(doubleFiliereCounts, row) && (
@@ -2079,6 +2104,39 @@ export function AccueilView({
                 Annuler
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {enlargedPhoto && (
+        <div
+          className="no-print fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Photo de ${enlargedPhoto.name}`}
+          onClick={() => setEnlargedPhoto(null)}
+        >
+          <div
+            className="relative bg-white rounded-xl shadow-2xl border border-slate-200 p-3 max-w-md w-full flex flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-full flex items-center justify-between gap-2 px-1">
+              <span className="text-sm font-semibold text-slate-900 truncate">
+                {enlargedPhoto.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setEnlargedPhoto(null)}
+                className="p-1 rounded-md hover:bg-slate-100 text-slate-500"
+                aria-label="Fermer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={enlargedPhoto.src}
+              alt={`Photo de ${enlargedPhoto.name}`}
+              className="max-h-[70vh] w-auto rounded-lg object-contain border border-slate-200"
+            />
           </div>
         </div>
       )}
