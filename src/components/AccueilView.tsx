@@ -20,13 +20,12 @@ import {
   RotateCcw,
   Search,
   Settings2,
-  ShieldAlert,
-  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
 import { computeCardPrintMetrics } from '../services/cardPrintLayout';
+import { QrVerifierModal } from './QrVerifierModal';
 import {
   buildDoubleFiliereCountMap,
   buildNiveauFilterOptions,
@@ -39,7 +38,6 @@ import {
   loadDocumentTemplates,
   normalizeNiveauKey,
   saveCertificateSettings,
-  verifyCertificateQuery,
 } from '../services/database';
 import {
   CertificateSettings,
@@ -143,7 +141,6 @@ export function AccueilView({
   }));
   const [showCertOptions, setShowCertOptions] = useState<boolean>(false);
   const [showVerifier, setShowVerifier] = useState<boolean>(false);
-  const [verifyInput, setVerifyInput] = useState<string>('');
 
   const updateCertSettings = (patch: Partial<CertificateSettings>) => {
     setCertSettings((prev) => {
@@ -197,10 +194,7 @@ export function AccueilView({
     const byId = new Map(allEnriched.map((r) => [r.idInscription, r]));
     return batchCardRecords.map((r) => byId.get(r.idInscription) ?? r);
   }, [allEnriched, batchCardRecords]);
-  const verifyResults = useMemo(() => {
-    if (!verifyInput.trim()) return null;
-    return verifyCertificateQuery(db, verifyInput);
-  }, [db, verifyInput]);
+
 
   // Une seule année universitaire de travail : celle choisie dans l'en-tête
   const effectiveAnnee = anneeActive;
@@ -1953,99 +1947,11 @@ export function AccueilView({
       )}
 
       {/* Certificate QR Verifier Modal */}
-      {showVerifier && (
-        <div
-          className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
-          onClick={() => setShowVerifier(false)}
-        >
-          <div
-            className="bg-white rounded-lg shadow-xl max-w-lg w-full border border-slate-200 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <QrCode className="w-4 h-4 text-blue-600" />
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Vérifier l&apos;authenticité d&apos;un certificat
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowVerifier(false)}
-                className="p-1 rounded hover:bg-slate-100 text-slate-500"
-                aria-label="Fermer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5 space-y-4 text-xs">
-              <div>
-                <label className="block font-medium text-slate-700 mb-1">
-                  Contenu du QR Code, Référence, N° Inscription, CIN ou Nom
-                </label>
-                <textarea
-                  rows={2}
-                  autoFocus
-                  value={verifyInput}
-                  onChange={(e) => setVerifyInput(e.target.value)}
-                  placeholder="Ex: 240001 ou 501011012345 ou texte complet du QR Code..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-md font-mono text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                />
-              </div>
-
-              {verifyResults === null ? (
-                <p className="text-slate-500">
-                  Collez le contenu d&apos;un QR Code ou saisissez une référence
-                  pour vérifier sa présence dans le registre officiel.
-                </p>
-              ) : verifyResults.length === 0 ? (
-                <div className="p-3.5 bg-red-50 border border-red-200 rounded-md text-red-800 flex items-start gap-2.5">
-                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-semibold">
-                      Aucune correspondance trouvée
-                    </p>
-                    <p className="mt-0.5 text-red-700">
-                      Ce numéro ou code QR ne correspond à aucune inscription
-                      enregistrée dans la base locale.
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-2.5 max-h-64 overflow-y-auto">
-                  {verifyResults.map((match) => (
-                    <div
-                      key={match.idInscription}
-                      className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-md text-emerald-900 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold inline-flex items-center gap-1.5 text-emerald-800">
-                          <ShieldCheck className="w-4 h-4" />
-                          Certificat authentique vérifié
-                        </span>
-                        <span className="font-mono font-semibold text-emerald-700">
-                          {match.numInscription || `#${match.idInscription}`}
-                        </span>
-                      </div>
-                      <p className="font-bold text-slate-900">
-                        {match.nom} {match.prenom}
-                      </p>
-                      <p className="text-slate-700">
-                        {match.niveau} · {match.mention} ({match.faculte}) —
-                        Année <strong>{match.annee}</strong>
-                      </p>
-                      <p className="text-[11px] text-slate-600 font-mono">
-                        Réf : {match.reference || '—'} · Né(e) le{' '}
-                        {formatDateFR(match.dateNaissance) || '—'}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <QrVerifierModal
+        open={showVerifier}
+        db={db}
+        onClose={() => setShowVerifier(false)}
+      />
 
       {/* Delete Confirmation Modal (FEN_ChoixAvantSuppression) */}
       {deleteTarget && (
