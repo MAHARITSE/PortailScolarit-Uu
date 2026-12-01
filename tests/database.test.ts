@@ -4405,6 +4405,19 @@ describe('Options Excel : export et import avec ou sans photos', () => {
     )[0] as string[];
     assert.equal(headersWithPhotos[0], 'Photo');
 
+    // Vérifie l'alignement vertical centré dans xl/styles.xml et sheet1.xml
+    const cfbApi =
+      (XLSX as unknown as { CFB?: typeof XLSX.CFB; default?: { CFB?: typeof XLSX.CFB } }).CFB ??
+      (XLSX as unknown as { default?: { CFB?: typeof XLSX.CFB } }).default?.CFB;
+    assert.ok(cfbApi, 'CFB doit être disponible');
+    const cfb = cfbApi.read(bytesWithPhotos, { type: 'array' });
+    const stylesEntry = cfbApi.find(cfb, '/xl/styles.xml');
+    const sheetEntry = cfbApi.find(cfb, '/xl/worksheets/sheet1.xml');
+    const stylesText = new TextDecoder().decode(stylesEntry?.content as Uint8Array);
+    const sheetText = new TextDecoder().decode(sheetEntry?.content as Uint8Array);
+    assert.ok(stylesText.includes('<alignment vertical="center"/>'));
+    assert.ok(sheetText.includes('s="1"'));
+
     // 2. Export sans photos (includePhotos = false)
     const bytesWithoutPhotos = buildStudentsExcelBuffer(enriched, formatDateFR, false);
     const abWithoutPhotos = bytesWithoutPhotos.buffer.slice(

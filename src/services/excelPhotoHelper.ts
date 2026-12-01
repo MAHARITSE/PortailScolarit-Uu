@@ -346,6 +346,26 @@ export function buildStudentsExcelBuffer(
   }
 
   // 4. /xl/worksheets/sheet1.xml : insère <drawing r:id="..."/> selon l'ordre strict ECMA-376
+  //    et aligne verticalement au centre toutes les cellules (xl/styles.xml)
+  const stylesXml = readCfbText(cfb, '/xl/styles.xml');
+  let centeredStyleIndex: number | null = null;
+  if (stylesXml) {
+    const cellXfsMatch = stylesXml.match(/<cellXfs\s+count="(\d+)">([\s\S]*?)<\/cellXfs>/);
+    if (cellXfsMatch) {
+      const currentCount = Number(cellXfsMatch[1]);
+      centeredStyleIndex = currentCount;
+      const newXf =
+        '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1">' +
+        '<alignment vertical="center"/>' +
+        '</xf>';
+      const updatedStylesXml = stylesXml.replace(
+        cellXfsMatch[0],
+        `<cellXfs count="${currentCount + 1}">${cellXfsMatch[2]}${newXf}</cellXfs>`
+      );
+      writeCfbText(cfb, '/xl/styles.xml', updatedStylesXml);
+    }
+  }
+
   const sheetXml = readCfbText(cfb, '/xl/worksheets/sheet1.xml');
   if (sheetXml) {
     const drawingTag = `<drawing r:id="${drawingRelId}"/>`;
@@ -356,6 +376,18 @@ export function buildStudentsExcelBuffer(
       updatedSheetXml = sheetXml.replace('<extLst', `${drawingTag}<extLst`);
     } else {
       updatedSheetXml = sheetXml.replace('</worksheet>', `${drawingTag}</worksheet>`);
+    }
+    if (centeredStyleIndex !== null) {
+      const styleIdx = centeredStyleIndex;
+      updatedSheetXml = updatedSheetXml.replace(
+        /<c(\s[^>]*?)>/g,
+        (_full, attrs: string) => {
+          if (/\bs="\d+"/.test(attrs)) {
+            return `<c${attrs.replace(/\bs="\d+"/, `s="${styleIdx}"`)}>`;
+          }
+          return `<c s="${styleIdx}"${attrs}>`;
+        }
+      );
     }
     writeCfbText(cfb, '/xl/worksheets/sheet1.xml', updatedSheetXml);
   }
