@@ -21,7 +21,9 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  CARD_FRONT_FIELD_OPTIONS,
   CERTIFICATE_VARIABLES,
+  DEFAULT_CARD_FRONT_FIELDS,
   DEFAULT_CERTIFICATE_PHRASE,
   DEFAULT_DOCUMENT_TEMPLATES,
   DEFAULT_SECTION_ORDER,
@@ -591,6 +593,96 @@ export function CertificateTemplateEditor({
                 checked={template.card.showPhoto}
                 onChange={(v) => patchSection('card', { showPhoto: v })}
               />
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <p className="text-[11px] font-semibold text-slate-700">
+                  Informations affichées au recto &amp; typographie
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <Field label="Police des informations">
+                    <select
+                      value={template.card.fieldsFontFamily ?? ''}
+                      onChange={(e) =>
+                        patchSection('card', {
+                          fieldsFontFamily: e.target.value,
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs bg-white"
+                    >
+                      <option value="">Par défaut</option>
+                      <option value="Arial">Arial</option>
+                      <option value="Times New Roman">Times New Roman</option>
+                      <option value="Georgia">Georgia</option>
+                      <option value="Courier New">Courier New</option>
+                      <option value="Verdana">Verdana</option>
+                    </select>
+                  </Field>
+                  <Field label="Taille texte (pt)">
+                    <input
+                      type="number"
+                      min={4}
+                      max={9}
+                      step={0.2}
+                      value={template.card.fieldsFontSizePt ?? 5.6}
+                      onChange={(e) =>
+                        patchSection('card', {
+                          fieldsFontSizePt: Math.max(
+                            4,
+                            Math.min(9, Number(e.target.value) || 5.6)
+                          ),
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs"
+                    />
+                  </Field>
+                  <Field label="Taille libellés (pt)">
+                    <input
+                      type="number"
+                      min={3.5}
+                      max={7}
+                      step={0.2}
+                      value={template.card.fieldsLabelSizePt ?? 4.5}
+                      onChange={(e) =>
+                        patchSection('card', {
+                          fieldsLabelSizePt: Math.max(
+                            3.5,
+                            Math.min(7, Number(e.target.value) || 4.5)
+                          ),
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs"
+                    />
+                  </Field>
+                </div>
+                <div className="grid grid-cols-2 gap-x-2 gap-y-1 pt-1">
+                  {CARD_FRONT_FIELD_OPTIONS.map((opt) => {
+                    const currentFields =
+                      template.card.frontFields &&
+                      template.card.frontFields.length > 0
+                        ? template.card.frontFields
+                        : DEFAULT_CARD_FRONT_FIELDS;
+                    const checked = currentFields.includes(opt.id);
+                    return (
+                      <label
+                        key={opt.id}
+                        className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...currentFields, opt.id]
+                              : currentFields.filter((id) => id !== opt.id);
+                            patchSection('card', { frontFields: next });
+                          }}
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        />
+                        <span className="truncate">{opt.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-x-3">
                 {CARD_BLOCK_LABELS.map((block) => (
                   <Switch

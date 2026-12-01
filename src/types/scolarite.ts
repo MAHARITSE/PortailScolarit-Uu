@@ -597,6 +597,9 @@ export interface DocumentTemplate {
     backNote: string;
     footerText: string;
     frontFields: string[];
+    fieldsFontFamily?: string;
+    fieldsFontSizePt?: number;
+    fieldsLabelSizePt?: number;
     rounded: boolean;
   };
 }
