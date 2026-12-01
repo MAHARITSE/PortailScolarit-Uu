@@ -70,6 +70,18 @@ const NAV_ITEMS: {
 
 export default function App() {
   const wampMode = isWampMySqlMode();
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
   const [db, setDb] = useState<ScolariteDatabase>(() => loadDatabase());
   const [wampStatus, setWampStatus] = useState<'loading' | 'connected' | 'unavailable'>(
     () => (wampMode ? 'loading' : 'connected')
@@ -91,6 +103,12 @@ export default function App() {
     loadActiveAnnee(db.annees)
   );
   const [activeView, setActiveView] = useState<NavigationView>('accueil');
+
+  useEffect(() => {
+    if (isMobile && activeView !== 'accueil') {
+      setActiveView('accueil');
+    }
+  }, [isMobile, activeView]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [sidebarVisible, setSidebarVisible] = useState<boolean>(() =>
     loadSidebarVisible()
@@ -503,7 +521,7 @@ export default function App() {
 
           {/* Navigation Links */}
           <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-            {NAV_ITEMS.map((item) => {
+            {(isMobile ? NAV_ITEMS.filter((item) => item.key === 'accueil') : NAV_ITEMS).map((item) => {
               const Icon = item.icon;
               const isActive = activeView === item.key;
               return (
