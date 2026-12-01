@@ -181,8 +181,14 @@ export function AccueilView({
     return () => window.removeEventListener('afterprint', onAfterPrint);
   }, []);
 
+  // Une seule année universitaire de travail : celle choisie dans l'en-tête
+  const effectiveAnnee = anneeActive;
+
   const docTemplates = useMemo(() => loadDocumentTemplates(), [db]);
-  const allEnriched = useMemo(() => enrichInscriptions(db), [db]);
+  const allEnriched = useMemo(
+    () => enrichInscriptions(db, effectiveAnnee),
+    [db, effectiveAnnee]
+  );
   const liveCertificateRow = useMemo(() => {
     if (!certificateRow) return null;
     return (
@@ -196,9 +202,6 @@ export function AccueilView({
     return batchCardRecords.map((r) => byId.get(r.idInscription) ?? r);
   }, [allEnriched, batchCardRecords]);
 
-
-  // Une seule année universitaire de travail : celle choisie dans l'en-tête
-  const effectiveAnnee = anneeActive;
 
   const faculteOptions = useMemo(
     () => db.facultes.map((f) => f.faculte).sort((a, b) => a.localeCompare(b, 'fr')),

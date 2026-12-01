@@ -681,7 +681,19 @@ export function getBirthdateAnomalyReason(
   return null;
 }
 
-export function enrichInscriptions(db: ScolariteDatabase): EnrichedInscription[] {
+export function enrichInscriptions(
+  db: ScolariteDatabase,
+  anneeFilter?: string
+): EnrichedInscription[] {
+  const targetAnneeIds =
+    anneeFilter && anneeFilter !== 'ALL'
+      ? new Set(
+          db.annees
+            .filter((a) => a.annee === anneeFilter)
+            .map((a) => a.id)
+        )
+      : null;
+
   const etuMap = new Map(db.etudiants.map((e) => [e.id, e]));
   const anneeMap = new Map(db.annees.map((a) => [a.id, a]));
   const facMap = new Map(db.facultes.map((f) => [f.id, f]));
@@ -692,6 +704,7 @@ export function enrichInscriptions(db: ScolariteDatabase): EnrichedInscription[]
 
   const result: EnrichedInscription[] = [];
   for (const ins of db.inscriptions) {
+    if (targetAnneeIds && !targetAnneeIds.has(ins.idAnnee)) continue;
     const etu = etuMap.get(ins.idEtudiant);
     const annee = anneeMap.get(ins.idAnnee);
     const mention = menMap.get(ins.idMention);
