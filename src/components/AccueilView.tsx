@@ -125,6 +125,18 @@ export function AccueilView({
   } | null>(null);
   const printJobIdRef = useRef(0);
   const [deleteTarget, setDeleteTarget] = useState<EnrichedInscription | null>(null);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState<boolean>(false);
   const [pendingExcelExportRows, setPendingExcelExportRows] = useState<
     EnrichedInscription[] | null
@@ -1100,14 +1112,16 @@ export function AccueilView({
                 <Download className="w-3.5 h-3.5" />
                 Exporter sélection
               </button>
-              <button
-                type="button"
-                onClick={() => setBulkDeleteOpen(true)}
-                className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 inline-flex items-center gap-1.5"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Supprimer
-              </button>
+              {!isMobile && (
+                <button
+                  type="button"
+                  onClick={() => setBulkDeleteOpen(true)}
+                  className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 inline-flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Supprimer
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1337,14 +1351,16 @@ export function AccueilView({
                         <Pencil className="w-3.5 h-3.5" />
                         Modifier
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(row)}
-                        aria-label={`Supprimer ${row.nom} ${row.prenom}`}
-                        className="p-1.5 text-red-600 bg-red-50/70 border border-red-200 rounded-md hover:bg-red-100"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {!isMobile && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(row)}
+                          aria-label={`Supprimer ${row.nom} ${row.prenom}`}
+                          className="p-1.5 text-red-600 bg-red-50/70 border border-red-200 rounded-md hover:bg-red-100"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -1667,14 +1683,16 @@ export function AccueilView({
                             >
                               <Pencil className="w-4 h-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(row)}
-                              title="Supprimer"
-                              className="p-1.5 text-red-600 hover:bg-red-50 rounded-md transition-colors"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {!isMobile && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(row)}
+                                title="Supprimer"
+                                className="p-1.5 text-red-600 hover:bg-red-50 rounded-md transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
