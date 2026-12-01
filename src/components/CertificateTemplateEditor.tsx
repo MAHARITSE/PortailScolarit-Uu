@@ -1278,6 +1278,37 @@ export function CertificateTemplateEditor({
                       className={inputClass}
                     />
                   </Field>
+                  <div className="pt-2 border-t border-slate-200">
+                    <p className="text-[11px] font-semibold text-slate-700 mb-1.5">
+                      Données affichées au recto
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {CARD_FRONT_FIELD_OPTIONS.map((opt) => {
+                        const currentFields =
+                          template.card.frontFields ?? DEFAULT_CARD_FRONT_FIELDS;
+                        const checked = currentFields.includes(opt.id);
+                        return (
+                          <label
+                            key={opt.id}
+                            className="flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                const next = e.target.checked
+                                  ? [...currentFields, opt.id]
+                                  : currentFields.filter((id) => id !== opt.id);
+                                patchSection('card', { frontFields: next });
+                              }}
+                              className="rounded border-slate-300 text-blue-600"
+                            />
+                            <span className="truncate">{opt.label}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </>
               )}
               {cardSide === 'back' && (
