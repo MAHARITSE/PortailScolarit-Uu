@@ -131,41 +131,43 @@ function writeCfbText(cfb: unknown, zipPath: string, text: string): void {
  */
 export function buildStudentsExcelBuffer(
   rows: EnrichedInscription[],
-  formatDate: (iso: string) => string
+  formatDate: (iso: string) => string,
+  includePhotos = true
 ): Uint8Array {
-  const exportRows = rows.map((r) => ({
-    Photo: '',
-    'N° de référence': r.reference,
-    'N° inscription pédagogique': r.numInscriptionPedagogique,
-    'N° inscription administrative': r.numInscription,
-    Nom: r.nom,
-    Prénom: r.prenom,
-    'Date de naissance': formatDate(r.dateNaissance),
-    'Lieu de naissance': r.lieuNaissance,
-    Sexe: r.sexe,
-    CIN: r.numeroCin,
-    'Date de délivrance': formatDate(r.dateCin),
-    'Lieu de délivrance': r.lieuDelivrance,
-    Téléphone: r.telephone,
-    'Adresse exacte': r.adresse,
-    'E-mail': r.email,
-    'Nom de Père': r.nomPere,
-    'Nom de Mère': r.nomMere,
-    Nationalité: r.nationalite,
-    'Faculté/Institut': r.faculte,
-    Domaine: r.domaine,
-    Mention: r.mention,
-    Parcours: r.parcours === '— Aucun —' ? '' : r.parcours,
-    Grade: r.grade,
-    Niveau: r.niveau,
-    'Année Universitaire': r.annee,
-  }));
+  const exportRows = rows.map((r) => {
+    const base = {
+      'N° de référence': r.reference,
+      'N° inscription pédagogique': r.numInscriptionPedagogique,
+      'N° inscription administrative': r.numInscription,
+      Nom: r.nom,
+      Prénom: r.prenom,
+      'Date de naissance': formatDate(r.dateNaissance),
+      'Lieu de naissance': r.lieuNaissance,
+      Sexe: r.sexe,
+      CIN: r.numeroCin,
+      'Date de délivrance': formatDate(r.dateCin),
+      'Lieu de délivrance': r.lieuDelivrance,
+      Téléphone: r.telephone,
+      'Adresse exacte': r.adresse,
+      'E-mail': r.email,
+      'Nom de Père': r.nomPere,
+      'Nom de Mère': r.nomMere,
+      Nationalité: r.nationalite,
+      'Faculté/Institut': r.faculte,
+      Domaine: r.domaine,
+      Mention: r.mention,
+      Parcours: r.parcours === '— Aucun —' ? '' : r.parcours,
+      Grade: r.grade,
+      Niveau: r.niveau,
+      'Année Universitaire': r.annee,
+    };
+    return includePhotos ? { Photo: '', ...base } : base;
+  });
 
   const ws = XLSX.utils.json_to_sheet(exportRows);
 
-  // Largeurs de colonnes lisibles (colonne A = Photo ~80 px)
-  ws['!cols'] = [
-    { wch: 11 }, // Photo
+  // Largeurs de colonnes lisibles (colonne A = Photo ~80 px si incluse)
+  const baseCols = [
     { wch: 18 }, // N° de référence
     { wch: 22 }, // N° inscription pédagogique
     { wch: 20 }, // N° inscription administrative
@@ -191,6 +193,7 @@ export function buildStudentsExcelBuffer(
     { wch: 10 }, // Niveau
     { wch: 16 }, // Année Universitaire
   ];
+  ws['!cols'] = includePhotos ? [{ wch: 11 }, ...baseCols] : baseCols;
 
   // Prépare les photos à ancrer et ajuste la hauteur des lignes qui en contiennent
   const parsedPhotos: Array<{
@@ -203,7 +206,7 @@ export function buildStudentsExcelBuffer(
   const rowHeights: Array<{ hpt: number }> = [{ hpt: 24 }]; // En-tête
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    const parsed = parseDataUrlImage(r.photo);
+    const parsed = includePhotos ? parseDataUrlImage(r.photo) : null;
     if (parsed && r.photo) {
       parsedPhotos.push({
         rowIndexZeroBased: i + 1, // Ligne 0 = en-tête, ligne 1 = 1er étudiant (A2)

@@ -4384,6 +4384,55 @@ describe('Surveillance continue de la connexion & page de blocage dédiée (part
   });
 });
 
+describe('Options Excel : export et import avec ou sans photos', () => {
+  it('exporte sans colonne Photo ni média quand includePhotos=false, et ignore les photos à l’import quand includePhotos=false', () => {
+    const db = loadDatabase();
+    const enriched = enrichInscriptions(db).slice(0, 2);
+    const pngBase64 =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    enriched[0] = { ...enriched[0], photo: pngBase64 };
+
+    // 1. Export avec photos (défaut = true)
+    const bytesWithPhotos = buildStudentsExcelBuffer(enriched, formatDateFR, true);
+    const abWithPhotos = bytesWithPhotos.buffer.slice(
+      bytesWithPhotos.byteOffset,
+      bytesWithPhotos.byteOffset + bytesWithPhotos.byteLength
+    ) as ArrayBuffer;
+    const wbWithPhotos = XLSX.read(abWithPhotos, { type: 'array' });
+    const headersWithPhotos = XLSX.utils.sheet_to_json<unknown[]>(
+      wbWithPhotos.Sheets[wbWithPhotos.SheetNames[0]],
+      { header: 1 }
+    )[0] as string[];
+    assert.equal(headersWithPhotos[0], 'Photo');
+
+    // 2. Export sans photos (includePhotos = false)
+    const bytesWithoutPhotos = buildStudentsExcelBuffer(enriched, formatDateFR, false);
+    const abWithoutPhotos = bytesWithoutPhotos.buffer.slice(
+      bytesWithoutPhotos.byteOffset,
+      bytesWithoutPhotos.byteOffset + bytesWithoutPhotos.byteLength
+    ) as ArrayBuffer;
+    const wbWithoutPhotos = XLSX.read(abWithoutPhotos, { type: 'array' });
+    const headersWithoutPhotos = XLSX.utils.sheet_to_json<unknown[]>(
+      wbWithoutPhotos.Sheets[wbWithoutPhotos.SheetNames[0]],
+      { header: 1 }
+    )[0] as string[];
+    assert.notEqual(headersWithoutPhotos[0], 'Photo');
+    assert.equal(headersWithoutPhotos.includes('Photo'), false);
+
+    // 3. Import avec photos vs sans photos sur le classeur contenant une photo
+    const parsedWithPhotos = parseExcelWorkbook(abWithPhotos, undefined, createEmptyDatabase(), {
+      includePhotos: true,
+    });
+    assert.ok(parsedWithPhotos[0].photo?.startsWith('data:image/png;base64,'));
+
+    const parsedWithoutPhotos = parseExcelWorkbook(abWithPhotos, undefined, createEmptyDatabase(), {
+      includePhotos: false,
+    });
+    assert.equal(parsedWithoutPhotos[0].photo, undefined);
+  });
+});
+
+
 
 
 

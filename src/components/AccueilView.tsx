@@ -130,6 +130,9 @@ export function AccueilView({
   const printJobIdRef = useRef(0);
   const [deleteTarget, setDeleteTarget] = useState<EnrichedInscription | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState<boolean>(false);
+  const [pendingExcelExportRows, setPendingExcelExportRows] = useState<
+    EnrichedInscription[] | null
+  >(null);
 
   // Options d'édition des certificats (date affichée) & vérificateur QR
   const [certSettings, setCertSettings] = useState<CertificateSettings>(() => ({
@@ -740,9 +743,9 @@ export function AccueilView({
               </button>
               <button
                 type="button"
-                onClick={() => exportInscriptionsToXlsx(filteredRows, effectiveAnnee)}
+                onClick={() => setPendingExcelExportRows(filteredRows)}
                 disabled={filteredRows.length === 0}
-                title="Exporter en Excel (.xlsx) avec les photos d'identité intégrées dans la colonne Photo"
+                title="Exporter en Excel (.xlsx)"
                 className="px-2.5 sm:px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
@@ -1101,7 +1104,7 @@ export function AccueilView({
               </button>
               <button
                 type="button"
-                onClick={() => exportInscriptionsToXlsx(selectedRows, effectiveAnnee)}
+                onClick={() => setPendingExcelExportRows(selectedRows)}
                 className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -2116,6 +2119,77 @@ export function AccueilView({
                 className="px-4 py-2 text-xs font-semibold text-white bg-red-600 rounded-md hover:bg-red-700"
               >
                 Supprimer {selectedRows.length} inscription(s)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {pendingExcelExportRows && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Options d'exportation Excel"
+        >
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-md w-full p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+                <FileSpreadsheet className="w-5 h-5 text-emerald-700" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Exporter en Excel (.xlsx)
+                </h3>
+                <p className="text-xs text-slate-600 mt-1">
+                  {pendingExcelExportRows.length} étudiant(s) sélectionné(s).
+                  Souhaitez-vous inclure les photos d&apos;identité dans le
+                  fichier Excel ?
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const rowsToExport = pendingExcelExportRows;
+                  setPendingExcelExportRows(null);
+                  exportInscriptionsToXlsx(rowsToExport, effectiveAnnee, true);
+                }}
+                className="px-3.5 py-2.5 text-left rounded-lg border border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100/80 transition-colors"
+              >
+                <div className="text-xs font-semibold text-emerald-900">
+                  Avec photos
+                </div>
+                <div className="text-[11px] text-emerald-800/80 mt-0.5">
+                  Intègre les photos dans la colonne Photo
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const rowsToExport = pendingExcelExportRows;
+                  setPendingExcelExportRows(null);
+                  exportInscriptionsToXlsx(rowsToExport, effectiveAnnee, false);
+                }}
+                className="px-3.5 py-2.5 text-left rounded-lg border border-slate-300 bg-white hover:bg-slate-50 transition-colors"
+              >
+                <div className="text-xs font-semibold text-slate-900">
+                  Sans photos
+                </div>
+                <div className="text-[11px] text-slate-600 mt-0.5">
+                  Données uniquement (fichier léger)
+                </div>
+              </button>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingExcelExportRows(null)}
+                className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 rounded-md hover:bg-slate-100"
+              >
+                Annuler
               </button>
             </div>
           </div>
