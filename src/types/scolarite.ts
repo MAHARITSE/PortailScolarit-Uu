@@ -1,6 +1,8 @@
 export interface AnneeUniversitaire {
   id: number;
   annee: string;
+  chefScolariteNom?: string;
+  chefScolariteSignature?: string;
 }
 
 export interface Faculte {
