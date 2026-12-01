@@ -104,7 +104,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const [kind, setKind] = useState<DocumentKind>('certificat');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('structure');
   const [zoom, setZoom] = useState(0.85);
-  const [showBack, setShowBack] = useState(true);
+  const [cardSide, setCardSide] = useState<'front' | 'back'>('front');
   const [showPrintSheets, setShowPrintSheets] = useState(false);
   const [activeZone, setActiveZone] = useState<DocumentZoneTarget | null>('header');
   const [pageSelection, setPageSelection] = useState<PageElementSelection | null>(
@@ -822,7 +822,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
         : 794
       : showPrintSheets
         ? 794
-        : showBack
+        : false
           ? 700
           : 340;
   const availableCanvasInner = Math.max(0, canvasWidth - 24);
@@ -1023,12 +1023,14 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                   <StudentCardPreview
                     record={sample}
                     template={template}
-                    showBack={showBack}
+                    showBack
                     maxHeightPx={180}
+                    activeSide={cardSide}
+                    onSelectSide={setCardSide}
                   />
                 </div>
                 <p className="mt-1.5 text-[10px] text-slate-500">
-                  {showBack ? 'Recto & verso' : 'Recto'} · CR80 85,6 × 54 mm
+                  {cardSide === 'front' ? 'Recto affiché' : 'Verso affiché'} · Cliquer sur le recto ou le verso
                 </p>
               </div>
             )}
@@ -1080,18 +1082,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                         : 'Voir le certificat'
                       : 'Feuille A4'}
                   </button>
-
-                  {kind === 'carte' && !showPrintSheets && (
-                    <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 px-2 py-1 border border-slate-200 rounded bg-slate-50">
-                      <input
-                        type="checkbox"
-                        checked={showBack}
-                        onChange={(e) => setShowBack(e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
-                      />
-                      Verso
-                    </label>
-                  )}
 
                   <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
                     <input
@@ -1259,7 +1249,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                     <StudentCardDocument
                       record={sample}
                       template={template}
-                      side={showBack ? 'both' : 'front'}
+                      side={cardSide}
                       onSelectZone={handleZoneSelect}
                       activeZone={activeZone}
                     />
