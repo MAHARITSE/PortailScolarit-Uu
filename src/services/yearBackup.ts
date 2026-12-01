@@ -394,11 +394,24 @@ export function mergeAcademicYearBackup(
   for (const a of yearBackupDb.annees) {
     const existing = annees.find((x) => normKey(x.annee) === normKey(a.annee));
     if (existing) {
+      if (!existing.chefScolariteNom && a.chefScolariteNom) {
+        existing.chefScolariteNom = a.chefScolariteNom;
+      }
+      if (!existing.chefScolariteSignature && a.chefScolariteSignature) {
+        existing.chefScolariteSignature = a.chefScolariteSignature;
+      }
       anneeIdMap.set(a.id, existing.id);
       restoredAnneeLabels.push(existing.annee);
     } else {
       const id = allocateFreeId(usedAnneeIds, a.id);
-      annees.push({ id, annee: a.annee });
+      annees.push({
+        id,
+        annee: a.annee,
+        ...(a.chefScolariteNom ? { chefScolariteNom: a.chefScolariteNom } : {}),
+        ...(a.chefScolariteSignature
+          ? { chefScolariteSignature: a.chefScolariteSignature }
+          : {}),
+      });
       anneeIdMap.set(a.id, id);
       restoredAnneeLabels.push(a.annee);
     }

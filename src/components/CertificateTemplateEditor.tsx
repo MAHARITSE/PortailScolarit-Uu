@@ -34,6 +34,7 @@ import {
   buildCertificateQrPayload,
   buildDocumentQrPayload,
   formatCardFieldCoordinate,
+  getResolvedCardSignature,
   getResolvedCardTitleLines,
   getResolvedHeaderLines,
   mergeDocumentTemplate,
@@ -1438,7 +1439,7 @@ export function CertificateTemplateEditor({
 
               <EditorSection
                 title="Signature & cachet (Verso)"
-                description="Signataire et image de cachet affichés au verso"
+                description="Utilise automatiquement le Chef de la Scolarité et sa signature depuis Tables de saisie → Années"
                 icon={<Users className="w-4 h-4" />}
                 defaultOpen={false}
               >
@@ -1447,6 +1448,51 @@ export function CertificateTemplateEditor({
                   checked={template.blocks.signature}
                   onChange={(v) => patchSection('blocks', { signature: v })}
                 />
+                {(() => {
+                  const yearNom = (sample.chefScolariteNom ?? '').trim();
+                  const yearSig = (sample.chefScolariteSignature ?? '').trim();
+                  const resolved = getResolvedCardSignature(sample, template);
+                  return (
+                    <div className="p-2.5 rounded-md border border-blue-200/80 bg-blue-50/50 space-y-1.5 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-blue-900">
+                          Table de saisie → Années ({sample.annee})
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                            yearNom || yearSig
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-200/80 text-slate-600'
+                          }`}
+                        >
+                          {yearNom || yearSig ? 'Actif sur la carte' : 'Non renseigné'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-slate-700">
+                        <div className="min-w-0">
+                          <p className="truncate">
+                            <span className="text-slate-500">Chef Scolarité : </span>
+                            <span className="font-medium">
+                              {yearNom || resolved.name || 'Non renseigné'}
+                            </span>
+                          </p>
+                          <p className="text-[10px] text-slate-500">
+                            {yearNom || yearSig
+                              ? 'Prioritaire selon l’année d’inscription de chaque étudiant.'
+                              : 'Renseignez dans Tables de saisie → Années (ou utilisez le repli ci-dessous).'}
+                          </p>
+                        </div>
+                        {(yearSig || resolved.imageUrl) && (
+                          <img
+                            src={resolveAssetUrl(yearSig || resolved.imageUrl)}
+                            alt="Aperçu signature année"
+                            className="h-8 w-16 object-contain border border-slate-200 rounded bg-white p-0.5 shrink-0"
+                          />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
                 <Field label="Fonction du signataire">
                   <input
                     type="text"
@@ -1457,7 +1503,10 @@ export function CertificateTemplateEditor({
                     className={inputClass}
                   />
                 </Field>
-                <Field label="Nom du signataire (optionnel)">
+                <Field
+                  label="Nom du signataire (repli optionnel)"
+                  hint="Utilisé uniquement si l’année universitaire n’a pas de nom dans Tables de saisie → Années."
+                >
                   <input
                     type="text"
                     value={template.signature.name}
@@ -1467,7 +1516,10 @@ export function CertificateTemplateEditor({
                     className={inputClass}
                   />
                 </Field>
-                <Field label="Image de signature ou cachet">
+                <Field
+                  label="Image de signature ou cachet (repli optionnel)"
+                  hint="Utilisée uniquement si l’année universitaire n’a pas de signature dans Tables de saisie → Années."
+                >
                   <div className="flex items-center gap-2">
                     {template.signature.imageUrl ? (
                       <img

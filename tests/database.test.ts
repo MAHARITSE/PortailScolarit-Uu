@@ -138,6 +138,7 @@ import {
   validateNewInscriptionFields,
   suggestNextAnneeLabel,
   syncHeaderLegacyFields,
+  getResolvedCardSignature,
   getResolvedCardTitleLines,
   updateTemplateCardTitleLines,
   updateStudentPhoto,
@@ -4634,4 +4635,69 @@ describe('Paramétrage Carte étudiant Recto / Verso (grille 2 par ligne & donn�
     assert.equal(mergedWithExtras.card.extraLines?.[0].offsetX, 6);
     assert.equal(mergedWithExtras.card.elementStyles?.studentName?.offsetX, 10);
   });
+
+  it('résout automatiquement le nom et la signature du Chef de la Scolarité depuis la table Années pour chaque carte', () => {
+    const db = getSeedDatabase();
+    const firstAnnee = db.annees[0];
+    assert.ok(firstAnnee);
+    const sigPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const secondAnneeId = Math.max(...db.annees.map((a) => a.id)) + 1;
+    const secondAnneeLabel = '2099-2100';
+
+    const nextDb = {
+      ...db,
+      annees: [
+        ...db.annees.map((a) =>
+          a.id === firstAnnee.id
+            ? { ...a, chefScolariteNom: 'ANDRIA Paul', chefScolariteSignature: sigPng }
+            : a
+        ),
+        { id: secondAnneeId, annee: secondAnneeLabel },
+      ],
+      inscriptions: [
+        ...db.inscriptions,
+        {
+          ...db.inscriptions[0],
+          id: Math.max(...db.inscriptions.map((i) => i.id)) + 1,
+          idAnnee: secondAnneeId,
+          reference: 'REF-2099-1',
+          numInscription: '2099-001',
+        },
+      ],
+    };
+
+    const enrichedFirst = enrichInscriptions(nextDb, firstAnnee.annee)[0];
+    assert.equal(enrichedFirst.chefScolariteNom, 'ANDRIA Paul');
+    assert.equal(enrichedFirst.chefScolariteSignature, sigPng);
+
+    // Le modèle a un repli, mais l'année renseignée dans Tables de saisie -> Années reste prioritaire
+    const tplWithFallback = mergeDocumentTemplate('carte', {
+      signature: {
+        ...DEFAULT_DOCUMENT_TEMPLATES.carte.signature,
+        name: 'Repli Modèle',
+        imageUrl: '/assets/fallback-sig.png',
+      },
+    });
+
+    const resolvedFromYear = getResolvedCardSignature(enrichedFirst, tplWithFallback);
+    assert.equal(resolvedFromYear.name, 'ANDRIA Paul');
+    assert.equal(resolvedFromYear.imageUrl, sigPng);
+    assert.equal(resolvedFromYear.nameSource, 'annee');
+    assert.equal(resolvedFromYear.imageSource, 'annee');
+
+    // Pour une année sans signataire configuré, le repli du modèle s'applique
+    const enrichedSecond = enrichInscriptions(nextDb, secondAnneeLabel)[0];
+    assert.equal(enrichedSecond.chefScolariteNom, '');
+    const resolvedFallback = getResolvedCardSignature(enrichedSecond, tplWithFallback);
+    assert.equal(resolvedFallback.name, 'Repli Modèle');
+    assert.equal(resolvedFallback.imageUrl, '/assets/fallback-sig.png');
+    assert.equal(resolvedFallback.nameSource, 'template');
+    assert.equal(resolvedFallback.imageSource, 'template');
+
+    // getSampleInscription(db, anneeActive) sélectionne l'année active
+    const sampleFirst = getSampleInscription(nextDb, firstAnnee.annee);
+    assert.equal(sampleFirst.annee, firstAnnee.annee);
+    assert.equal(sampleFirst.chefScolariteNom, 'ANDRIA Paul');
+  });
 });
+

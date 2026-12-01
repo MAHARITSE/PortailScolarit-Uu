@@ -154,7 +154,10 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const template = templates[kind];
 
   const allEnriched = useMemo(() => enrichInscriptions(db), [db]);
-  const defaultSample = useMemo(() => getSampleInscription(db), [db]);
+  const defaultSample = useMemo(
+    () => getSampleInscription(db, anneeActive),
+    [db, anneeActive]
+  );
 
   const sample = useMemo(() => {
     if (sampleId === 'auto') return defaultSample;

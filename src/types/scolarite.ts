@@ -120,6 +120,8 @@ export interface EnrichedInscription {
   niveau: string;
   parcours: string;
   annee: string;
+  chefScolariteNom?: string;
+  chefScolariteSignature?: string;
   photo: string;
   customValues: Record<string, string>;
 }

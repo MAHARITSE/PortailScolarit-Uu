@@ -760,6 +760,8 @@ export function enrichInscriptions(
       niveau: niveau.niveau,
       parcours: parcours ? parcours.parcours : '— Aucun —',
       annee: annee.annee,
+      chefScolariteNom: annee.chefScolariteNom ?? '',
+      chefScolariteSignature: annee.chefScolariteSignature ?? '',
       photo: etu.photo ?? '',
       customValues: ins.customValues ?? {},
     });
@@ -2649,15 +2651,61 @@ export function updateTemplateCardTitleLines(
   };
 }
 
+/**
+ * Résout le titre, le nom et l'image de signature à afficher sur la carte
+ * étudiant en donnant priorité au Chef de la Scolarité défini dans
+ * « Tables de saisie → Années » pour l'année de l'inscription, puis au
+ * modèle de carte en repli.
+ */
+export function getResolvedCardSignature(
+  record: Pick<
+    EnrichedInscription,
+    'chefScolariteNom' | 'chefScolariteSignature'
+  >,
+  template: DocumentTemplate
+): {
+  title: string;
+  name: string;
+  imageUrl: string;
+  nameSource: 'annee' | 'template' | 'none';
+  imageSource: 'annee' | 'template' | 'none';
+} {
+  const yearName = (record.chefScolariteNom ?? '').trim();
+  const tplName = (template.signature.name ?? '').trim();
+  const yearImage = (record.chefScolariteSignature ?? '').trim();
+  const tplImage = (template.signature.imageUrl ?? '').trim();
+  return {
+    title:
+      template.signature.title || 'Le Responsable de la Scolarité Centrale',
+    name: yearName || tplName,
+    imageUrl: yearImage || tplImage,
+    nameSource: yearName ? 'annee' : tplName ? 'template' : 'none',
+    imageSource: yearImage ? 'annee' : tplImage ? 'template' : 'none',
+  };
+}
+
 /** Étudiant fictif utilisé pour l'aperçu des modèles dans l'administration. */
-export function getSampleInscription(db: ScolariteDatabase): EnrichedInscription {
+export function getSampleInscription(
+  db: ScolariteDatabase,
+  anneeFilter?: string
+): EnrichedInscription {
+  if (anneeFilter && anneeFilter !== 'ALL') {
+    const filteredRows = enrichInscriptions(db, anneeFilter);
+    if (filteredRows[0]) {
+      return { ...filteredRows[0], photo: filteredRows[0].photo || '' };
+    }
+  }
   const rows = enrichInscriptions(db);
   const sample = rows[0];
   if (sample) return { ...sample, photo: sample.photo || '' };
+  const fallbackAnnee =
+    (anneeFilter
+      ? db.annees.find((a) => a.annee === anneeFilter)
+      : undefined) ?? db.annees[0];
   return {
     idInscription: 0,
     idEtudiant: 0,
-    idAnnee: 0,
+    idAnnee: fallbackAnnee?.id ?? 0,
     idFaculte: 0,
     idDomaine: 0,
     idMention: 0,
@@ -2688,7 +2736,9 @@ export function getSampleInscription(db: ScolariteDatabase): EnrichedInscription
     grade: 'Licence',
     niveau: 'L1',
     parcours: '— Aucun —',
-    annee: '2024-2025',
+    annee: fallbackAnnee?.annee ?? '2024-2025',
+    chefScolariteNom: fallbackAnnee?.chefScolariteNom ?? '',
+    chefScolariteSignature: fallbackAnnee?.chefScolariteSignature ?? '',
     photo: '',
     customValues: {},
   };

@@ -10,6 +10,7 @@ import {
   buildCardFieldGridRows,
   buildCertificateVariables,
   buildDocumentQrPayload,
+  getResolvedCardSignature,
   getResolvedCardTitleLines,
   isEmptyDocumentValue,
   renderCertificateBody,
@@ -198,9 +199,10 @@ export function StudentCardDocument({
     zIndex: offset.x || offset.y || isSelected ? 20 : undefined,
   });
 
+  const resolvedSignature = getResolvedCardSignature(record, tpl);
   const variables = buildCertificateVariables(record, tpl, {
-    signataireTitre: tpl.signature.title,
-    signataireNom: tpl.signature.name,
+    signataireTitre: resolvedSignature.title,
+    signataireNom: resolvedSignature.name,
   });
   const renderCardText = (raw: string): string =>
     raw.includes('{{') ? renderCertificateBody(raw, variables) : raw;
@@ -1011,7 +1013,8 @@ export function StudentCardDocument({
                   >
                     {signatureSelected &&
                       renderDragHandle('signature', signatureOffset)}
-                    {tpl.signature.title}
+                    {resolvedSignature.title}
+                    {resolvedSignature.name ? ` · ${resolvedSignature.name}` : ''}
                   </p>
                 )}
                 {!showFrontQr && card.showValidity && validityEnd && (
@@ -1581,22 +1584,22 @@ export function StudentCardDocument({
                       ? 'Chef Scolarité Centrale'
                       : tpl.signature.title}
                   </p>
-                  {tpl.signature.imageUrl ? (
+                  {resolvedSignature.imageUrl ? (
                     <img
-                      src={resolveAssetUrl(tpl.signature.imageUrl)}
+                      src={resolveAssetUrl(resolvedSignature.imageUrl)}
                       alt="Signature du Chef Scolarité"
                       referrerPolicy="no-referrer"
                       className="mx-auto my-[0.3mm] max-h-[7mm] w-auto object-contain pointer-events-none"
                     />
                   ) : null}
-                  {tpl.signature.name ? (
+                  {resolvedSignature.name ? (
                     <div
                       className={`${
-                        tpl.signature.imageUrl ? 'mt-[0.2mm]' : 'mt-[1.4mm]'
+                        resolvedSignature.imageUrl ? 'mt-[0.2mm]' : 'mt-[1.4mm]'
                       } pt-[0.4mm] text-[4.4pt] font-semibold`}
                       style={{ borderTop: `0.2mm solid ${appearance.textColor}55` }}
                     >
-                      {tpl.signature.name}
+                      {resolvedSignature.name}
                     </div>
                   ) : null}
                 </div>
