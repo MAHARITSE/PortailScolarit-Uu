@@ -1,13 +1,14 @@
-import { useMemo } from 'react';
+import { CSSProperties, useMemo } from 'react';
 import QRCode from 'qrcode';
 
 interface QrCodeCanvasProps {
   value: string;
   size?: number;
   className?: string;
+  style?: CSSProperties;
 }
 
-export function QrCodeCanvas({ value, size = 104, className = '' }: QrCodeCanvasProps) {
+export function QrCodeCanvas({ value, size = 104, className = '', style }: QrCodeCanvasProps) {
   const svgData = useMemo(() => {
     try {
       const qr = QRCode.create(value, { errorCorrectionLevel: 'M' });
@@ -56,6 +57,7 @@ export function QrCodeCanvas({ value, size = 104, className = '' }: QrCodeCanvas
       aria-label="Code QR de vérification du certificat"
       width={size}
       height={size}
+      style={style}
       viewBox={svgData.viewBox}
       shapeRendering="crispEdges"
       className={`block border border-slate-200 bg-white ${className}`}

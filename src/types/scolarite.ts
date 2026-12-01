@@ -309,6 +309,25 @@ export type StyledZoneKey =
   | 'footer'
   | 'legalMention';
 
+export type CardStyledZoneKey =
+  | 'headerYear'
+  | 'studentName'
+  | 'footer'
+  | 'backId'
+  | 'backNote'
+  | 'legalMention'
+  | 'validity'
+  | 'signature'
+  | 'photo'
+  | 'qr';
+
+export interface CardEditableLine extends ElementTypography {
+  id: string;
+  side: 'front' | 'back';
+  text: string;
+  color?: string;
+}
+
 export type PageElementSelection =
   | { kind: 'headerLine'; id: string }
   | { kind: 'reference' }
@@ -318,7 +337,10 @@ export type PageElementSelection =
   | { kind: 'signature' }
   | { kind: 'qr' }
   | { kind: 'footer' }
-  | { kind: 'legalMention' };
+  | { kind: 'legalMention' }
+  | { kind: 'cardTitleLine'; side: 'front' | 'back'; id: string }
+  | { kind: 'cardExtraLine'; side: 'front' | 'back'; id: string }
+  | { kind: 'cardZone'; zone: CardStyledZoneKey };
 
 export interface BodyTypography {
   fontFamily: BodyFontFamily;
@@ -599,9 +621,26 @@ export interface DocumentTemplate {
     backNote: string;
     footerText: string;
     frontFields: string[];
+    backFields: string[];
+    frontFieldPositions?: Record<string, string>;
+    backFieldPositions?: Record<string, string>;
+    frontLayout?: '2col' | '1col';
+    backLayout?: '2col' | '1col';
     fieldsFontFamily?: string;
     fieldsFontSizePt?: number;
     fieldsLabelSizePt?: number;
+    backFieldsFontFamily?: string;
+    backFieldsFontSizePt?: number;
+    backFieldsLabelSizePt?: number;
+    frontTitleLines?: CardEditableLine[];
+    backTitleLines?: CardEditableLine[];
+    extraLines?: CardEditableLine[];
+    elementStyles?: Partial<Record<CardStyledZoneKey, Partial<ElementTypography>>>;
+    showHeaderYear?: boolean;
+    showStudentName?: boolean;
+    showFooter?: boolean;
+    showBackNote?: boolean;
+    showBackId?: boolean;
     rounded: boolean;
   };
 }

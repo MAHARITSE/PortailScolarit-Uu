@@ -5,6 +5,7 @@ import {
   Eye,
   FileBadge,
   LayoutTemplate,
+  Plus,
   Printer,
   Redo2,
   RotateCcw,
@@ -18,6 +19,7 @@ import {
   DEFAULT_SECTION_ORDER,
   QR_PIXEL_SIZES,
   enrichInscriptions,
+  getResolvedCardTitleLines,
   getResolvedHeaderLines,
   getSampleInscription,
   loadDocumentTemplates,
@@ -25,9 +27,12 @@ import {
   resetDocumentTemplate,
   saveDocumentTemplates,
   syncHeaderLegacyFields,
+  updateTemplateCardTitleLines,
 } from '../services/database';
 import {
   BodyFontFamily,
+  CardEditableLine,
+  CardStyledZoneKey,
   CertificateSectionKey,
   DocumentKind,
   DocumentTemplate,
@@ -105,7 +110,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('structure');
   const [zoom, setZoom] = useState(0.85);
   const [cardSide, setCardSide] = useState<'front' | 'back'>('front');
-  const [livePreview, setLivePreview] = useState(true);
   const [showPrintSheets, setShowPrintSheets] = useState(false);
   const [activeZone, setActiveZone] = useState<DocumentZoneTarget | null>('header');
   const [pageSelection, setPageSelection] = useState<PageElementSelection | null>(
@@ -274,6 +278,19 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const handleZoneSelect = (zone: DocumentZoneTarget) => {
     setActiveZone(zone);
     setInspectorTab(ZONE_TO_TAB[zone] ?? 'structure');
+    if (zone === 'cardFront' || zone === 'cardPhoto') {
+      setCardSide('front');
+    } else if (zone === 'cardBack') {
+      setCardSide('back');
+    }
+    if (kind === 'carte') {
+      if (zone === 'cardPhoto') {
+        setPageSelection({ kind: 'cardZone', zone: 'photo' });
+      } else if (zone === 'qr') {
+        setPageSelection({ kind: 'cardZone', zone: 'qr' });
+      }
+      return;
+    }
     if (zone === 'header') {
       const lines = getResolvedHeaderLines(template.header);
       setPageSelection((prev) =>
@@ -684,8 +701,524 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     });
   };
 
+  const handleUpdateCardTitleLine = (
+    side: 'front' | 'back',
+    lineId: string,
+    patch: Partial<CardEditableLine>
+  ) => {
+    updateTemplate((current) => {
+      const lines = getResolvedCardTitleLines(current, side);
+      const nextLines = lines.map((l) =>
+        l.id === lineId ? { ...l, ...patch } : l
+      );
+      return updateTemplateCardTitleLines(current, side, nextLines);
+    });
+  };
+
+  const handleMoveCardTitleLine = (
+    side: 'front' | 'back',
+    lineId: string,
+    delta: -1 | 1
+  ) => {
+    updateTemplate((current) => {
+      const lines = getResolvedCardTitleLines(current, side);
+      const idx = lines.findIndex((l) => l.id === lineId);
+      const target = idx + delta;
+      if (idx < 0 || target < 0 || target >= lines.length) return current;
+      const copy = [...lines];
+      const [removed] = copy.splice(idx, 1);
+      copy.splice(target, 0, removed);
+      return updateTemplateCardTitleLines(current, side, copy);
+    });
+  };
+
+  const handleDeleteCardTitleLine = (side: 'front' | 'back', lineId: string) => {
+    const lines = getResolvedCardTitleLines(template, side);
+    const idx = lines.findIndex((l) => l.id === lineId);
+    const nextLines = lines.filter((l) => l.id !== lineId);
+    updateTemplate((current) =>
+      updateTemplateCardTitleLines(current, side, nextLines)
+    );
+    const fallback = nextLines[Math.max(0, idx - 1)];
+    setPageSelection(
+      fallback ? { kind: 'cardTitleLine', side, id: fallback.id } : null
+    );
+  };
+
+  const handleAddCardTitleLine = (side: 'front' | 'back') => {
+    const id = `ctl_${Date.now().toString(36)}`;
+    const newLine: CardEditableLine = {
+      id,
+      side,
+      text: side === 'front' ? 'Nouvelle ligne titre' : 'Nouvelle ligne verso',
+      fontFamily: 'Arial',
+      fontSize: 7,
+      bold: false,
+      italic: false,
+      underline: false,
+      uppercase: false,
+      align: 'left',
+      offsetX: 0,
+      offsetY: 0,
+    };
+    updateTemplate((current) => {
+      const lines = getResolvedCardTitleLines(current, side);
+      return {
+        ...updateTemplateCardTitleLines(current, side, [...lines, newLine]),
+        blocks: { ...current.blocks, header: true },
+      };
+    });
+    setPageSelection({ kind: 'cardTitleLine', side, id });
+  };
+
+  const handleUpdateCardExtraLine = (
+    lineId: string,
+    patch: Partial<CardEditableLine>
+  ) => {
+    updateTemplate((current) => ({
+      ...current,
+      card: {
+        ...current.card,
+        extraLines: (current.card.extraLines ?? []).map((l) =>
+          l.id === lineId ? { ...l, ...patch } : l
+        ),
+      },
+    }));
+  };
+
+  const handleMoveCardExtraLine = (
+    side: 'front' | 'back',
+    lineId: string,
+    delta: -1 | 1
+  ) => {
+    updateTemplate((current) => {
+      const all = current.card.extraLines ?? [];
+      const sideLines = all.filter((l) => l.side === side);
+      const otherLines = all.filter((l) => l.side !== side);
+      const idx = sideLines.findIndex((l) => l.id === lineId);
+      const target = idx + delta;
+      if (idx < 0 || target < 0 || target >= sideLines.length) return current;
+      const copy = [...sideLines];
+      const [removed] = copy.splice(idx, 1);
+      copy.splice(target, 0, removed);
+      return {
+        ...current,
+        card: {
+          ...current.card,
+          extraLines: [...otherLines, ...copy],
+        },
+      };
+    });
+  };
+
+  const handleDeleteCardExtraLine = (side: 'front' | 'back', lineId: string) => {
+    const remaining = (template.card.extraLines ?? []).filter(
+      (l) => l.id !== lineId
+    );
+    updateTemplate((current) => ({
+      ...current,
+      card: {
+        ...current.card,
+        extraLines: remaining,
+      },
+    }));
+    const sideRemaining = remaining.filter((l) => l.side === side);
+    setPageSelection(
+      sideRemaining[0]
+        ? { kind: 'cardExtraLine', side, id: sideRemaining[0].id }
+        : null
+    );
+  };
+
+  const handleAddCardExtraLine = (side: 'front' | 'back') => {
+    const id = `cel_${Date.now().toString(36)}`;
+    const newLine: CardEditableLine = {
+      id,
+      side,
+      text: 'Ligne modifiable',
+      fontFamily: 'Arial',
+      fontSize: 7,
+      bold: false,
+      italic: false,
+      underline: false,
+      uppercase: false,
+      align: 'left',
+      offsetX: 0,
+      offsetY: 0,
+    };
+    updateTemplate((current) => ({
+      ...current,
+      card: {
+        ...current.card,
+        extraLines: [...(current.card.extraLines ?? []), newLine],
+      },
+    }));
+    setPageSelection({ kind: 'cardExtraLine', side, id });
+  };
+
+  const CARD_ZONE_LABELS: Record<
+    CardStyledZoneKey,
+    { title: string; hasTypography: boolean }
+  > = {
+    headerYear: { title: 'Année universitaire (bandeau)', hasTypography: true },
+    studentName: { title: 'Nom et prénom(s)', hasTypography: true },
+    footer: { title: 'Pied de carte (Recto)', hasTypography: true },
+    backId: { title: 'Identifiant #étudiant (Verso)', hasTypography: true },
+    backNote: { title: 'Note / Consigne (Verso)', hasTypography: true },
+    legalMention: { title: 'Mention légale (Verso)', hasTypography: true },
+    validity: { title: 'Durée de validité', hasTypography: true },
+    signature: { title: 'Signataire', hasTypography: true },
+    photo: { title: 'Photo d’identité', hasTypography: false },
+    qr: { title: 'QR Code de vérification', hasTypography: false },
+  };
+
+  const getCardZoneTypography = (
+    zone: CardStyledZoneKey
+  ): ElementTypography => {
+    const custom = template.card.elementStyles?.[zone];
+    const defaults: Record<CardStyledZoneKey, ElementTypography> = {
+      headerYear: {
+        fontFamily: 'JetBrains Mono',
+        fontSize: 7,
+        bold: true,
+        italic: false,
+        underline: false,
+        uppercase: false,
+        align: 'right',
+        offsetX: 0,
+        offsetY: 0,
+      },
+      studentName: {
+        fontFamily: 'Arial',
+        fontSize: 11,
+        bold: true,
+        italic: false,
+        underline: false,
+        uppercase: false,
+        align: 'left',
+        offsetX: 0,
+        offsetY: 0,
+      },
+      footer: {
+        fontFamily: 'Arial',
+        fontSize: 6,
+        bold: false,
+        italic: false,
+        underline: false,
+        uppercase: false,
+        align: 'left',
+        offsetX: 0,
+        offsetY: 0,
+      },
+      backId: {
+        fontFamily: 'JetBrains Mono',
+        fontSize: 7,
+        bold: false,
+        italic: false,
+        underline: false,
+        uppercase: false,
+        align: 'right',
+        offsetX: 0,
+        offsetY: 0,
+      },
+      backNote: {
+        fontFamily: 'Arial',
+        fontSize: 6,
+        bold: false,
+        italic: false,
+        underline: false,
+        uppercase: false,
+        align: 'left',
+        offsetX: 0,
+        offsetY: 0,
+      },
+      legalMention: {
+        fontFamily: 'Arial',
+        fontSize: 5,
+        bold: false,
+        italic: false,
+        underline: false,
+        uppercase: false,
+        align: 'center',
+        offsetX: 0,
+        offsetY: 0,
+      },
+      validity: {
+        fontFamily: 'JetBrains Mono',
+        fontSize: 6,
+        bold: false,
+        italic: false,
+        underline: false,
+        uppercase: false,
+        align: 'center',
+        offsetX: 0,
+        offsetY: 0,
+      },
+      signature: {
+        fontFamily: 'Arial',
+        fontSize: 6,
+        bold: false,
+        italic: false,
+        underline: false,
+        uppercase: false,
+        align: 'center',
+        offsetX: 0,
+        offsetY: 0,
+      },
+      photo: {
+        fontFamily: 'Arial',
+        fontSize: 7,
+        bold: false,
+        italic: false,
+        underline: false,
+        uppercase: false,
+        align: 'center',
+        offsetX: 0,
+        offsetY: 0,
+      },
+      qr: {
+        fontFamily: 'Arial',
+        fontSize: 7,
+        bold: false,
+        italic: false,
+        underline: false,
+        uppercase: false,
+        align: 'center',
+        offsetX: 0,
+        offsetY: 0,
+      },
+    };
+    const base = defaults[zone];
+    return {
+      fontFamily: custom?.fontFamily || base.fontFamily,
+      fontSize:
+        custom?.fontSize && custom.fontSize > 0
+          ? custom.fontSize
+          : base.fontSize,
+      bold: custom?.bold ?? base.bold,
+      italic: custom?.italic ?? base.italic,
+      underline: custom?.underline ?? base.underline,
+      uppercase: custom?.uppercase ?? base.uppercase,
+      align: custom?.align ?? base.align,
+      offsetX: custom?.offsetX ?? 0,
+      offsetY: custom?.offsetY ?? 0,
+    };
+  };
+
+  const handleUpdateCardZoneStyle = (
+    zone: CardStyledZoneKey,
+    patch: Partial<ElementTypography>
+  ) => {
+    updateTemplate((current) => ({
+      ...current,
+      card: {
+        ...current.card,
+        elementStyles: {
+          ...(current.card.elementStyles ?? {}),
+          [zone]: {
+            ...(current.card.elementStyles?.[zone] ?? {}),
+            ...patch,
+          },
+        },
+      },
+    }));
+  };
+
+  const handleDeleteCardZone = (zone: CardStyledZoneKey) => {
+    updateTemplate((current) => {
+      switch (zone) {
+        case 'headerYear':
+          return { ...current, card: { ...current.card, showHeaderYear: false } };
+        case 'studentName':
+          return { ...current, card: { ...current.card, showStudentName: false } };
+        case 'footer':
+          return { ...current, card: { ...current.card, showFooter: false } };
+        case 'backId':
+          return { ...current, card: { ...current.card, showBackId: false } };
+        case 'backNote':
+          return { ...current, card: { ...current.card, showBackNote: false } };
+        case 'legalMention':
+          return {
+            ...current,
+            blocks: { ...current.blocks, legalMention: false },
+          };
+        case 'validity':
+          return { ...current, card: { ...current.card, showValidity: false } };
+        case 'signature':
+          return {
+            ...current,
+            blocks: { ...current.blocks, signature: false },
+          };
+        case 'photo':
+          return { ...current, card: { ...current.card, showPhoto: false } };
+        case 'qr':
+          return {
+            ...current,
+            blocks: { ...current.blocks, qr: false },
+            qr: { ...current.qr, enabled: false },
+          };
+      }
+    });
+    setPageSelection(null);
+  };
+
+  const selectCardFace = (nextSide: 'front' | 'back') => {
+    setCardSide(nextSide);
+    const lines = getResolvedCardTitleLines(template, nextSide);
+    setPageSelection((prev) => {
+      if (
+        prev &&
+        ((prev.kind === 'cardTitleLine' && prev.side !== nextSide) ||
+          (prev.kind === 'cardExtraLine' && prev.side !== nextSide))
+      ) {
+        return lines[0]
+          ? { kind: 'cardTitleLine', side: nextSide, id: lines[0].id }
+          : null;
+      }
+      return prev;
+    });
+  };
+
   const pageToolbarProps = (() => {
-    if (kind !== 'certificat' || !pageSelection) return null;
+    if (!pageSelection) return null;
+
+    if (kind === 'carte') {
+      if (pageSelection.kind === 'cardTitleLine') {
+        const lines = getResolvedCardTitleLines(template, pageSelection.side);
+        const idx = lines.findIndex((l) => l.id === pageSelection.id);
+        const line = idx >= 0 ? lines[idx] : null;
+        if (!line) return null;
+        return {
+          kicker: `TITRE / EN-TÊTE (${pageSelection.side === 'front' ? 'RECTO' : 'VERSO'})`,
+          title: `Ligne ${idx + 1} sur ${lines.length}`,
+          value: line as ElementTypography,
+          allowJustify: false,
+          minFontSize: 5,
+          canMoveUp: idx > 0,
+          canMoveDown: idx < lines.length - 1,
+          canDelete: true,
+          deleteTitle: 'Supprimer cette ligne de titre',
+          positionControls: {
+            x: line.offsetX ?? 0,
+            y: line.offsetY ?? 0,
+            onChange: (x: number, y: number) =>
+              handleUpdateCardTitleLine(pageSelection.side, line.id, {
+                offsetX: Math.round(x),
+                offsetY: Math.round(y),
+              }),
+            onReset: () =>
+              handleUpdateCardTitleLine(pageSelection.side, line.id, {
+                offsetX: 0,
+                offsetY: 0,
+              }),
+          },
+          onUpdate: (typoPatch: Partial<ElementTypography>) => {
+            const { align, ...rest } = typoPatch;
+            handleUpdateCardTitleLine(pageSelection.side, line.id, {
+              ...rest,
+              ...(align
+                ? { align: align === 'justify' ? 'left' : align }
+                : {}),
+            });
+          },
+          onMove: (delta: -1 | 1) =>
+            handleMoveCardTitleLine(pageSelection.side, line.id, delta),
+          onDelete: () =>
+            handleDeleteCardTitleLine(pageSelection.side, line.id),
+        };
+      }
+
+      if (pageSelection.kind === 'cardExtraLine') {
+        const sideLines = (template.card.extraLines ?? []).filter(
+          (l) => l.side === pageSelection.side
+        );
+        const idx = sideLines.findIndex((l) => l.id === pageSelection.id);
+        const line = idx >= 0 ? sideLines[idx] : null;
+        if (!line) return null;
+        return {
+          kicker: `LIGNE MODIFIABLE (${pageSelection.side === 'front' ? 'RECTO' : 'VERSO'})`,
+          title: `Ligne ${idx + 1} sur ${sideLines.length}`,
+          value: line as ElementTypography,
+          allowJustify: false,
+          minFontSize: 5,
+          canMoveUp: idx > 0,
+          canMoveDown: idx < sideLines.length - 1,
+          canDelete: true,
+          deleteTitle: 'Supprimer cette ligne modifiable',
+          positionControls: {
+            x: line.offsetX ?? 0,
+            y: line.offsetY ?? 0,
+            onChange: (x: number, y: number) =>
+              handleUpdateCardExtraLine(line.id, {
+                offsetX: Math.round(x),
+                offsetY: Math.round(y),
+              }),
+            onReset: () =>
+              handleUpdateCardExtraLine(line.id, { offsetX: 0, offsetY: 0 }),
+          },
+          onUpdate: (typoPatch: Partial<ElementTypography>) => {
+            const { align, ...rest } = typoPatch;
+            handleUpdateCardExtraLine(line.id, {
+              ...rest,
+              ...(align
+                ? { align: align === 'justify' ? 'left' : align }
+                : {}),
+            });
+          },
+          onMove: (delta: -1 | 1) =>
+            handleMoveCardExtraLine(pageSelection.side, line.id, delta),
+          onDelete: () =>
+            handleDeleteCardExtraLine(pageSelection.side, line.id),
+        };
+      }
+
+      if (pageSelection.kind === 'cardZone') {
+        const meta = CARD_ZONE_LABELS[pageSelection.zone];
+        const typo = getCardZoneTypography(pageSelection.zone);
+        return {
+          kicker: 'ÉLÉMENT DE LA CARTE',
+          title: meta.title,
+          value: meta.hasTypography ? typo : undefined,
+          allowJustify: false,
+          minFontSize: 5,
+          canMoveUp: false,
+          canMoveDown: false,
+          canDelete: true,
+          deleteTitle: `Supprimer / masquer : ${meta.title}`,
+          positionControls: {
+            x: typo.offsetX ?? 0,
+            y: typo.offsetY ?? 0,
+            onChange: (x: number, y: number) =>
+              handleUpdateCardZoneStyle(pageSelection.zone, {
+                offsetX: Math.round(x),
+                offsetY: Math.round(y),
+              }),
+            onReset: () =>
+              handleUpdateCardZoneStyle(pageSelection.zone, {
+                offsetX: 0,
+                offsetY: 0,
+              }),
+          },
+          onUpdate: meta.hasTypography
+            ? (typoPatch: Partial<ElementTypography>) => {
+                const { align, ...rest } = typoPatch;
+                handleUpdateCardZoneStyle(pageSelection.zone, {
+                  ...rest,
+                  ...(align
+                    ? { align: align === 'justify' ? 'left' : align }
+                    : {}),
+                });
+              }
+            : undefined,
+          onMove: () => {},
+          onDelete: () => handleDeleteCardZone(pageSelection.zone),
+        };
+      }
+
+      return null;
+    }
+
+    if (kind !== 'certificat') return null;
 
     if (pageSelection.kind === 'headerLine' && selectedHeaderLine) {
       return {
@@ -778,7 +1311,14 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
       };
     }
 
-    if (pageSelection.kind !== 'headerLine') {
+    if (
+      pageSelection.kind === 'reference' ||
+      pageSelection.kind === 'title' ||
+      pageSelection.kind === 'body' ||
+      pageSelection.kind === 'signature' ||
+      pageSelection.kind === 'footer' ||
+      pageSelection.kind === 'legalMention'
+    ) {
       const zoneKey = pageSelection.kind;
       const meta = ZONE_LABELS[zoneKey];
       const secIdx = sectionOrder.indexOf(meta.sectionKey);
@@ -934,13 +1474,28 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                   onClick={() => {
                     setKind(tab.key);
                     setActiveZone(tab.key === 'certificat' ? 'header' : null);
-                    const firstId =
-                      tab.key === 'certificat'
-                        ? getResolvedHeaderLines(templates.certificat.header)[0]?.id
-                        : undefined;
-                    setPageSelection(
-                      firstId ? { kind: 'headerLine', id: firstId } : null
-                    );
+                    if (tab.key === 'certificat') {
+                      const firstId = getResolvedHeaderLines(
+                        templates.certificat.header
+                      )[0]?.id;
+                      setPageSelection(
+                        firstId ? { kind: 'headerLine', id: firstId } : null
+                      );
+                    } else {
+                      const firstCardLine = getResolvedCardTitleLines(
+                        templates.carte,
+                        cardSide
+                      )[0];
+                      setPageSelection(
+                        firstCardLine
+                          ? {
+                              kind: 'cardTitleLine',
+                              side: cardSide,
+                              id: firstCardLine.id,
+                            }
+                          : null
+                      );
+                    }
                   }}
                   className={`flex-1 sm:flex-none justify-center px-3 py-1.5 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
                     active
@@ -1011,10 +1566,36 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           >
             {kind === 'carte' && (
               <div className="shrink-0 rounded-lg border border-slate-200 bg-white p-2.5">
-                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
-                  <CreditCard className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  Aperçu de la carte
-                  <span className="font-normal text-slate-500">· temps réel</span>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                    <CreditCard className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    Aperçu de la carte
+                    <span className="font-normal text-slate-500">· temps réel</span>
+                  </div>
+                  <div className="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => selectCardFace('front')}
+                      className={`px-2 py-0.5 rounded font-medium transition-colors ${
+                        cardSide === 'front'
+                          ? 'bg-white text-blue-700 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Recto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectCardFace('back')}
+                      className={`px-2 py-0.5 rounded font-medium transition-colors ${
+                        cardSide === 'back'
+                          ? 'bg-white text-blue-700 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Verso
+                    </button>
+                  </div>
                 </div>
                 <div className="rounded bg-slate-100/80 p-2">
                   <StudentCardPreview
@@ -1023,11 +1604,13 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                     showBack
                     maxHeightPx={180}
                     activeSide={cardSide}
-                    onSelectSide={setCardSide}
+                    onSelectSide={selectCardFace}
                   />
                 </div>
                 <p className="mt-1.5 text-[10px] text-slate-500">
-                  {cardSide === 'front' ? 'Recto affiché' : 'Verso affiché'} · Cliquer sur le recto ou le verso
+                  {cardSide === 'front'
+                    ? 'Face active : Recto · Réglages du recto affichés ci-dessous'
+                    : 'Face active : Verso · Réglages du verso affichés ci-dessous'}
                 </p>
               </div>
             )}
@@ -1042,6 +1625,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 patchSection={patchSection}
                 replaceTemplate={replaceTemplate}
                 cardSide={cardSide}
+                onChangeCardSide={selectCardFace}
               />
             </div>
           </div>
@@ -1082,18 +1666,30 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                   </button>
 
                   {kind === 'carte' && !showPrintSheets && (
-                    <button
-                      type="button"
-                      onClick={() => setLivePreview((v) => !v)}
-                      className={`px-2.5 py-1.5 text-[11px] font-medium rounded border inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                        livePreview
-                          ? 'bg-emerald-600 border-emerald-600 text-white'
-                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Eye className="w-3 h-3" />
-                      Afficher en temps réel
-                    </button>
+                    <div className="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => selectCardFace('front')}
+                        className={`px-2.5 py-1 rounded font-medium transition-colors ${
+                          cardSide === 'front'
+                            ? 'bg-white text-blue-700 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Recto
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectCardFace('back')}
+                        className={`px-2.5 py-1 rounded font-medium transition-colors ${
+                          cardSide === 'back'
+                            ? 'bg-white text-blue-700 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Verso
+                      </button>
+                    </div>
                   )}
 
                   <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
@@ -1164,6 +1760,86 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 {!showPrintSheets && pageToolbarProps && (
                   <div className="max-w-[794px] mx-auto">
                     <PageElementToolbar {...pageToolbarProps} />
+                  </div>
+                )}
+
+                {!showPrintSheets && kind === 'carte' && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="max-w-[794px] mx-auto flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-white/90 border border-slate-200 rounded-xl text-[11px]"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleAddCardTitleLine(cardSide)}
+                        className="px-2.5 py-1 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/50 text-emerald-700 font-medium hover:bg-emerald-50 inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3 h-3" /> Ligne d’en-tête ({cardSide === 'front' ? 'Recto' : 'Verso'})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAddCardExtraLine(cardSide)}
+                        className="px-2.5 py-1 rounded-lg border border-dashed border-blue-300 bg-blue-50/50 text-blue-700 font-medium hover:bg-blue-50 inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3 h-3" /> Ligne modifiable ({cardSide === 'front' ? 'Recto' : 'Verso'})
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {!template.blocks.header && (
+                        <button
+                          type="button"
+                          onClick={() => patchSection('blocks', { header: true })}
+                          className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700"
+                        >
+                          + En-tête
+                        </button>
+                      )}
+                      {cardSide === 'front' && template.card.showStudentName === false && (
+                        <button
+                          type="button"
+                          onClick={() => patchSection('card', { showStudentName: true })}
+                          className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700"
+                        >
+                          + Nom étudiant
+                        </button>
+                      )}
+                      {cardSide === 'front' && template.card.showHeaderYear === false && (
+                        <button
+                          type="button"
+                          onClick={() => patchSection('card', { showHeaderYear: true })}
+                          className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700"
+                        >
+                          + Année
+                        </button>
+                      )}
+                      {cardSide === 'front' && template.card.showFooter === false && (
+                        <button
+                          type="button"
+                          onClick={() => patchSection('card', { showFooter: true })}
+                          className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700"
+                        >
+                          + Pied de carte
+                        </button>
+                      )}
+                      {cardSide === 'back' && template.card.showBackId === false && (
+                        <button
+                          type="button"
+                          onClick={() => patchSection('card', { showBackId: true })}
+                          className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700"
+                        >
+                          + #ID
+                        </button>
+                      )}
+                      {cardSide === 'back' && template.card.showBackNote === false && (
+                        <button
+                          type="button"
+                          onClick={() => patchSection('card', { showBackNote: true })}
+                          className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700"
+                        >
+                          + Note verso
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -1279,6 +1955,43 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                             scale={cardScale}
                             onSelectZone={handleZoneSelect}
                             activeZone={activeZone}
+                            pageSelection={pageSelection}
+                            onSelectPageElement={(sel) => setPageSelection(sel)}
+                            onUpdateCardTitleLineText={(side, id, text) =>
+                              handleUpdateCardTitleLine(side, id, { text })
+                            }
+                            onUpdateCardTitleLinePosition={(side, id, x, y) =>
+                              handleUpdateCardTitleLine(side, id, {
+                                offsetX: x,
+                                offsetY: y,
+                              })
+                            }
+                            onAddCardTitleLine={handleAddCardTitleLine}
+                            onUpdateCardExtraLineText={(id, text) =>
+                              handleUpdateCardExtraLine(id, { text })
+                            }
+                            onUpdateCardExtraLinePosition={(id, x, y) =>
+                              handleUpdateCardExtraLine(id, {
+                                offsetX: x,
+                                offsetY: y,
+                              })
+                            }
+                            onAddCardExtraLine={handleAddCardExtraLine}
+                            onUpdateCardZonePosition={(zone, x, y) =>
+                              handleUpdateCardZoneStyle(zone, {
+                                offsetX: x,
+                                offsetY: y,
+                              })
+                            }
+                            onUpdateCardZoneText={(zone, text) => {
+                              if (zone === 'footer') {
+                                patchSection('card', { footerText: text });
+                              } else if (zone === 'backNote') {
+                                patchSection('card', { backNote: text });
+                              } else if (zone === 'legalMention') {
+                                patchSection('texts', { legalMention: text });
+                              }
+                            }}
                           />
                         </div>
                       );
@@ -1289,7 +2002,9 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
             </div>
 
             <p className="text-[11px] text-slate-500 px-1">
-              Astuce : cliquez directement sur n’importe quel élément de la page (en-tête, référence, titre, texte, signature, pied de page) pour le modifier en direct.
+              {kind === 'carte'
+                ? 'Astuce : cliquez sur un titre, un texte ou une ligne de la carte pour modifier sa police, son texte, le déplacer librement (glisser ou X/Y), le supprimer ou ajouter des lignes modifiables.'
+                : 'Astuce : cliquez directement sur n’importe quel élément de la page (en-tête, référence, titre, texte, signature, pied de page) pour le modifier en direct.'}
             </p>
           </div>
         </div>

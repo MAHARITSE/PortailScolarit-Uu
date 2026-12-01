@@ -95,7 +95,10 @@ import {
   probeWampServerAvailability,
   getAcademicYearSummary,
   getStudentLastInscription,
+  getVisibleCardBackFields,
   getVisibleCardFrontFields,
+  DEFAULT_CARD_BACK_FIELDS,
+  DEFAULT_CARD_FRONT_FIELDS,
   getVisibleDocumentRows,
   getWorkbookSheetNames,
   importDatabaseJson,
@@ -127,10 +130,16 @@ import {
   parseDateToISO,
   parseExcelWorkbook,
   previewExcelReferentialsToCreate,
+  buildCardFieldGridRows,
+  nextCardFieldCoordinate,
+  parseCardFieldCoordinate,
+  sortCardFieldIdsByPosition,
   sortAnneesDesc,
   validateNewInscriptionFields,
   suggestNextAnneeLabel,
   syncHeaderLegacyFields,
+  getResolvedCardTitleLines,
+  updateTemplateCardTitleLines,
   updateStudentPhoto,
   verifyCertificateQuery,
 } from '../src/services/database';
@@ -4445,7 +4454,184 @@ describe('Options Excel : export et import avec ou sans photos', () => {
   });
 });
 
+describe('Paramétrage Carte étudiant Recto / Verso (grille 2 par ligne & données verso)', () => {
+  it('fournit les réglages par défaut recto/verso et respecte l’ordre exact ligne.colonne', () => {
+    const tpl = mergeDocumentTemplate('carte', {});
+    assert.equal(tpl.card.frontLayout, '2col');
+    assert.equal(tpl.card.backLayout, '2col');
+    assert.deepEqual(tpl.card.frontFields, DEFAULT_CARD_FRONT_FIELDS);
+    assert.deepEqual(tpl.card.backFields, DEFAULT_CARD_BACK_FIELDS);
 
+    const db = getSeedDatabase();
+    const record = {
+      ...enrichInscriptions(db)[0],
+      numeroCin: '501 000 000 001',
+      dateNaissance: '2003-05-12',
+      lieuNaissance: 'Toliara',
+      telephone: '034 11 222 33',
+      email: 'etudiant@univ-toliara.mg',
+      adresse: 'Maninday, Toliara',
+    };
 
+    // Inversion d'un champ de 3e ligne (index 4 -> 3.1) vers la 1re ligne (index 0 -> 1.1)
+    const reorderedBack = [...DEFAULT_CARD_BACK_FIELDS];
+    [reorderedBack[0], reorderedBack[4]] = [reorderedBack[4], reorderedBack[0]];
 
+    const visibleBack = getVisibleCardBackFields(record, reorderedBack);
+    assert.ok(visibleBack.length >= 2);
+    assert.equal(visibleBack[0].id, reorderedBack[0]);
 
+    const visibleFront = getVisibleCardFrontFields(record, [
+      'mention',
+      'niveau',
+      'numInscription',
+      'annee',
+    ]);
+    assert.deepEqual(
+      visibleFront.map((f) => f.id),
+      ['mention', 'niveau', 'numInscription', 'annee']
+    );
+  });
+
+  it('respecte les coordonnées saisies manuellement (ex. 3.3) sans faire remonter les champs dans les espaces libres au-dessus', () => {
+    const db = getSeedDatabase();
+    const record = {
+      ...enrichInscriptions(db)[0],
+      numeroCin: '',
+      numInscription: '250099',
+      dateNaissance: '2003-05-12',
+      lieuNaissance: 'Toliara',
+      telephone: '034 11 222 33',
+      email: 'etudiant@univ-toliara.mg',
+      adresse: 'Maninday, Toliara',
+    };
+
+    assert.deepEqual(parseCardFieldCoordinate('3.3', 0, '2col'), { row: 3, col: 3 });
+    assert.deepEqual(parseCardFieldCoordinate('2,1', 0, '2col'), { row: 2, col: 1 });
+
+    const fieldIds = [
+      'numInscription',
+      'numeroCin',
+      'telephone',
+      'email',
+      'adresse',
+    ];
+    const positions: Record<string, string> = {
+      numInscription: '1.1',
+      numeroCin: '1.2', // vide pour cet étudiant -> la case 1.2 reste vide
+      // ligne 2 volontairement laissée vide
+      telephone: '3.1',
+      email: '3.2',
+      adresse: '3.3',
+    };
+
+    const rows = buildCardFieldGridRows(record, fieldIds, positions, '2col');
+    assert.equal(rows.length, 3);
+    assert.equal(rows[0].columnCount, 2);
+    assert.equal(rows[0].cellsByCol[0].items[0].id, 'numInscription');
+    assert.equal(rows[0].cellsByCol[0].items[0].empty, false);
+    assert.equal(rows[0].cellsByCol[1].items[0].id, 'numeroCin');
+    assert.equal(rows[0].cellsByCol[1].items[0].empty, true);
+
+    // Ligne 2 vide préservée : les champs de la ligne 3 ne remontent pas en ligne 2
+    assert.equal(rows[1].rowNumber, 2);
+    assert.equal(
+      rows[1].cellsByCol.every((c) => c.items.length === 0),
+      true
+    );
+
+    // Ligne 3 étendue à 3 colonnes (3.1, 3.2, 3.3)
+    assert.equal(rows[2].rowNumber, 3);
+    assert.equal(rows[2].columnCount, 3);
+    assert.equal(rows[2].cellsByCol[0].items[0].id, 'telephone');
+    assert.equal(rows[2].cellsByCol[1].items[0].id, 'email');
+    assert.equal(rows[2].cellsByCol[2].items[0].id, 'adresse');
+
+    assert.deepEqual(
+      sortCardFieldIdsByPosition(
+        ['adresse', 'telephone', 'numeroCin', 'numInscription', 'email'],
+        positions,
+        '2col'
+      ),
+      ['numInscription', 'numeroCin', 'telephone', 'email', 'adresse']
+    );
+
+    assert.equal(nextCardFieldCoordinate(fieldIds, positions, '2col'), '4.1');
+  });
+
+  it('gère les titres déplacables/supprimables, lignes modifiables et styles libres sur la carte étudiant (Recto / Verso)', () => {
+    const base = mergeDocumentTemplate('carte', {});
+
+    // 1. Titres résolus par défaut : 2 lignes au recto, 1 ligne au verso
+    const frontDefaults = getResolvedCardTitleLines(base, 'front');
+    assert.equal(frontDefaults.length, 2);
+    assert.equal(frontDefaults[0].id, 'ct_front_1');
+    assert.equal(frontDefaults[1].id, 'ct_front_2');
+    const backDefaults = getResolvedCardTitleLines(base, 'back');
+    assert.equal(backDefaults.length, 1);
+    assert.equal(backDefaults[0].id, 'ct_back_1');
+
+    // 2. Modification, déplacement X/Y, réordonnancement et ajout d'une ligne titre recto
+    const reorderedFront = [
+      { ...frontDefaults[1], text: 'CARTE ÉTUDIANT PRO', offsetX: 12, offsetY: -4 },
+      { ...frontDefaults[0], text: 'Université de Toliara' },
+      {
+        id: 'ctl_custom_1',
+        side: 'front' as const,
+        text: 'Année {{annee_scolaire}}',
+        fontFamily: 'Arial',
+        fontSize: 7,
+        bold: false,
+        italic: true,
+        underline: false,
+        uppercase: false,
+        align: 'left' as const,
+        offsetX: 4,
+        offsetY: 2,
+      },
+    ];
+    const withUpdatedFront = updateTemplateCardTitleLines(base, 'front', reorderedFront);
+    assert.equal(withUpdatedFront.header.line4, 'Université de Toliara');
+    assert.equal(withUpdatedFront.texts.title, 'CARTE ÉTUDIANT PRO');
+    assert.equal(getResolvedCardTitleLines(withUpdatedFront, 'front').length, 3);
+
+    // 3. Suppression complète des titres recto conservée après mergeDocumentTemplate
+    const withoutFrontTitles = updateTemplateCardTitleLines(withUpdatedFront, 'front', []);
+    assert.deepEqual(getResolvedCardTitleLines(withoutFrontTitles, 'front'), []);
+    const mergedEmpty = mergeDocumentTemplate('carte', withoutFrontTitles);
+    assert.deepEqual(getResolvedCardTitleLines(mergedEmpty, 'front'), []);
+
+    // 4. Lignes modifiables (extraLines) et styles/positions libres (elementStyles) conservés au merge
+    const withExtras = {
+      ...withUpdatedFront,
+      card: {
+        ...withUpdatedFront.card,
+        showFooter: false,
+        extraLines: [
+          {
+            id: 'cel_1',
+            side: 'front' as const,
+            text: 'Boursier : Oui',
+            fontFamily: 'Arial',
+            fontSize: 7,
+            bold: true,
+            italic: false,
+            underline: false,
+            uppercase: false,
+            align: 'left' as const,
+            offsetX: 6,
+            offsetY: -2,
+          },
+        ],
+        elementStyles: {
+          studentName: { fontSize: 12, uppercase: true, offsetX: 10, offsetY: 4 },
+        },
+      },
+    };
+    const mergedWithExtras = mergeDocumentTemplate('carte', withExtras);
+    assert.equal(mergedWithExtras.card.showFooter, false);
+    assert.equal(mergedWithExtras.card.extraLines?.length, 1);
+    assert.equal(mergedWithExtras.card.extraLines?.[0].offsetX, 6);
+    assert.equal(mergedWithExtras.card.elementStyles?.studentName?.offsetX, 10);
+  });
+});

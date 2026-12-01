@@ -25,6 +25,7 @@ interface PageElementToolbarProps {
   title: string;
   value?: ElementTypography;
   allowJustify?: boolean;
+  minFontSize?: number;
   canMoveUp: boolean;
   canMoveDown: boolean;
   canDelete: boolean;
@@ -55,6 +56,7 @@ export function PageElementToolbar({
   title,
   value,
   allowJustify = false,
+  minFontSize = 7,
   canMoveUp,
   canMoveDown,
   canDelete,
@@ -125,12 +127,12 @@ export function PageElementToolbar({
 
             <input
               type="number"
-              min={7}
+              min={minFontSize}
               max={44}
               value={value.fontSize || 12}
               onChange={(e) => {
                 const nextSize = Math.max(
-                  7,
+                  minFontSize,
                   Math.min(44, Number(e.target.value) || 12)
                 );
                 onUpdate({ fontSize: nextSize });

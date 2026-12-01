@@ -22,6 +22,7 @@ import {
   AnneeUniversitaire,
   BirthdateAnomaly,
   BreakdownItem,
+  CardEditableLine,
   CertificateSettings,
   CertificateSectionKey,
   DashboardStats,
@@ -67,6 +68,15 @@ export const DEFAULT_CARD_FRONT_FIELDS: string[] = [
   'niveau',
   'mention',
   'dateNaissance',
+];
+
+export const DEFAULT_CARD_BACK_FIELDS: string[] = [
+  'numeroCin',
+  'dateNaissance',
+  'lieuNaissance',
+  'telephone',
+  'email',
+  'adresse',
 ];
 
 export const CARD_FRONT_FIELD_OPTIONS: { id: string; label: string }[] = [
@@ -1801,6 +1811,9 @@ function baseDocumentTemplate(kind: DocumentKind): DocumentTemplate {
         "Cette carte est strictement personnelle. Elle doit être présentée à toute demande des autorités universitaires.",
       footerText: '',
       frontFields: [...DEFAULT_CARD_FRONT_FIELDS],
+      backFields: [...DEFAULT_CARD_BACK_FIELDS],
+      frontLayout: '2col',
+      backLayout: '2col',
       rounded: true,
     },
   };
@@ -2374,6 +2387,266 @@ export function getVisibleCardFrontFields(
     result.push({ id, value });
   }
   return result;
+}
+
+export function getVisibleCardBackFields(
+  record: EnrichedInscription,
+  fieldIds: readonly string[]
+): Array<{ id: string; value: string }> {
+  const result: Array<{ id: string; value: string }> = [];
+  for (const id of fieldIds) {
+    const value = getDocumentRowValue(record, id);
+    if (isEmptyDocumentValue(value)) continue;
+    result.push({ id, value });
+  }
+  return result;
+}
+
+export interface CardFieldCoordinate {
+  row: number;
+  col: number;
+}
+
+export interface CardGridCell {
+  id: string;
+  row: number;
+  col: number;
+  value: string;
+  empty: boolean;
+}
+
+export interface CardGridRow {
+  rowNumber: number;
+  columnCount: number;
+  cellsByCol: Array<{ col: number; items: CardGridCell[] }>;
+}
+
+/**
+ * Analyse une coordonnée manuelle de position (`"1.1"`, `"2.1"`, `"3.3"`, `"2"`).
+ * Repli sur l'index séquentiel si absent ou invalide.
+ */
+export function parseCardFieldCoordinate(
+  raw: string | undefined,
+  fallbackIndex: number,
+  layout: '2col' | '1col' = '2col'
+): CardFieldCoordinate {
+  const fallback: CardFieldCoordinate =
+    layout === '1col'
+      ? { row: fallbackIndex + 1, col: 1 }
+      : {
+          row: Math.floor(fallbackIndex / 2) + 1,
+          col: (fallbackIndex % 2) + 1,
+        };
+  if (!raw) return fallback;
+  const cleaned = raw.trim().replace(',', '.');
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(cleaned);
+  if (!match) return fallback;
+  const row = Math.max(1, Math.min(12, Number(match[1]) || 1));
+  const col = match[2] ? Math.max(1, Math.min(6, Number(match[2]) || 1)) : 1;
+  return { row, col };
+}
+
+export function formatCardFieldCoordinate(
+  coord: CardFieldCoordinate,
+  layout: '2col' | '1col' = '2col'
+): string {
+  if (layout === '1col' && coord.col === 1) {
+    return String(coord.row);
+  }
+  return `${coord.row}.${coord.col}`;
+}
+
+export function nextCardFieldCoordinate(
+  fieldIds: readonly string[],
+  positions: Record<string, string> | undefined,
+  layout: '2col' | '1col' = '2col'
+): string {
+  if (fieldIds.length === 0) {
+    return layout === '1col' ? '1' : '1.1';
+  }
+  let maxRow = 1;
+  let maxColOnMaxRow = 0;
+  fieldIds.forEach((id, idx) => {
+    const coord = parseCardFieldCoordinate(positions?.[id], idx, layout);
+    if (coord.row > maxRow) {
+      maxRow = coord.row;
+      maxColOnMaxRow = coord.col;
+    } else if (coord.row === maxRow && coord.col > maxColOnMaxRow) {
+      maxColOnMaxRow = coord.col;
+    }
+  });
+  if (layout === '1col') {
+    return String(maxRow + 1);
+  }
+  if (maxColOnMaxRow < 2) {
+    return `${maxRow}.${maxColOnMaxRow + 1}`;
+  }
+  return `${maxRow + 1}.1`;
+}
+
+export function sortCardFieldIdsByPosition(
+  fieldIds: readonly string[],
+  positions: Record<string, string> | undefined,
+  layout: '2col' | '1col' = '2col'
+): string[] {
+  return fieldIds
+    .map((id, idx) => ({
+      id,
+      idx,
+      coord: parseCardFieldCoordinate(positions?.[id], idx, layout),
+    }))
+    .sort((a, b) => {
+      if (a.coord.row !== b.coord.row) return a.coord.row - b.coord.row;
+      if (a.coord.col !== b.coord.col) return a.coord.col - b.coord.col;
+      return a.idx - b.idx;
+    })
+    .map((entry) => entry.id);
+}
+
+/**
+ * Construit les lignes et colonnes exactes d'affichage d'une face de carte
+ * en respectant strictement les coordonnées `ligne.colonne` saisies (ex. `3.3`),
+ * sans jamais faire remonter les champs dans un espace libre au-dessus.
+ */
+export function buildCardFieldGridRows(
+  record: EnrichedInscription,
+  fieldIds: readonly string[],
+  positions: Record<string, string> | undefined,
+  layout: '2col' | '1col' = '2col'
+): CardGridRow[] {
+  if (fieldIds.length === 0) return [];
+  const entries: CardGridCell[] = fieldIds.map((id, idx) => {
+    const coord = parseCardFieldCoordinate(positions?.[id], idx, layout);
+    const rawValue = getDocumentRowValue(record, id);
+    const empty = isEmptyDocumentValue(rawValue);
+    return {
+      id,
+      row: coord.row,
+      col: coord.col,
+      value: empty ? '' : rawValue,
+      empty,
+    };
+  });
+
+  const maxRow = Math.max(...entries.map((e) => e.row));
+  const baseCols = layout === '1col' ? 1 : 2;
+  const rows: CardGridRow[] = [];
+
+  for (let r = 1; r <= maxRow; r++) {
+    const rowItems = entries.filter((e) => e.row === r);
+    const maxColOnRow =
+      rowItems.length > 0 ? Math.max(...rowItems.map((e) => e.col)) : baseCols;
+    const columnCount = Math.max(baseCols, maxColOnRow);
+    const cellsByCol: Array<{ col: number; items: CardGridCell[] }> = [];
+    for (let c = 1; c <= columnCount; c++) {
+      cellsByCol.push({
+        col: c,
+        items: rowItems.filter((e) => e.col === c),
+      });
+    }
+    rows.push({
+      rowNumber: r,
+      columnCount,
+      cellsByCol,
+    });
+  }
+
+  return rows;
+}
+
+export function getResolvedCardTitleLines(
+  template: DocumentTemplate,
+  side: 'front' | 'back'
+): CardEditableLine[] {
+  if (side === 'front') {
+    if (Array.isArray(template.card.frontTitleLines)) {
+      return template.card.frontTitleLines;
+    }
+    return [
+      {
+        id: 'ct_front_1',
+        side: 'front',
+        text: template.header.line4 || 'Université de Toliara',
+        fontFamily: 'Arial',
+        fontSize: 9,
+        bold: true,
+        italic: false,
+        underline: false,
+        uppercase: true,
+        align: 'left',
+        offsetX: 0,
+        offsetY: 0,
+      },
+      {
+        id: 'ct_front_2',
+        side: 'front',
+        text: template.texts.title || "Carte d'Étudiant",
+        fontFamily: 'Arial',
+        fontSize: 7,
+        bold: false,
+        italic: false,
+        underline: false,
+        uppercase: true,
+        align: 'left',
+        offsetX: 0,
+        offsetY: 0,
+      },
+    ];
+  }
+  if (Array.isArray(template.card.backTitleLines)) {
+    return template.card.backTitleLines;
+  }
+  return [
+    {
+      id: 'ct_back_1',
+      side: 'back',
+      text: template.card.backTitle || template.texts.title || 'Carte d’étudiant',
+      fontFamily: 'Arial',
+      fontSize: 8,
+      bold: true,
+      italic: false,
+      underline: false,
+      uppercase: true,
+      align: 'left',
+      offsetX: 0,
+      offsetY: 0,
+    },
+  ];
+}
+
+export function updateTemplateCardTitleLines(
+  current: DocumentTemplate,
+  side: 'front' | 'back',
+  nextLines: CardEditableLine[]
+): DocumentTemplate {
+  if (side === 'front') {
+    const first = nextLines.find((l) => l.id === 'ct_front_1') ?? nextLines[0];
+    const second = nextLines.find((l) => l.id === 'ct_front_2') ?? nextLines[1];
+    return {
+      ...current,
+      header: {
+        ...current.header,
+        line4: first ? first.text : current.header.line4,
+      },
+      texts: {
+        ...current.texts,
+        title: second ? second.text : current.texts.title,
+      },
+      card: {
+        ...current.card,
+        frontTitleLines: nextLines,
+      },
+    };
+  }
+  const firstBack = nextLines.find((l) => l.id === 'ct_back_1') ?? nextLines[0];
+  return {
+    ...current,
+    card: {
+      ...current.card,
+      backTitle: firstBack ? firstBack.text : current.card.backTitle,
+      backTitleLines: nextLines,
+    },
+  };
 }
 
 /** Étudiant fictif utilisé pour l'aperçu des modèles dans l'administration. */
