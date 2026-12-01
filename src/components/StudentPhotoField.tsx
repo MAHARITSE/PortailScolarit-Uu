@@ -1,4 +1,4 @@
-import { ChangeEvent, DragEvent, useState } from 'react';
+import { ChangeEvent, DragEvent, useEffect, useRef, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
@@ -7,6 +7,7 @@ import {
   Loader2,
   Trash2,
   User,
+  X,
 } from 'lucide-react';
 import { prepareStudentPhotoForCrop } from '../services/studentPhoto';
 import { StudentPhotoCropModal } from './StudentPhotoCropModal';
@@ -43,6 +44,79 @@ export function StudentPhotoField({
   const [lastOriginalSource, setLastOriginalSource] =
     useState<PendingCropImage | null>(null);
   const [lastCroppedValue, setLastCroppedValue] = useState<string>('');
+  const [webcamOpen, setWebcamOpen] = useState(false);
+
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const webcamVideoRef = useRef<HTMLVideoElement | null>(null);
+  const webcamStreamRef = useRef<MediaStream | null>(null);
+
+  const stopWebcam = () => {
+    if (webcamStreamRef.current) {
+      for (const track of webcamStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      webcamStreamRef.current = null;
+    }
+    if (webcamVideoRef.current) {
+      webcamVideoRef.current.srcObject = null;
+    }
+    setWebcamOpen(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      stopWebcam();
+    };
+  }, []);
+
+  const handleTakePhotoClick = async () => {
+    if (disabled || busy) return;
+    setError('');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'user' } },
+        audio: false,
+      });
+      webcamStreamRef.current = stream;
+      setWebcamOpen(true);
+      requestAnimationFrame(() => {
+        const video = webcamVideoRef.current;
+        if (!video) return;
+        video.srcObject = stream;
+        void video.play();
+      });
+    } catch {
+      stopWebcam();
+      cameraInputRef.current?.click();
+    }
+  };
+
+  const handleCaptureWebcam = () => {
+    const video = webcamVideoRef.current;
+    if (!video || video.videoWidth === 0 || video.videoHeight === 0) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    stopWebcam();
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const file = new File([blob], 'photo-webcam.jpg', {
+          type: 'image/jpeg',
+        });
+        void handleFile(file);
+      },
+      'image/jpeg',
+      0.92
+    );
+  };
 
   const handleFile = async (file: File | undefined | null) => {
     if (!file || disabled) return;
@@ -209,18 +283,24 @@ export function StudentPhotoField({
                   />
                 </label>
 
-                <label className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                <button
+                  type="button"
+                  onClick={() => void handleTakePhotoClick()}
+                  disabled={busy}
+                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
                   <Camera className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                   <span>Prendre une photo</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="user"
-                    onChange={handleInputChange}
-                    disabled={busy}
-                    className="hidden"
-                  />
-                </label>
+                </button>
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="user"
+                  onChange={handleInputChange}
+                  disabled={busy}
+                  className="hidden"
+                />
 
                 {value && (
                   <button
@@ -261,6 +341,62 @@ export function StudentPhotoField({
           </div>
         </div>
       </div>
+
+      {webcamOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+          onClick={stopWebcam}
+        >
+          <div
+            className="bg-white rounded-lg shadow-xl max-w-md w-full border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Camera className="w-4 h-4 text-blue-600" />
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Prendre une photo
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={stopWebcam}
+                className="p-1 rounded hover:bg-slate-100 text-slate-500"
+                aria-label="Fermer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="rounded-lg overflow-hidden border border-slate-300 bg-slate-950 aspect-video flex items-center justify-center">
+                <video
+                  ref={webcamVideoRef}
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={stopWebcam}
+                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCaptureWebcam}
+                  className="px-3.5 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  Capturer la photo
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {pendingCrop && (
         <StudentPhotoCropModal
