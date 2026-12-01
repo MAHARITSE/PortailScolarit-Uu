@@ -40,6 +40,7 @@ export function QrVerifierModal({ open, db, onClose }: QrVerifierModalProps) {
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraCaptureInputRef = useRef<HTMLInputElement | null>(null);
 
   const stopCamera = () => {
     if (rafRef.current !== null) {
@@ -73,9 +74,9 @@ export function QrVerifierModal({ open, db, onClose }: QrVerifierModalProps) {
     setScanError(null);
     setScanStatus(null);
     if (!navigator.mediaDevices?.getUserMedia) {
-      setScanError(
-        "L'accès à l'appareil photo n'est pas disponible sur ce navigateur."
-      );
+      // Sur téléphone en HTTP local, getUserMedia est souvent bloqué :
+      // on ouvre directement l'appareil photo natif via capture="environment".
+      cameraCaptureInputRef.current?.click();
       return;
     }
 
@@ -119,9 +120,8 @@ export function QrVerifierModal({ open, db, onClose }: QrVerifierModalProps) {
       });
     } catch {
       stopCamera();
-      setScanError(
-        "Impossible d'ouvrir l'appareil photo. Vérifiez les autorisations ou utilisez « Parcourir une image »."
-      );
+      // Repli automatique vers l'appareil photo natif (mobile)
+      cameraCaptureInputRef.current?.click();
     }
   };
 
@@ -255,6 +255,14 @@ export function QrVerifierModal({ open, db, onClose }: QrVerifierModalProps) {
               ref={fileInputRef}
               type="file"
               accept="image/*"
+              onChange={(e) => void handleImageFileChange(e)}
+              className="hidden"
+            />
+            <input
+              ref={cameraCaptureInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
               onChange={(e) => void handleImageFileChange(e)}
               className="hidden"
             />
