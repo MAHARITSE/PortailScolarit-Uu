@@ -3509,7 +3509,8 @@ export function findNextNiveauId(
  */
 export function createAcademicYear(
   db: ScolariteDatabase,
-  anneeLabel: string
+  anneeLabel: string,
+  extra?: { chefScolariteNom?: string; chefScolariteSignature?: string }
 ): {
   nextDb: ScolariteDatabase;
   annee: AnneeUniversitaire;
@@ -3535,6 +3536,12 @@ export function createAcademicYear(
   const annee: AnneeUniversitaire = {
     id: getNextId(nextDb.annees),
     annee: cleanLabel,
+    ...(extra?.chefScolariteNom !== undefined
+      ? { chefScolariteNom: extra.chefScolariteNom.trim() }
+      : {}),
+    ...(extra?.chefScolariteSignature !== undefined
+      ? { chefScolariteSignature: extra.chefScolariteSignature.trim() }
+      : {}),
   };
   nextDb.annees.push(annee);
   return { nextDb, annee, created: true };

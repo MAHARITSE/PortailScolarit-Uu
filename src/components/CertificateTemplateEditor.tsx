@@ -382,6 +382,41 @@ const QR_FIELD_LABELS: {
   { key: 'includeReference', label: 'Référence / n° inscription' },
 ];
 
+const POSITION_OPTIONS_2COL = [
+  '1.1',
+  '1.2',
+  '2.1',
+  '2.2',
+  '3.1',
+  '3.2',
+  '3.3',
+  '4.1',
+  '4.2',
+  '5.1',
+  '5.2',
+  '6.1',
+  '6.2',
+  '7.1',
+  '7.2',
+  '8.1',
+  '8.2',
+];
+
+const POSITION_OPTIONS_1COL = [
+  '1',
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  '10',
+  '11',
+  '12',
+];
+
 function CardFieldListEditor({
   title,
   fields,
@@ -587,54 +622,70 @@ function CardFieldListEditor({
                 <span className="truncate">{opt.label}</span>
               </label>
               {checked && (
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  aria-label={`Position d'affichage pour ${opt.label}`}
-                  title={
-                    isDuplicate
-                      ? 'Deux champs partagent cette position'
-                      : 'Tapez ligne.colonne (ex. 1.1, 2.1, 3.3)'
-                  }
-                  placeholder={layout === '1col' ? '1' : '1.1'}
-                  value={inputValue}
-                  onFocus={(e) => {
-                    setEditingId(opt.id);
-                    setFrozenOrder(sortedCheckedIds);
-                    setDraftPositions((prev) => ({
-                      ...prev,
-                      [opt.id]: effectivePositions[opt.id] ?? '',
-                    }));
-                    e.currentTarget.select();
-                  }}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    setDraftPositions((prev) => ({ ...prev, [opt.id]: raw }));
-                    const cleaned = raw.trim().replace(',', '.');
-                    const isLiveValid =
-                      layout === '1col'
-                        ? /^\d+(?:\.\d+)?$/.test(cleaned)
-                        : /^\d+\.\d+$/.test(cleaned);
-                    if (isLiveValid) {
-                      const match = /^(\d+)(?:\.(\d+))?$/.exec(cleaned);
-                      if (match) {
-                        const row = Math.max(1, Math.min(12, Number(match[1]) || 1));
-                        const col = match[2]
-                          ? Math.max(1, Math.min(6, Number(match[2]) || 1))
-                          : 1;
-                        const nextPositions = {
-                          ...effectivePositions,
-                          [opt.id]: formatCardFieldCoordinate({ row, col }, layout),
-                        };
-                        onChange(fields, nextPositions);
-                      }
+                <div className="relative inline-flex items-center shrink-0">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    aria-label={`Position d'affichage pour ${opt.label}`}
+                    title={
+                      isDuplicate
+                        ? 'Deux champs partagent cette position'
+                        : 'Sélectionnez dans la liste ou tapez manuellement (ex. 1.1, 2.1, 3.3)'
                     }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      e.currentTarget.blur();
-                    } else if (e.key === 'Escape') {
+                    placeholder={layout === '1col' ? '1' : '1.1'}
+                    value={inputValue}
+                    onFocus={(e) => {
+                      setEditingId(opt.id);
+                      setFrozenOrder(sortedCheckedIds);
+                      setDraftPositions((prev) => ({
+                        ...prev,
+                        [opt.id]: effectivePositions[opt.id] ?? '',
+                      }));
+                      e.currentTarget.select();
+                    }}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setDraftPositions((prev) => ({ ...prev, [opt.id]: raw }));
+                      const cleaned = raw.trim().replace(',', '.');
+                      const isLiveValid =
+                        layout === '1col'
+                          ? /^\d+(?:\.\d+)?$/.test(cleaned)
+                          : /^\d+\.\d+$/.test(cleaned);
+                      if (isLiveValid) {
+                        const match = /^(\d+)(?:\.(\d+))?$/.exec(cleaned);
+                        if (match) {
+                          const row = Math.max(1, Math.min(12, Number(match[1]) || 1));
+                          const col = match[2]
+                            ? Math.max(1, Math.min(6, Number(match[2]) || 1))
+                            : 1;
+                          const nextPositions = {
+                            ...effectivePositions,
+                            [opt.id]: formatCardFieldCoordinate({ row, col }, layout),
+                          };
+                          onChange(fields, nextPositions);
+                        }
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      } else if (e.key === 'Escape') {
+                        setDraftPositions((prev) => {
+                          const copy = { ...prev };
+                          delete copy[opt.id];
+                          return copy;
+                        });
+                        setEditingId(null);
+                        setFrozenOrder(null);
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    onBlur={() => {
+                      const raw = draftPositions[opt.id];
+                      if (raw !== undefined) {
+                        commitCoordinate(opt.id, raw);
+                      }
                       setDraftPositions((prev) => {
                         const copy = { ...prev };
                         delete copy[opt.id];
@@ -642,28 +693,46 @@ function CardFieldListEditor({
                       });
                       setEditingId(null);
                       setFrozenOrder(null);
-                      e.currentTarget.blur();
+                    }}
+                    className={`w-16 h-7 pl-2 pr-5 text-center text-xs font-mono font-semibold rounded-lg border transition-colors shadow-2xs focus:outline-none focus:ring-2 ${
+                      isDuplicate
+                        ? 'text-amber-800 bg-amber-50 border-amber-400 focus:ring-amber-500/20'
+                        : 'text-blue-600 bg-white border-blue-300 hover:border-blue-400 focus:ring-blue-500/20'
+                    }`}
+                  />
+                  <select
+                    aria-label={`Choisir la position pour ${opt.label}`}
+                    tabIndex={-1}
+                    value={
+                      (layout === '1col'
+                        ? POSITION_OPTIONS_1COL
+                        : POSITION_OPTIONS_2COL
+                      ).includes(inputValue)
+                        ? inputValue
+                        : ''
                     }
-                  }}
-                  onBlur={() => {
-                    const raw = draftPositions[opt.id];
-                    if (raw !== undefined) {
-                      commitCoordinate(opt.id, raw);
-                    }
-                    setDraftPositions((prev) => {
-                      const copy = { ...prev };
-                      delete copy[opt.id];
-                      return copy;
-                    });
-                    setEditingId(null);
-                    setFrozenOrder(null);
-                  }}
-                  className={`w-14 px-1.5 py-0.5 text-center text-[10.5px] font-mono font-semibold rounded border focus:outline-none focus:ring-2 shrink-0 ${
-                    isDuplicate
-                      ? 'text-amber-800 bg-amber-50 border-amber-400 focus:ring-amber-500/20'
-                      : 'text-blue-700 bg-white border-blue-200 focus:ring-blue-500/20'
-                  }`}
-                />
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val) {
+                        commitCoordinate(opt.id, val);
+                      }
+                    }}
+                    className="absolute right-0 top-0 bottom-0 w-5 opacity-0 cursor-pointer"
+                  >
+                    <option value="" disabled>
+                      Choisir...
+                    </option>
+                    {(layout === '1col'
+                      ? POSITION_OPTIONS_1COL
+                      : POSITION_OPTIONS_2COL
+                    ).map((pos) => (
+                      <option key={pos} value={pos}>
+                        {pos}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="absolute right-1.5 w-3.5 h-3.5 text-blue-500 pointer-events-none shrink-0" />
+                </div>
               )}
             </div>
           );

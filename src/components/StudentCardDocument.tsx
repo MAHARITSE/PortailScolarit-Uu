@@ -425,7 +425,11 @@ export function StudentCardDocument({
 
     if (!line.text.trim()) return null;
     return (
-      <p key={line.id} style={lineStyle} className="truncate">
+      <p
+        key={line.id}
+        style={lineStyle}
+        className={line.align === 'justify' ? 'w-full' : 'truncate'}
+      >
         {renderCardText(line.text)}
       </p>
     );
@@ -539,6 +543,8 @@ export function StudentCardDocument({
             textDecoration: headerYearCustom.underline ? 'underline' : undefined,
             textTransform: headerYearCustom.uppercase ? 'uppercase' : undefined,
             textAlign: headerYearCustom.align || 'right',
+            textAlignLast:
+              headerYearCustom.align === 'justify' ? 'justify' : undefined,
             ...zonePositionStyle(headerYearOffset, headerYearSelected),
           }}
           className={`ml-auto text-[5pt] font-mono tabular-nums text-right leading-tight shrink-0 ${
@@ -917,7 +923,9 @@ export function StudentCardDocument({
                     Nom et prénom(s)
                   </p>
                   <p
-                    className="text-[8.6pt] font-bold leading-tight truncate"
+                    className={`text-[8.6pt] font-bold leading-tight ${
+                      studentNameCustom.align === 'justify' ? 'w-full' : 'truncate'
+                    }`}
                     style={{
                       fontFamily: studentNameCustom.fontFamily
                         ? resolveHeaderFontStack(studentNameCustom.fontFamily)
@@ -939,6 +947,10 @@ export function StudentCardDocument({
                         ? 'uppercase'
                         : undefined,
                       textAlign: studentNameCustom.align || 'left',
+                      textAlignLast:
+                        studentNameCustom.align === 'justify'
+                          ? 'justify'
+                          : undefined,
                     }}
                   >
                     {record.nom} {record.prenom}
@@ -1015,6 +1027,11 @@ export function StudentCardDocument({
                       textTransform: signatureCustom.uppercase
                         ? 'uppercase'
                         : undefined,
+                      textAlign: signatureCustom.align || 'left',
+                      textAlignLast:
+                        signatureCustom.align === 'justify'
+                          ? 'justify'
+                          : undefined,
                       ...zonePositionStyle(signatureOffset, signatureSelected),
                     }}
                     className={`relative text-[4.6pt] text-slate-500 leading-tight truncate ${
@@ -1201,7 +1218,9 @@ export function StudentCardDocument({
                 />
               ) : (
                 <span
-                  className="truncate flex-1"
+                  className={`flex-1 ${
+                    footerCustom.align === 'justify' ? 'w-full' : 'truncate'
+                  }`}
                   style={{
                     fontFamily: footerCustom.fontFamily
                       ? resolveHeaderFontStack(footerCustom.fontFamily)
@@ -1308,6 +1327,9 @@ export function StudentCardDocument({
                     textTransform: backIdCustom.uppercase
                       ? 'uppercase'
                       : undefined,
+                    textAlign: backIdCustom.align || 'right',
+                    textAlignLast:
+                      backIdCustom.align === 'justify' ? 'justify' : undefined,
                     ...zonePositionStyle(backIdOffset, backIdSelected),
                   }}
                   className={`relative text-[5pt] font-mono tabular-nums shrink-0 ${
@@ -1536,6 +1558,9 @@ export function StudentCardDocument({
                     textTransform: validityCustom.uppercase
                       ? 'uppercase'
                       : undefined,
+                    textAlign: validityCustom.align || 'center',
+                    textAlignLast:
+                      validityCustom.align === 'justify' ? 'justify' : undefined,
                     ...zonePositionStyle(validityOffset, validitySelected),
                   }}
                   className={`relative text-[4.2pt] font-mono text-slate-600 text-center leading-tight mt-[0.5mm] ${
@@ -1588,6 +1613,9 @@ export function StudentCardDocument({
                     textTransform: signatureCustom.uppercase
                       ? 'uppercase'
                       : undefined,
+                    textAlign: signatureCustom.align || 'center',
+                    textAlignLast:
+                      signatureCustom.align === 'justify' ? 'justify' : undefined,
                     ...zonePositionStyle(signatureOffset, signatureSelected),
                   }}
                   className={`relative text-center leading-tight mt-[0.2mm] w-full ${
@@ -1692,7 +1720,9 @@ export function StudentCardDocument({
                 />
               ) : (
                 <p
-                  className="text-[4pt] text-center text-slate-400 leading-tight truncate"
+                  className={`text-[4pt] text-center text-slate-400 leading-tight ${
+                    legalCustom.align === 'justify' ? 'w-full' : 'truncate'
+                  }`}
                   style={{
                     fontFamily: legalCustom.fontFamily
                       ? resolveHeaderFontStack(legalCustom.fontFamily)

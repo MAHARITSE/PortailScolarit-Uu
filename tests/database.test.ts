@@ -4751,6 +4751,18 @@ describe('Paramétrage Carte étudiant Recto / Verso (grille 2 par ligne & donn�
 
     const lines = getResolvedCardTitleLines(tplWithJustify, 'front');
     assert.equal(lines[0].align, 'justify');
+
+    // Création d'année universitaire avec signataire et signature
+    const createdYearRes = createAcademicYear(db, '2029-2030', {
+      chefScolariteNom: 'RAKOTO Jean',
+      chefScolariteSignature: 'data:image/png;base64,AA==',
+    });
+    assert.equal(createdYearRes.created, true);
+    assert.equal(createdYearRes.annee.chefScolariteNom, 'RAKOTO Jean');
+    assert.equal(
+      createdYearRes.annee.chefScolariteSignature,
+      'data:image/png;base64,AA=='
+    );
   });
 });
 

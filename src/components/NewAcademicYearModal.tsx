@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarPlus, Check, Sparkles, X } from 'lucide-react';
+import {
+  CalendarPlus,
+  Check,
+  Sparkles,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react';
+import { resolveAssetUrl } from '../services/assetUrl';
 import {
   createAcademicYear,
   sortAnneesDesc,
@@ -25,6 +34,13 @@ export function NewAcademicYearModal({
   const sortedAnnees = useMemo(() => sortAnneesDesc(db.annees), [db.annees]);
   const [anneeLabel, setAnneeLabel] = useState<string>(() =>
     suggestNextAnneeLabel(db.annees)
+  );
+  const latestAnnee = sortedAnnees[0] ?? null;
+  const [chefScolariteNom, setChefScolariteNom] = useState<string>(
+    () => latestAnnee?.chefScolariteNom ?? ''
+  );
+  const [chefScolariteSignature, setChefScolariteSignature] = useState<string>(
+    () => latestAnnee?.chefScolariteSignature ?? ''
   );
   const [errorMsg, setErrorMsg] = useState<string>('');
 
@@ -60,8 +76,6 @@ export function NewAcademicYearModal({
     [db.annees, normalizedInput]
   );
 
-  const latestAnnee = sortedAnnees[0] ?? null;
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!normalizedInput) {
@@ -72,7 +86,10 @@ export function NewAcademicYearModal({
     }
 
     try {
-      const result = createAcademicYear(db, normalizedInput);
+      const result = createAcademicYear(db, normalizedInput, {
+        chefScolariteNom,
+        chefScolariteSignature,
+      });
       onConfirm(result.nextDb, result.annee.annee, result.created);
     } catch (err) {
       setErrorMsg(
@@ -159,6 +176,73 @@ export function NewAcademicYearModal({
                 ({anneeCounts.get(latestAnnee.id) ?? 0} étudiant(s))
               </p>
             ) : null}
+          </div>
+
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5 text-xs">
+            <div className="flex items-center gap-1.5 text-slate-800 font-semibold text-[11.5px]">
+              <Users className="w-3.5 h-3.5 text-blue-600" />
+              <span>Signataire officiel (cartes d&apos;étudiant)</span>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Nom du Chef de la Scolarité
+              </label>
+              <input
+                type="text"
+                value={chefScolariteNom}
+                onChange={(e) => setChefScolariteNom(e.target.value)}
+                placeholder="Ex. RAKOTO Jean"
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white text-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Signature scannée / cachet
+              </label>
+              <div className="flex items-center gap-2">
+                {chefScolariteSignature ? (
+                  <img
+                    src={resolveAssetUrl(chefScolariteSignature)}
+                    alt="Signature"
+                    className="h-9 w-20 object-contain border border-slate-200 rounded bg-white p-0.5"
+                  />
+                ) : (
+                  <span className="h-9 w-20 border border-dashed border-slate-300 rounded flex items-center justify-center text-[10px] text-slate-400">
+                    Aucune
+                  </span>
+                )}
+                <label className="px-2.5 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 cursor-pointer inline-flex items-center gap-1">
+                  <Upload className="w-3 h-3" />
+                  {chefScolariteSignature ? 'Changer' : 'Importer'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            setChefScolariteSignature(reader.result);
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }
+                    }}
+                  />
+                </label>
+                {chefScolariteSignature && (
+                  <button
+                    type="button"
+                    onClick={() => setChefScolariteSignature('')}
+                    className="px-2 py-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded hover:bg-red-100 inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
 
           <div className="rounded-md bg-slate-50 border border-slate-200 px-3.5 py-3 text-xs text-slate-600 space-y-1">

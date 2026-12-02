@@ -264,7 +264,11 @@ export function TablesSaisieView({
     setLogoError(null);
     setIsDraggingLogo(false);
     const defaults: Record<TableEntityKey, Record<string, unknown>> = {
-      annees: { annee: suggestNextAnneeLabel(db.annees) },
+      annees: {
+        annee: suggestNextAnneeLabel(db.annees),
+        chefScolariteNom: db.annees[0]?.chefScolariteNom ?? '',
+        chefScolariteSignature: db.annees[0]?.chefScolariteSignature ?? '',
+      },
       facultes: {
         faculte: '',
         logo: DEFAULT_FACULTE_LOGO,
@@ -913,7 +917,22 @@ export function TablesSaisieView({
                           primary
                         )}
                       </td>
-                      <td className="py-2.5 px-4 text-slate-600">{detail}</td>
+                      <td className="py-2.5 px-4 text-slate-600">
+                        {activeTable === 'annees' && row.chefScolariteSignature ? (
+                          <div className="flex items-center gap-2.5">
+                            <span>{detail}</span>
+                            <img
+                              src={resolveAssetUrl(
+                                String(row.chefScolariteSignature)
+                              )}
+                              alt={`Signature ${primary}`}
+                              className="h-6 w-14 rounded border border-slate-200 bg-white object-contain p-0.5 shrink-0"
+                            />
+                          </div>
+                        ) : (
+                          detail
+                        )}
+                      </td>
                       <td className="py-2.5 px-4 text-right no-print">
                         <div className="inline-flex items-center gap-1">
                           <button
@@ -1038,7 +1057,9 @@ export function TablesSaisieView({
                     <div className="flex flex-wrap items-center gap-3">
                       {editingRecord.chefScolariteSignature ? (
                         <img
-                          src={String(editingRecord.chefScolariteSignature)}
+                          src={resolveAssetUrl(
+                            String(editingRecord.chefScolariteSignature)
+                          )}
                           alt="Signature Chef Scolarité"
                           className="h-12 w-auto object-contain border border-slate-200 rounded bg-white p-1"
                         />
