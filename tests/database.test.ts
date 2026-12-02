@@ -5005,6 +5005,17 @@ describe("Capture photo native sur téléphone (caméra arrière / dos et selfie
       'La petite fenêtre webcam intégrée ne doit jamais être affichée sur téléphone/tablette'
     );
   });
+
+  it("n'affiche ni tranches (150/tranche) ni pagination sur la liste des inscriptions", () => {
+    const accueilSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/AccueilView.tsx'),
+      'utf8'
+    );
+    assert.doesNotMatch(
+      accueilSrc,
+      /Lot volumineux|CERT_CHUNK_SIZE|25 \/ page|Page \{safePage\}/
+    );
+  });
 });
 
 

@@ -3,8 +3,6 @@ import { resolveAssetUrl } from '../services/assetUrl';
 import {
   AlertTriangle,
   ArrowUpDown,
-  ChevronLeft,
-  ChevronRight,
   CreditCard,
   Download,
   Eye,
@@ -60,7 +58,6 @@ interface AccueilViewProps {
   onClearInitialFilter?: () => void;
 }
 
-const CERT_CHUNK_SIZE = 150;
 const SELECTED_INSCRIPTIONS_STORAGE_KEY =
   'portail_scolarite_uu_selected_inscriptions_v1';
 
@@ -117,8 +114,6 @@ export function AccueilView({
 
   const [sortKey, setSortKey] = useState<SortKey>('nom');
   const [sortAsc, setSortAsc] = useState<boolean>(true);
-  const [page, setPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(25);
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() =>
     loadStoredSelectedIds()
@@ -201,7 +196,6 @@ export function AccueilView({
   useEffect(() => {
     if (initialQuickFilter && initialQuickFilter !== 'all') {
       setQuickFilter(initialQuickFilter);
-      setPage(1);
       onClearInitialFilter?.();
     }
   }, [initialQuickFilter, onClearInitialFilter]);
@@ -414,20 +408,11 @@ export function AccueilView({
     [allEnriched, filteredRows, selectedIds]
   );
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(unselectedFilteredRows.length / pageSize)
-  );
-  const safePage = Math.min(page, totalPages);
-  const paginatedUnselectedRows = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return unselectedFilteredRows.slice(start, start + pageSize);
-  }, [unselectedFilteredRows, safePage, pageSize]);
-
-  // Les étudiants cochés restent toujours épinglés en tête de liste (fixes même pendant une recherche)
+  // Les étudiants cochés restent toujours épinglés en tête de liste (fixes même pendant une recherche),
+  // suivis de toute la liste filtrée sans pagination.
   const displayedRows = useMemo(
-    () => [...selectedRows, ...paginatedUnselectedRows],
-    [selectedRows, paginatedUnselectedRows]
+    () => [...selectedRows, ...unselectedFilteredRows],
+    [selectedRows, unselectedFilteredRows]
   );
 
   const selectedInFilteredCount = useMemo(
@@ -444,8 +429,8 @@ export function AccueilView({
     selectedRows.length - selectedInFilteredCount
   );
 
-  const allPageSelected =
-    filteredRows.length > 0 && paginatedUnselectedRows.length === 0;
+  const allDisplayedSelected =
+    filteredRows.length > 0 && unselectedFilteredRows.length === 0;
 
   const activeMentionsCount = useMemo(
     () => new Set(filteredRows.map((r) => r.mention)).size,
@@ -459,7 +444,6 @@ export function AccueilView({
       setSortKey(key);
       setSortAsc(true);
     }
-    setPage(1);
   };
 
   const resetFilters = () => {
@@ -470,7 +454,6 @@ export function AccueilView({
     setSelectedParcours('');
     setQuickFilter('all');
     setSearchQuery('');
-    setPage(1);
   };
 
   const toggleSelectRow = (idInscription: number) => {
@@ -482,13 +465,13 @@ export function AccueilView({
     });
   };
 
-  const toggleSelectPage = () => {
+  const toggleSelectAllDisplayed = () => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (allPageSelected) {
+      if (allDisplayedSelected) {
         filteredRows.forEach((r) => next.delete(r.idInscription));
       } else {
-        paginatedUnselectedRows.forEach((r) => next.add(r.idInscription));
+        unselectedFilteredRows.forEach((r) => next.add(r.idInscription));
       }
       return next;
     });
@@ -704,7 +687,6 @@ export function AccueilView({
     quickFilter !== 'all' ||
     searchQuery.trim().length > 0;
 
-  const certChunkCount = Math.ceil(filteredRows.length / CERT_CHUNK_SIZE);
   const cardPerSheetLabel =
     docTemplates.carte.card.sheetLayout === 'pair'
       ? '1 carte par feuille A4 (recto / verso côte à côte)'
@@ -722,20 +704,14 @@ export function AccueilView({
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setPage(1);
-                }}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Rechercher nom, réf., n° inscr., CIN, tél..."
                 className="w-full pl-9 pr-8 py-1.5 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
               />
               {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setPage(1);
-                  }}
+                  onClick={() => setSearchQuery('')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                   aria-label="Effacer la recherche"
                 >
@@ -835,7 +811,6 @@ export function AccueilView({
                 setSelectedDomaine('');
                 setSelectedMention('');
                 setSelectedParcours('');
-                setPage(1);
               }}
               aria-label="Faculté"
               className="w-full min-w-0 px-2.5 py-2 sm:py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-700"
@@ -854,7 +829,6 @@ export function AccueilView({
                 setSelectedDomaine(e.target.value);
                 setSelectedMention('');
                 setSelectedParcours('');
-                setPage(1);
               }}
               aria-label="Domaine"
               className="w-full min-w-0 px-2.5 py-2 sm:py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-700"
@@ -872,7 +846,6 @@ export function AccueilView({
               onChange={(e) => {
                 setSelectedMention(e.target.value);
                 setSelectedParcours('');
-                setPage(1);
               }}
               aria-label="Mention"
               className="w-full min-w-0 px-2.5 py-2 sm:py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-700"
@@ -890,7 +863,6 @@ export function AccueilView({
               onChange={(e) => {
                 setSelectedNiveau(e.target.value);
                 setSelectedParcours('');
-                setPage(1);
               }}
               aria-label="Niveau"
               className="w-full min-w-0 px-2.5 py-2 sm:py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-700"
@@ -905,10 +877,7 @@ export function AccueilView({
 
             <select
               value={selectedParcours}
-              onChange={(e) => {
-                setSelectedParcours(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => setSelectedParcours(e.target.value)}
               aria-label="Parcours"
               className="w-full min-w-0 px-2.5 py-2 sm:py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-700"
             >
@@ -946,10 +915,7 @@ export function AccueilView({
                       <button
                         key={chip.key}
                         type="button"
-                        onClick={() => {
-                          setQuickFilter(chip.key);
-                          setPage(1);
-                        }}
+                        onClick={() => setQuickFilter(chip.key)}
                         className={`shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px] font-medium rounded-full border transition-colors inline-flex items-center gap-1.5 ${
                           active
                             ? chip.key === 'anomalies'
@@ -1046,34 +1012,6 @@ export function AccueilView({
                   <p className="text-[11px] text-slate-500">
                     Cartes : {cardPerSheetLabel}
                   </p>
-                </div>
-              )}
-
-              {/* Impression par tranches quand le lot filtré dépasse 150 certificats */}
-              {filteredRows.length > CERT_CHUNK_SIZE && (
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
-                  <span className="text-slate-600">
-                    Lot volumineux ({filteredRows.length} certificats) — impression par
-                    tranches recommandée ({CERT_CHUNK_SIZE}/tranche) :
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {Array.from({ length: certChunkCount }, (_, i) => {
-                      const start = i * CERT_CHUNK_SIZE;
-                      const end = Math.min(filteredRows.length, start + CERT_CHUNK_SIZE);
-                      return (
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={() =>
-                            handlePrintCertificates(filteredRows.slice(start, end))
-                          }
-                          className="px-2.5 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 rounded border border-slate-200 font-mono text-[11px]"
-                        >
-                          Tranche {i + 1} ({start + 1}–{end})
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
               )}
             </>
@@ -1196,13 +1134,13 @@ export function AccueilView({
 
         {/* Data Grid (TABLE_Etudiant) — cartes fluides sur téléphone & tablette, tableau complet sur desktop */}
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          {/* Mobile & Tablet List Header (select page + sort) */}
+          {/* Mobile & Tablet List Header (select all + sort) */}
           <div className="lg:hidden px-3 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
             <label className="inline-flex items-center gap-2 font-medium text-slate-700 cursor-pointer shrink-0">
               <input
                 type="checkbox"
-                checked={allPageSelected}
-                onChange={toggleSelectPage}
+                checked={allDisplayedSelected}
+                onChange={toggleSelectAllDisplayed}
                 className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
               />
               <span>Tout ({displayedRows.length})</span>
@@ -1409,7 +1347,7 @@ export function AccueilView({
                       </button>
                     </div>
                   </div>
-                  {isLastPinned && paginatedUnselectedRows.length > 0 && (
+                  {isLastPinned && unselectedFilteredRows.length > 0 && (
                     <div className="px-3.5 py-1.5 bg-slate-100/90 text-[11px] font-medium text-slate-600 flex items-center justify-between">
                       <span>
                         Sélectionnés épinglés en tête ({selectedRows.length})
@@ -1420,7 +1358,7 @@ export function AccueilView({
                     </div>
                   )}
                   {isLastPinned &&
-                    paginatedUnselectedRows.length === 0 &&
+                    unselectedFilteredRows.length === 0 &&
                     hasAnyActiveFilter && (
                       <div className="px-3.5 py-3 text-center text-xs text-slate-500 bg-slate-50/70">
                         Aucun autre étudiant pour ce filtre — vos{' '}
@@ -1442,9 +1380,9 @@ export function AccueilView({
                   <th className="px-3 py-2.5 w-9">
                     <input
                       type="checkbox"
-                      checked={allPageSelected}
-                      onChange={toggleSelectPage}
-                      aria-label="Tout sélectionner sur cette page"
+                      checked={allDisplayedSelected}
+                      onChange={toggleSelectAllDisplayed}
+                      aria-label="Tout sélectionner"
                       className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
                     />
                   </th>
@@ -1766,7 +1704,7 @@ export function AccueilView({
                           </div>
                         </td>
                       </tr>
-                      {isLastPinned && paginatedUnselectedRows.length > 0 && (
+                      {isLastPinned && unselectedFilteredRows.length > 0 && (
                         <tr className="bg-slate-100/90 border-y border-slate-200">
                           <td
                             colSpan={14}
@@ -1787,7 +1725,7 @@ export function AccueilView({
                         </tr>
                       )}
                       {isLastPinned &&
-                        paginatedUnselectedRows.length === 0 &&
+                        unselectedFilteredRows.length === 0 &&
                         hasAnyActiveFilter && (
                           <tr className="bg-slate-50/70">
                             <td
@@ -1812,69 +1750,22 @@ export function AccueilView({
             </table>
           </div>
 
-          {/* Pagination Footer */}
-          <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-            <div className="flex items-center gap-3">
-              <span className="tabular-nums">
-                Affichage{' '}
-                <strong className="text-slate-900">
-                  {unselectedFilteredRows.length === 0
-                    ? 0
-                    : (safePage - 1) * pageSize + 1}
-                </strong>
-                –
-                <strong className="text-slate-900">
-                  {Math.min(safePage * pageSize, unselectedFilteredRows.length)}
-                </strong>{' '}
-                sur{' '}
-                <strong className="text-slate-900">
-                  {unselectedFilteredRows.length}
-                </strong>
-                {selectedRows.length > 0 && (
-                  <span className="text-blue-700 font-medium">
-                    {' '}
-                    + {selectedRows.length} épinglé(s) en tête
-                  </span>
-                )}
-              </span>
-              <select
-                value={pageSize}
-                onChange={(e) => {
-                  setPageSize(Number(e.target.value));
-                  setPage(1);
-                }}
-                aria-label="Lignes par page"
-                className="px-2 py-1 border border-slate-300 rounded bg-white text-xs"
-              >
-                <option value={25}>25 / page</option>
-                <option value={50}>50 / page</option>
-                <option value={100}>100 / page</option>
-              </select>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={safePage <= 1}
-                className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40"
-                aria-label="Page précédente"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="px-2 font-mono tabular-nums">
-                Page {safePage} / {totalPages}
-              </span>
-              <button
-                type="button"
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={safePage >= totalPages}
-                className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40"
-                aria-label="Page suivante"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
+          {/* List Summary Footer (sans pagination) */}
+          <div className="px-4 py-2.5 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span className="tabular-nums">
+              <strong className="text-slate-900">
+                {displayedRows.length}
+              </strong>{' '}
+              inscription{displayedRows.length > 1 ? 's' : ''} affichée
+              {displayedRows.length > 1 ? 's' : ''}
+              {selectedRows.length > 0 && (
+                <span className="text-blue-700 font-medium">
+                  {' '}
+                  (dont {selectedRows.length} épinglé
+                  {selectedRows.length > 1 ? 's' : ''} en tête)
+                </span>
+              )}
+            </span>
           </div>
         </div>
       </div>
