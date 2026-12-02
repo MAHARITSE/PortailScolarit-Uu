@@ -1999,6 +1999,7 @@ export function AccueilView({
           editing={editingRow}
           reinscribeStudentId={reinscribeId}
           defaultAnneeId={defaultAnneeId}
+          allowAddAcademicYear={!isMobile}
           onClose={() => {
             setModalOpen(false);
             setEditingRow(null);

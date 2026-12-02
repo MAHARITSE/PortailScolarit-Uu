@@ -50,6 +50,7 @@ interface StudentInscriptionModalProps {
   editing?: EnrichedInscription | null;
   reinscribeStudentId?: number | null;
   defaultAnneeId?: number;
+  allowAddAcademicYear?: boolean;
   onClose: () => void;
   onSave: (
     nextDb: ScolariteDatabase,
@@ -63,6 +64,7 @@ export function StudentInscriptionModal({
   editing,
   reinscribeStudentId,
   defaultAnneeId,
+  allowAddAcademicYear = true,
   onClose,
   onSave,
 }: StudentInscriptionModalProps) {
@@ -682,6 +684,7 @@ export function StudentInscriptionModal({
   };
 
   const handleQuickAdd = () => {
+    if (quickAddType === 'annee' && !allowAddAcademicYear) return;
     const val = quickAddValue.trim();
     if (!val) return;
     const next = structuredClone(localDb);
@@ -1937,13 +1940,15 @@ export function StudentInscriptionModal({
                       <span className="text-red-600"> *</span>
                     )}
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => setQuickAddType('annee')}
-                    className="text-[11px] font-medium text-blue-600 hover:underline inline-flex items-center gap-0.5"
-                  >
-                    <Plus className="w-3 h-3" /> Ajouter
-                  </button>
+                  {allowAddAcademicYear && (
+                    <button
+                      type="button"
+                      onClick={() => setQuickAddType('annee')}
+                      className="text-[11px] font-medium text-blue-600 hover:underline inline-flex items-center gap-0.5"
+                    >
+                      <Plus className="w-3 h-3" /> Ajouter
+                    </button>
+                  )}
                 </div>
                 <select
                   value={idAnnee}
