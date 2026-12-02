@@ -8,6 +8,7 @@ export const MOBILE_ENTER_DEBOUNCE_MS = 250;
 type ViewportListener = () => void;
 
 let globalPrintLocked = false;
+let globalBeforePrintObserved = false;
 let globalPrintUnlockTimer: ReturnType<typeof globalThis.setTimeout> | null =
   null;
 let globalListenersAttached = false;
@@ -47,7 +48,16 @@ export function schedulePrintViewportUnlock(
   }
   globalPrintUnlockTimer = globalThis.setTimeout(() => {
     globalPrintUnlockTimer = null;
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia(PRINT_MEDIA_QUERY).matches
+    ) {
+      // Le média `print` est encore actif : on garde le verrou jusqu'à sa fermeture.
+      return;
+    }
     globalPrintLocked = false;
+    globalBeforePrintObserved = false;
     notifyViewportListeners();
   }, delayMs);
 }
@@ -61,6 +71,7 @@ export function resetPrintViewportLockForTests(): void {
     globalPrintUnlockTimer = null;
   }
   globalPrintLocked = false;
+  globalBeforePrintObserved = false;
 }
 
 function ensureGlobalPrintListeners(): void {
@@ -68,22 +79,27 @@ function ensureGlobalPrintListeners(): void {
   globalListenersAttached = true;
 
   window.addEventListener('beforeprint', () => {
+    globalBeforePrintObserved = true;
     lockPrintViewport();
   });
 
   window.addEventListener('afterprint', () => {
+    globalBeforePrintObserved = false;
     schedulePrintViewportUnlock(POST_PRINT_SETTLE_MS);
   });
 
   if (typeof window.matchMedia === 'function') {
     const printMq = window.matchMedia(PRINT_MEDIA_QUERY);
     if (printMq.matches) {
+      globalBeforePrintObserved = true;
       lockPrintViewport();
     }
     printMq.addEventListener('change', (event) => {
       if (event.matches) {
+        globalBeforePrintObserved = true;
         lockPrintViewport();
       } else {
+        globalBeforePrintObserved = false;
         schedulePrintViewportUnlock(POST_PRINT_SETTLE_MS);
       }
     });
@@ -92,21 +108,29 @@ function ensureGlobalPrintListeners(): void {
 
 /**
  * Déclenche `window.print()` en verrouillant la détection mobile AVANT l'appel
- * natif du navigateur et pendant une période de stabilisation après `afterprint`.
+ * natif du navigateur et pendant toute la durée de l'aperçu d'impression + une
+ * période de stabilisation après `afterprint`.
  * Évite tout basculement involontaire vers la vue téléphone lorsque Chrome/Edge
  * redimensionne temporairement le viewport à la largeur d'une page A4 (~794 px).
  */
 export function triggerWindowPrint(): void {
   if (typeof window === 'undefined') return;
   ensureGlobalPrintListeners();
+  globalBeforePrintObserved = false;
   lockPrintViewport();
   try {
     window.print();
   } finally {
-    // Certains navigateurs bloquent `window.print()` jusqu'à la fermeture du dialogue
-    // et d'autres résolvent immédiatement avant `afterprint`. On planifie un
-    // déverrouillage différé (recalé par `afterprint` dès qu'il survient).
-    schedulePrintViewportUnlock(POST_PRINT_SETTLE_MS);
+    // Si le navigateur a déclenché `beforeprint` (ou activé `@media print`),
+    // on laisse `afterprint` / la sortie de `matchMedia('print')` déverrouiller
+    // afin de ne jamais déverrouiller pendant qu'un aperçu d'impression non
+    // bloquant reste ouvert plus de 800 ms.
+    const printMediaActive =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia(PRINT_MEDIA_QUERY).matches;
+    if (!globalBeforePrintObserved && !printMediaActive) {
+      schedulePrintViewportUnlock(POST_PRINT_SETTLE_MS);
+    }
   }
 }
 

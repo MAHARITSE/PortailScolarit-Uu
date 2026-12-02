@@ -5193,7 +5193,9 @@ describe("Optimisation des requêtes réseau et SQL (suppression des requêtes i
     );
     assert.ok(appSrc.includes('useIsMobileScreen'));
     assert.ok(appSrc.includes("const effectiveView: NavigationView = isMobile ? 'accueil' : activeView;"));
+    assert.ok(appSrc.includes("ACTIVE_VIEW_STORAGE_KEY = 'portail_scolarite_uu_active_view_v1'"));
     assert.ok(appSrc.includes('if (isWindowPrinting()) return;'));
+    assert.ok(appSrc.includes('getRegistrations'));
     assert.doesNotMatch(appSrc, /if \(isMobile\)[\s\S]{0,120}setActiveView\('accueil'\)/);
     assert.ok(accueilSrc.includes('useIsMobileScreen'));
     assert.ok(adminSrc.includes('triggerWindowPrint'));
