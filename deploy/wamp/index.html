@@ -3,6 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      // Protège contre les extensions de diagnostic ou inspecteurs qui tentent d'assigner window.fetch par écrasement direct
+      (function() {
+        try {
+          var originalFetch = window.fetch;
+          var currentFetch = originalFetch;
+          Object.defineProperty(window, 'fetch', {
+            get: function() {
+              return currentFetch;
+            },
+            set: function(newFetch) {
+              currentFetch = newFetch;
+            },
+            configurable: true,
+            enumerable: true
+          });
+        } catch (_) {}
+      })();
+    </script>
     <title>Portail Scolarité Uu — Université de Toliara</title>
     <meta
       name="description"
@@ -22,8 +41,8 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&family=Public+Sans:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="./assets/index-iy9y4Mn3.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-Ca7c8992.css">
+    <script type="module" crossorigin src="./assets/index-BcOmL-_k.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DTTk19rc.css">
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased">
     <div id="root"></div>
