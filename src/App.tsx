@@ -103,8 +103,11 @@ export default function App() {
   const [activeView, setActiveView] = useState<NavigationView>('accueil');
 
   useEffect(() => {
-    if (isMobile && activeView !== 'accueil') {
-      setActiveView('accueil');
+    if (isMobile) {
+      if (activeView !== 'accueil') {
+        setActiveView('accueil');
+      }
+      setNewYearModalOpen(false);
     }
   }, [isMobile, activeView]);
   const [sidebarVisible, setSidebarVisible] = useState<boolean>(() =>
@@ -607,15 +610,17 @@ export default function App() {
                   ))
                 )}
               </select>
-              <button
-                type="button"
-                onClick={() => setNewYearModalOpen(true)}
-                title="Créer une nouvelle année universitaire"
-                aria-label="Créer une nouvelle année universitaire"
-                className="ml-0.5 p-1 text-blue-700 hover:bg-blue-100/80 rounded inline-flex items-center transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
+              {!isMobile && (
+                <button
+                  type="button"
+                  onClick={() => setNewYearModalOpen(true)}
+                  title="Créer une nouvelle année universitaire"
+                  aria-label="Créer une nouvelle année universitaire"
+                  className="ml-0.5 p-1 text-blue-700 hover:bg-blue-100/80 rounded inline-flex items-center transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
         </header>
@@ -696,7 +701,7 @@ export default function App() {
       </div>
 
 
-      {newYearModalOpen && (
+      {!isMobile && newYearModalOpen && (
         <NewAcademicYearModal
           db={db}
           onClose={() => setNewYearModalOpen(false)}
