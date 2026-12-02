@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { triggerWindowPrint } from '../utils/mobileViewport';
 import {
   AlertTriangle,
   ChevronLeft,
@@ -613,7 +614,7 @@ export function TablesSaisieView({
           <div className="flex items-center gap-1.5 w-full sm:w-auto">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => triggerWindowPrint()}
               className="flex-1 sm:flex-none justify-center px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { triggerWindowPrint } from '../utils/mobileViewport';
 import {
   AlertTriangle,
   Calendar,
@@ -102,7 +103,7 @@ export function StudentDetailModal({
     }
     setCardPrint(record);
     setTimeout(() => {
-      window.print();
+      triggerWindowPrint();
     }, 120);
   };
 

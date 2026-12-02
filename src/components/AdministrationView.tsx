@@ -1,4 +1,5 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { triggerWindowPrint } from '../utils/mobileViewport';
 import {
   CreditCard,
   Download,
@@ -257,7 +258,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   const triggerPrint = (target: DocumentKind) => {
     setPrintTargets(target);
     setTimeout(() => {
-      window.print();
+      triggerWindowPrint();
     }, 120);
   };
 
