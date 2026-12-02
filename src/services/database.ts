@@ -1244,16 +1244,24 @@ export const STANDARD_FIELD_DEFINITIONS: FieldDefinition[] = [
 export const CERTIFICATE_VARIABLES: { key: string; label: string }[] = [
   { key: 'civilite', label: 'Civilité' },
   { key: 'accord_e', label: 'Accord féminin (« e »)' },
+  { key: 'enfant_de', label: 'Fils de / Fille de' },
   { key: 'nom', label: 'Nom' },
   { key: 'prenom', label: 'Prénom(s)' },
   { key: 'nom_complet', label: 'Nom complet' },
   { key: 'date_naissance', label: 'Date de naissance' },
   { key: 'lieu_naissance', label: 'Lieu de naissance' },
+  { key: 'nationalite', label: 'Nationalité' },
+  { key: 'cin', label: 'N° CIN' },
+  { key: 'nom_pere', label: 'Nom du père' },
+  { key: 'nom_mere', label: 'Nom de la mère' },
+  { key: 'telephone', label: 'Téléphone' },
   { key: 'classe', label: 'Classe / Niveau' },
+  { key: 'domaine', label: 'Domaine' },
   { key: 'mention', label: 'Mention' },
   { key: 'annee_scolaire', label: 'Année scolaire' },
   { key: 'matricule', label: 'N° inscr. administrative / Matricule' },
   { key: 'num_inscription_pedagogique', label: 'N° inscription pédagogique' },
+  { key: 'reference', label: 'Référence' },
   { key: 'adresse', label: 'Adresse exacte' },
   { key: 'email', label: 'E-mail' },
   { key: 'grade', label: 'Grade' },
@@ -1265,14 +1273,19 @@ export const CERTIFICATE_VARIABLES: { key: string; label: string }[] = [
 ];
 
 /**
- * Phrase type du certificat : le texte est complété automatiquement avec les
- * données de l'étudiant (aucun tableau).
+ * Certificat complet par défaut : inclut l'ensemble des informations officielles
+ * de l'étudiant afin que l'utilisateur puisse simplement retirer ce qu'il juge
+ * inutile dans le Studio de Modèles.
  */
 export const DEFAULT_CERTIFICATE_PHRASE =
   'Je soussigné(e), {{signataire_titre}}, certifie que {{civilite}} {{nom_complet}}, ' +
-  'né{{accord_e}} le {{date_naissance}} à {{lieu_naissance}}, est régulièrement ' +
-  'inscrit{{accord_e}} en {{classe}} — mention {{mention}} — au titre de l’année ' +
-  'universitaire {{annee_scolaire}}, sous le matricule {{matricule}}.\n\n' +
+  'né{{accord_e}} le {{date_naissance}} à {{lieu_naissance}}, de nationalité {{nationalite}}, ' +
+  'titulaire de la CIN n° {{cin}}, {{enfant_de}} {{nom_pere}} et de {{nom_mere}}, ' +
+  'domicilié{{accord_e}} à {{adresse}},\n\n' +
+  'est régulièrement inscrit{{accord_e}} à {{faculte}} — Domaine : {{domaine}} — ' +
+  'Mention : {{mention}} — Parcours : {{parcours}} — Niveau : {{classe}} ({{grade}}), ' +
+  'au titre de l’année universitaire {{annee_scolaire}}, sous le matricule {{matricule}} ' +
+  '(n° pédagogique : {{num_inscription_pedagogique}}).\n\n' +
   'Le présent certificat est délivré à l’intéressé{{accord_e}} pour servir et valoir ' +
   'ce que de droit.';
 
@@ -1395,6 +1408,11 @@ export function buildCertificateVariables(
     grade: clean(record.grade),
     parcours: clean(record.parcours),
     nationalite: normalizeNationalite(record.nationalite),
+    cin: formatStd('numeroCin', record.numeroCin),
+    nom_pere: formatStd('nomPere', record.nomPere),
+    nom_mere: formatStd('nomMere', record.nomMere),
+    telephone: formatStd('telephone', record.telephone),
+    enfant_de: isFemale ? 'Fille de' : 'Fils de',
     faculte: formatStd('faculte', record.faculte),
     accord_e: isFemale ? 'e' : '',
     signataire_titre: extra.signataireTitre ?? template.signature.title,
@@ -1825,6 +1843,10 @@ function baseDocumentTemplate(kind: DocumentKind): DocumentTemplate {
 export const DEFAULT_DOCUMENT_TEMPLATES: DocumentTemplates = {
   certificat: {
     ...baseDocumentTemplate('certificat'),
+    footer: {
+      ...baseDocumentTemplate('certificat').footer,
+      showFooter: true,
+    },
     body: {
       template: DEFAULT_CERTIFICATE_PHRASE,
       mode: 'phrase',

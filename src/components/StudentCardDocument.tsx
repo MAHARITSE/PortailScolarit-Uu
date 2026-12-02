@@ -49,6 +49,11 @@ interface StudentCardDocumentProps {
     x: number,
     y: number
   ) => void;
+  onUpdateCardTitleLineBox?: (
+    side: 'front' | 'back',
+    lineId: string,
+    patch: { offsetX?: number; offsetY?: number; width?: number; height?: number }
+  ) => void;
   onAddCardTitleLine?: (side: 'front' | 'back') => void;
   onUpdateCardExtraLineText?: (lineId: string, text: string) => void;
   onUpdateCardExtraLinePosition?: (
@@ -56,11 +61,19 @@ interface StudentCardDocumentProps {
     x: number,
     y: number
   ) => void;
+  onUpdateCardExtraLineBox?: (
+    lineId: string,
+    patch: { offsetX?: number; offsetY?: number; width?: number; height?: number }
+  ) => void;
   onAddCardExtraLine?: (side: 'front' | 'back') => void;
   onUpdateCardZonePosition?: (
     zone: CardStyledZoneKey,
     x: number,
     y: number
+  ) => void;
+  onUpdateCardZoneBox?: (
+    zone: CardStyledZoneKey,
+    patch: { offsetX?: number; offsetY?: number; width?: number; height?: number }
   ) => void;
   onUpdateCardZoneText?: (
     zone: 'footer' | 'backNote' | 'legalMention',
@@ -93,11 +106,14 @@ export function StudentCardDocument({
   onSelectPageElement,
   onUpdateCardTitleLineText,
   onUpdateCardTitleLinePosition,
+  onUpdateCardTitleLineBox,
   onAddCardTitleLine,
   onUpdateCardExtraLineText,
   onUpdateCardExtraLinePosition,
+  onUpdateCardExtraLineBox,
   onAddCardExtraLine,
   onUpdateCardZonePosition,
+  onUpdateCardZoneBox,
   onUpdateCardZoneText,
   scale = 1,
 }: StudentCardDocumentProps) {
@@ -109,6 +125,13 @@ export function StudentCardDocument({
     targetKey: string;
     x: number;
     y: number;
+  } | null>(null);
+  const [resizePreview, setResizePreview] = useState<{
+    targetKey: string;
+    x: number;
+    y: number;
+    width?: number;
+    height?: number;
   } | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
 
@@ -127,8 +150,9 @@ export function StudentCardDocument({
     ignoreInputs = true
   ) => {
     if (!isStudioInteractive || e.button !== 0) return;
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl?.closest('[data-resize-handle="true"]')) return;
     if (ignoreInputs) {
-      const targetEl = e.target as HTMLElement | null;
       if (targetEl?.closest('input, textarea, select, button')) return;
     }
     e.preventDefault();
@@ -174,11 +198,162 @@ export function StudentCardDocument({
     window.addEventListener('pointercancel', handleUp);
   };
 
+  type CardResizeDir = 'e' | 'w' | 's' | 'se' | 'sw';
+
+  const startCardResize = (
+    e: React.PointerEvent,
+    targetKey: string,
+    dir: CardResizeDir,
+    initialX: number,
+    initialY: number,
+    initialWidth: number | undefined,
+    initialHeight: number | undefined,
+    onCommit: (patch: {
+      offsetX?: number;
+      offsetY?: number;
+      width?: number;
+      height?: number;
+    }) => void,
+    options?: {
+      anchorRight?: boolean;
+      minWidth?: number;
+      maxWidth?: number;
+      minHeight?: number;
+      maxHeight?: number;
+    }
+  ) => {
+    if (!isStudioInteractive || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    dragCleanupRef.current?.();
+
+    const boxEl = (e.currentTarget as HTMLElement).parentElement;
+    const rect = boxEl?.getBoundingClientRect();
+    const visualScale = scale > 0.1 ? scale : 1;
+    const startW =
+      initialWidth && initialWidth > 0
+        ? initialWidth
+        : Math.max(24, Math.round((rect?.width ?? 80) / visualScale));
+    const startH =
+      initialHeight && initialHeight > 0
+        ? initialHeight
+        : Math.max(12, Math.round((rect?.height ?? 24) / visualScale));
+
+    const minW = options?.minWidth ?? 24;
+    const maxW = options?.maxWidth ?? 316;
+    const minH = options?.minHeight ?? 12;
+    const maxH = options?.maxHeight ?? 192;
+    const anchorRight = Boolean(options?.anchorRight);
+
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    let latestX = Math.round(initialX);
+    let latestW = initialWidth;
+    let latestH = initialHeight;
+    let moved = false;
+
+    const handleMove = (moveEv: PointerEvent) => {
+      const dx = (moveEv.clientX - startClientX) / visualScale;
+      const dy = (moveEv.clientY - startClientY) / visualScale;
+      if (!moved && Math.hypot(dx, dy) < 2) return;
+      moved = true;
+
+      let nextW = latestW;
+      let nextH = latestH;
+      let nextX = Math.round(initialX);
+
+      if (dir === 'e' || dir === 'se') {
+        const clampedW = Math.max(minW, Math.min(maxW, Math.round(startW + dx)));
+        nextW = clampedW;
+        if (anchorRight) {
+          nextX = Math.max(
+            -280,
+            Math.min(280, Math.round(initialX + (clampedW - startW)))
+          );
+        }
+      } else if (dir === 'w' || dir === 'sw') {
+        const clampedW = Math.max(minW, Math.min(maxW, Math.round(startW - dx)));
+        nextW = clampedW;
+        if (!anchorRight) {
+          nextX = Math.max(
+            -280,
+            Math.min(280, Math.round(initialX + (startW - clampedW)))
+          );
+        }
+      }
+
+      if (dir === 's' || dir === 'se' || dir === 'sw') {
+        nextH = Math.max(minH, Math.min(maxH, Math.round(startH + dy)));
+      }
+
+      latestX = nextX;
+      latestW = nextW;
+      latestH = nextH;
+
+      setResizePreview({
+        targetKey,
+        x: latestX,
+        y: Math.round(initialY),
+        width: latestW,
+        height: latestH,
+      });
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+      dragCleanupRef.current = null;
+    };
+
+    const handleUp = () => {
+      cleanup();
+      setResizePreview(null);
+      if (moved) {
+        const patch: {
+          offsetX?: number;
+          width?: number;
+          height?: number;
+        } = {};
+        if (latestX !== Math.round(initialX)) patch.offsetX = latestX;
+        if (latestW !== undefined) patch.width = latestW;
+        if (latestH !== undefined) patch.height = latestH;
+        onCommit(patch);
+      }
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+  };
+
   const getOffset = (targetKey: string, x?: number, y?: number) => {
+    if (resizePreview && resizePreview.targetKey === targetKey) {
+      return { x: resizePreview.x, y: resizePreview.y };
+    }
     if (dragPreview && dragPreview.targetKey === targetKey) {
       return { x: dragPreview.x, y: dragPreview.y };
     }
     return { x: x ?? 0, y: y ?? 0 };
+  };
+
+  const getBoxSize = (
+    targetKey: string,
+    width?: number,
+    height?: number
+  ): { width?: number; height?: number } => {
+    if (resizePreview && resizePreview.targetKey === targetKey) {
+      return {
+        width: resizePreview.width ?? width,
+        height: resizePreview.height ?? height,
+      };
+    }
+    return {
+      width: width && width > 0 ? width : undefined,
+      height: height && height > 0 ? height : undefined,
+    };
   };
 
   const getZoneStyle = (zone: CardStyledZoneKey): Partial<ElementTypography> =>
@@ -189,15 +364,119 @@ export function StudentCardDocument({
     return getOffset(`cardZone:${zone}`, custom.offsetX, custom.offsetY);
   };
 
+  const getZoneSize = (zone: CardStyledZoneKey) => {
+    const custom = getZoneStyle(zone);
+    return getBoxSize(`cardZone:${zone}`, custom.width, custom.height);
+  };
+
   const zonePositionStyle = (
     offset: { x: number; y: number },
-    isSelected: boolean
+    isSelected: boolean,
+    size?: { width?: number; height?: number }
   ): CSSProperties => ({
     position: offset.x || offset.y || isSelected ? 'relative' : undefined,
     left: offset.x ? `${offset.x}px` : undefined,
     top: offset.y ? `${offset.y}px` : undefined,
+    width: size?.width && size.width > 0 ? `${size.width}px` : undefined,
+    minHeight: size?.height && size.height > 0 ? `${size.height}px` : undefined,
+    maxWidth: size?.width && size.width > 0 ? 'none' : undefined,
     zIndex: offset.x || offset.y || isSelected ? 20 : undefined,
   });
+
+  const renderResizeHandles = (
+    targetKey: string,
+    offset: { x: number; y: number },
+    size: { width?: number; height?: number },
+    onCommit: (patch: {
+      offsetX?: number;
+      offsetY?: number;
+      width?: number;
+      height?: number;
+    }) => void,
+    options?: {
+      anchorRight?: boolean;
+      minWidth?: number;
+      maxWidth?: number;
+      minHeight?: number;
+      maxHeight?: number;
+    }
+  ) => {
+    if (!isStudioInteractive) return null;
+    const isActivelyResizing = resizePreview?.targetKey === targetKey;
+    const handleResetSize = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      onCommit({ width: 0, height: 0 });
+    };
+    const bindHandle = (dir: CardResizeDir) => ({
+      'data-resize-handle': 'true',
+      onClick: (e: React.MouseEvent) => e.stopPropagation(),
+      onDoubleClick: handleResetSize,
+      onPointerDown: (e: React.PointerEvent) =>
+        startCardResize(
+          e,
+          targetKey,
+          dir,
+          offset.x,
+          offset.y,
+          size.width,
+          size.height,
+          onCommit,
+          options
+        ),
+    });
+
+    return (
+      <>
+        {/* Poignée bord gauche */}
+        <span
+          {...bindHandle('w')}
+          title="Glisser pour élargir vers la gauche (double-clic : taille auto)"
+          className="no-print absolute top-1/2 -translate-y-1/2 -left-[1.2mm] z-30 w-[2.4mm] h-[5.5mm] flex items-center justify-center cursor-ew-resize select-none"
+        >
+          <span className="w-[1mm] h-[3.6mm] rounded-full bg-white border border-emerald-600 shadow-xs" />
+        </span>
+
+        {/* Poignée bord droit */}
+        <span
+          {...bindHandle('e')}
+          title="Glisser pour élargir vers la droite (double-clic : taille auto)"
+          className="no-print absolute top-1/2 -translate-y-1/2 -right-[1.2mm] z-30 w-[2.4mm] h-[5.5mm] flex items-center justify-center cursor-ew-resize select-none"
+        >
+          <span className="w-[1mm] h-[3.6mm] rounded-full bg-white border border-emerald-600 shadow-xs" />
+        </span>
+
+        {/* Poignée bord bas */}
+        <span
+          {...bindHandle('s')}
+          title="Glisser pour agrandir en hauteur (double-clic : taille auto)"
+          className="no-print absolute left-1/2 -translate-x-1/2 -bottom-[1.2mm] z-30 h-[2.4mm] w-[6mm] flex items-center justify-center cursor-ns-resize select-none"
+        >
+          <span className="h-[1mm] w-[4mm] rounded-full bg-white border border-emerald-600 shadow-xs" />
+        </span>
+
+        {/* Coin bas-gauche */}
+        <span
+          {...bindHandle('sw')}
+          title="Glisser pour redimensionner (double-clic : taille auto)"
+          className="no-print absolute -left-[1.1mm] -bottom-[1.1mm] z-30 w-[2.2mm] h-[2.2mm] rounded-[0.4mm] bg-white border-[0.4mm] border-emerald-600 shadow-xs cursor-nesw-resize select-none"
+        />
+
+        {/* Coin bas-droit */}
+        <span
+          {...bindHandle('se')}
+          title="Glisser pour redimensionner (double-clic : taille auto)"
+          className="no-print absolute -right-[1.1mm] -bottom-[1.1mm] z-30 w-[2.2mm] h-[2.2mm] rounded-[0.4mm] bg-white border-[0.4mm] border-emerald-600 shadow-xs cursor-nwse-resize select-none"
+        />
+
+        {isActivelyResizing && (
+          <span className="no-print pointer-events-none absolute -bottom-[3.6mm] right-0 z-40 px-[1mm] py-[0.15mm] text-[4pt] font-mono bg-slate-900/90 text-white rounded shadow-sm whitespace-nowrap">
+            {resizePreview.width ? `${resizePreview.width}` : 'auto'} ×{' '}
+            {resizePreview.height ? `${resizePreview.height}` : 'auto'} px
+          </span>
+        )}
+      </>
+    );
+  };
 
   const resolvedSignature = getResolvedCardSignature(record, tpl);
   const variables = buildCertificateVariables(record, tpl, {
@@ -304,6 +583,7 @@ export function StudentCardDocument({
       pageSelection.id === line.id;
     const dragKey = `${kind}:${line.side}:${line.id}`;
     const offset = getOffset(dragKey, line.offsetX, line.offsetY);
+    const lineSize = getBoxSize(dragKey, line.width, line.height);
     const defaultColor = isTitleBand
       ? isMinimalHeader && index === 0
         ? card.headerColor
@@ -321,7 +601,7 @@ export function StudentCardDocument({
       textAlignLast: line.align === 'justify' ? 'justify' : undefined,
       color: line.color || defaultColor,
       lineHeight: 1.08,
-      ...zonePositionStyle(offset, isSelected),
+      ...zonePositionStyle(offset, isSelected, lineSize),
     };
 
     const handleCommitPosition = (x: number, y: number) => {
@@ -329,6 +609,19 @@ export function StudentCardDocument({
         onUpdateCardTitleLinePosition?.(line.side, line.id, x, y);
       } else {
         onUpdateCardExtraLinePosition?.(line.id, x, y);
+      }
+    };
+
+    const handleCommitBox = (patch: {
+      offsetX?: number;
+      offsetY?: number;
+      width?: number;
+      height?: number;
+    }) => {
+      if (kind === 'cardTitleLine') {
+        onUpdateCardTitleLineBox?.(line.side, line.id, patch);
+      } else {
+        onUpdateCardExtraLineBox?.(line.id, patch);
       }
     };
 
@@ -370,6 +663,13 @@ export function StudentCardDocument({
                 <span>Déplacer</span>
               </button>
             </div>
+            {(kind === 'cardTitleLine'
+              ? Boolean(onUpdateCardTitleLineBox)
+              : Boolean(onUpdateCardExtraLineBox)) &&
+              renderResizeHandles(dragKey, offset, lineSize, handleCommitBox, {
+                minWidth: 32,
+                minHeight: 10,
+              })}
             <input
               type="text"
               value={line.text}
@@ -407,8 +707,8 @@ export function StudentCardDocument({
             onSelectPageElement?.({ kind, side: line.side, id: line.id });
           }}
           style={lineStyle}
-          title="Cliquer pour modifier, déplacer ou supprimer"
-          className={`w-full block rounded-[0.6mm] px-[0.6mm] transition-colors cursor-text ${
+          title="Cliquer pour modifier, déplacer, redimensionner ou supprimer"
+          className={`${lineSize.width ? '' : 'w-full'} block rounded-[0.6mm] px-[0.6mm] transition-colors cursor-text ${
             isTitleBand && !isMinimalHeader
               ? 'hover:bg-white/15 hover:outline hover:outline-1 hover:outline-emerald-300/80'
               : 'hover:bg-emerald-50/60 hover:outline hover:outline-1 hover:outline-emerald-400/70'
@@ -437,31 +737,51 @@ export function StudentCardDocument({
 
   const renderDragHandle = (
     zone: CardStyledZoneKey,
-    offset: { x: number; y: number }
+    offset: { x: number; y: number },
+    resizeOptions?: {
+      anchorRight?: boolean;
+      minWidth?: number;
+      maxWidth?: number;
+      minHeight?: number;
+      maxHeight?: number;
+    }
   ) => {
-    if (!isStudioInteractive || !onUpdateCardZonePosition) return null;
+    if (!isStudioInteractive) return null;
+    const size = getZoneSize(zone);
     return (
-      <div className="no-print absolute -top-[3.2mm] left-0 z-30">
-        <button
-          type="button"
-          data-drag-handle="true"
-          onClick={(e) => e.stopPropagation()}
-          onPointerDown={(e) =>
-            startCardDrag(
-              e,
-              `cardZone:${zone}`,
-              offset.x,
-              offset.y,
-              (x, y) => onUpdateCardZonePosition(zone, x, y),
-              false
-            )
-          }
-          className="inline-flex items-center gap-[0.6mm] px-[1mm] py-[0.2mm] text-[4.4pt] font-semibold bg-emerald-600 text-white rounded shadow-sm cursor-grab active:cursor-grabbing select-none"
-        >
-          <Move className="w-[2mm] h-[2mm]" />
-          <span>Déplacer</span>
-        </button>
-      </div>
+      <>
+        {onUpdateCardZonePosition && (
+          <div className="no-print absolute -top-[3.2mm] left-0 z-30">
+            <button
+              type="button"
+              data-drag-handle="true"
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) =>
+                startCardDrag(
+                  e,
+                  `cardZone:${zone}`,
+                  offset.x,
+                  offset.y,
+                  (x, y) => onUpdateCardZonePosition(zone, x, y),
+                  false
+                )
+              }
+              className="inline-flex items-center gap-[0.6mm] px-[1mm] py-[0.2mm] text-[4.4pt] font-semibold bg-emerald-600 text-white rounded shadow-sm cursor-grab active:cursor-grabbing select-none"
+            >
+              <Move className="w-[2mm] h-[2mm]" />
+              <span>Déplacer</span>
+            </button>
+          </div>
+        )}
+        {onUpdateCardZoneBox &&
+          renderResizeHandles(
+            `cardZone:${zone}`,
+            offset,
+            size,
+            (patch) => onUpdateCardZoneBox(zone, patch),
+            resizeOptions
+          )}
+      </>
     );
   };
 
@@ -471,6 +791,7 @@ export function StudentCardDocument({
     pageSelection.zone === 'headerYear';
   const headerYearCustom = getZoneStyle('headerYear');
   const headerYearOffset = getZoneOffset('headerYear');
+  const headerYearSize = getZoneSize('headerYear');
 
   const headerBand = (
     <div
@@ -553,7 +874,7 @@ export function StudentCardDocument({
             textAlign: headerYearCustom.align || 'right',
             textAlignLast:
               headerYearCustom.align === 'justify' ? 'justify' : undefined,
-            ...zonePositionStyle(headerYearOffset, headerYearSelected),
+            ...zonePositionStyle(headerYearOffset, headerYearSelected, headerYearSize),
           }}
           className={`ml-auto text-[5pt] font-mono tabular-nums text-right leading-tight shrink-0 ${
             isMinimalHeader ? 'text-slate-600' : 'text-white/90'
@@ -565,7 +886,11 @@ export function StudentCardDocument({
                 : ''
           }`}
         >
-          {headerYearSelected && renderDragHandle('headerYear', headerYearOffset)}
+          {headerYearSelected &&
+            renderDragHandle('headerYear', headerYearOffset, {
+              anchorRight: true,
+              minWidth: 28,
+            })}
           <p>Année</p>
           <p
             className="font-bold text-[6.5pt]"
@@ -595,10 +920,11 @@ export function StudentCardDocument({
     pageSelection?.kind === 'cardZone' &&
     pageSelection.zone === 'photo';
   const photoOffset = getZoneOffset('photo');
+  const photoSize = getZoneSize('photo');
 
   const photoElement = card.showPhoto && (
     <div
-      className={`shrink-0 ${photoShapeClass} overflow-hidden flex items-center justify-center text-center relative ${
+      className={`shrink-0 ${photoShapeClass} relative ${
         photoSelected
           ? 'ring-2 ring-emerald-400 cursor-grab active:cursor-grabbing'
           : isStudioInteractive
@@ -608,7 +934,8 @@ export function StudentCardDocument({
       style={{
         border: `0.3mm solid ${appearance.accentColor}55`,
         backgroundColor: '#f1f5f9',
-        ...zonePositionStyle(photoOffset, photoSelected),
+        ...zonePositionStyle(photoOffset, photoSelected, photoSize),
+        height: photoSize.height ? `${photoSize.height}px` : undefined,
       }}
       onClick={(e) => {
         if (isStudioInteractive) {
@@ -633,17 +960,25 @@ export function StudentCardDocument({
         );
       }}
     >
-      {record.photo ? (
-        <img
-          src={record.photo}
-          alt={`Photo de ${record.nom}`}
-          className="w-full h-full object-cover object-top pointer-events-none"
-        />
-      ) : (
-        <span className="text-[4.6pt] text-slate-400 px-[1mm] leading-tight">
-          {card.photoHint || 'Photo'}
-        </span>
-      )}
+      {photoSelected &&
+        renderDragHandle('photo', photoOffset, {
+          minWidth: 32,
+          minHeight: 32,
+          anchorRight: photoPosition === 'right',
+        })}
+      <div className="w-full h-full overflow-hidden rounded-[inherit] flex items-center justify-center text-center">
+        {record.photo ? (
+          <img
+            src={record.photo}
+            alt={`Photo de ${record.nom}`}
+            className="w-full h-full object-cover object-top pointer-events-none"
+          />
+        ) : (
+          <span className="text-[4.6pt] text-slate-400 px-[1mm] leading-tight">
+            {card.photoHint || 'Photo'}
+          </span>
+        )}
+      </div>
     </div>
   );
 
@@ -809,6 +1144,7 @@ export function StudentCardDocument({
     pageSelection.zone === 'studentName';
   const studentNameCustom = getZoneStyle('studentName');
   const studentNameOffset = getZoneOffset('studentName');
+  const studentNameSize = getZoneSize('studentName');
 
   const footerSelected =
     isStudioInteractive &&
@@ -816,6 +1152,7 @@ export function StudentCardDocument({
     pageSelection.zone === 'footer';
   const footerCustom = getZoneStyle('footer');
   const footerOffset = getZoneOffset('footer');
+  const footerSize = getZoneSize('footer');
 
   const validitySelected =
     isStudioInteractive &&
@@ -823,6 +1160,7 @@ export function StudentCardDocument({
     pageSelection.zone === 'validity';
   const validityCustom = getZoneStyle('validity');
   const validityOffset = getZoneOffset('validity');
+  const validitySize = getZoneSize('validity');
 
   const signatureSelected =
     isStudioInteractive &&
@@ -830,12 +1168,21 @@ export function StudentCardDocument({
     pageSelection.zone === 'signature';
   const signatureCustom = getZoneStyle('signature');
   const signatureOffset = getZoneOffset('signature');
+  const signatureSize = getZoneSize('signature');
 
   const qrSelected =
     isStudioInteractive &&
     pageSelection?.kind === 'cardZone' &&
     pageSelection.zone === 'qr';
   const qrOffset = getZoneOffset('qr');
+  const qrSize = getZoneSize('qr');
+  const customQrPx =
+    qrSize.width || qrSize.height
+      ? Math.max(
+          28,
+          Math.min(120, Math.round(qrSize.width || qrSize.height || 0))
+        )
+      : 0;
 
   const backIdSelected =
     isStudioInteractive &&
@@ -843,6 +1190,7 @@ export function StudentCardDocument({
     pageSelection.zone === 'backId';
   const backIdCustom = getZoneStyle('backId');
   const backIdOffset = getZoneOffset('backId');
+  const backIdSize = getZoneSize('backId');
 
   const backNoteSelected =
     isStudioInteractive &&
@@ -850,6 +1198,7 @@ export function StudentCardDocument({
     pageSelection.zone === 'backNote';
   const backNoteCustom = getZoneStyle('backNote');
   const backNoteOffset = getZoneOffset('backNote');
+  const backNoteSize = getZoneSize('backNote');
 
   const legalSelected =
     isStudioInteractive &&
@@ -857,6 +1206,7 @@ export function StudentCardDocument({
     pageSelection.zone === 'legalMention';
   const legalCustom = getZoneStyle('legalMention');
   const legalOffset = getZoneOffset('legalMention');
+  const legalSize = getZoneSize('legalMention');
 
   return (
     <div className={`${FONT_CLASS[appearance.fontFamily]} space-y-[6mm]`}>
@@ -916,7 +1266,11 @@ export function StudentCardDocument({
                       false
                     );
                   }}
-                  style={zonePositionStyle(studentNameOffset, studentNameSelected)}
+                  style={zonePositionStyle(
+                    studentNameOffset,
+                    studentNameSelected,
+                    studentNameSize
+                  )}
                   className={`relative rounded-[0.6mm] ${
                     studentNameSelected
                       ? 'bg-emerald-50/75 ring-1 ring-emerald-400 px-[0.8mm] cursor-grab active:cursor-grabbing'
@@ -1040,9 +1394,15 @@ export function StudentCardDocument({
                         signatureCustom.align === 'justify'
                           ? 'justify'
                           : undefined,
-                      ...zonePositionStyle(signatureOffset, signatureSelected),
+                      ...zonePositionStyle(
+                        signatureOffset,
+                        signatureSelected,
+                        signatureSize
+                      ),
                     }}
-                    className={`relative text-[4.6pt] text-slate-500 leading-tight truncate ${
+                    className={`relative text-[4.6pt] text-slate-500 leading-tight ${
+                      signatureSize.width ? '' : 'truncate'
+                    } ${
                       signatureSelected
                         ? 'bg-emerald-50/80 ring-1 ring-emerald-400 rounded px-[0.6mm] cursor-grab active:cursor-grabbing'
                         : isStudioInteractive
@@ -1093,7 +1453,11 @@ export function StudentCardDocument({
                       textTransform: validityCustom.uppercase
                         ? 'uppercase'
                         : undefined,
-                      ...zonePositionStyle(validityOffset, validitySelected),
+                      ...zonePositionStyle(
+                        validityOffset,
+                        validitySelected,
+                        validitySize
+                      ),
                     }}
                     className={`relative text-[4.6pt] font-mono text-slate-600 leading-tight shrink-0 ${
                       validitySelected
@@ -1104,7 +1468,9 @@ export function StudentCardDocument({
                     }`}
                   >
                     {validitySelected &&
-                      renderDragHandle('validity', validityOffset)}
+                      renderDragHandle('validity', validityOffset, {
+                        anchorRight: true,
+                      })}
                     Valable {validityStart}–{validityEnd}
                   </p>
                 )}
@@ -1115,14 +1481,14 @@ export function StudentCardDocument({
 
             {showFrontQr && (
               <div
-                className={`shrink-0 flex flex-col items-center justify-between ${
+                className={`relative shrink-0 flex flex-col items-center justify-between ${
                   qrSelected
                     ? 'ring-1 ring-emerald-400 bg-emerald-50/50 rounded p-[0.3mm] cursor-grab active:cursor-grabbing'
                     : isStudioInteractive
                       ? 'hover:ring-1 hover:ring-emerald-300 rounded p-[0.2mm] cursor-pointer'
                       : ''
                 }`}
-                style={zonePositionStyle(qrOffset, qrSelected)}
+                style={zonePositionStyle(qrOffset, qrSelected, qrSize)}
                 onClick={(e) => {
                   if (isStudioInteractive) {
                     e.stopPropagation();
@@ -1146,8 +1512,17 @@ export function StudentCardDocument({
                   );
                 }}
               >
+                {qrSelected &&
+                  renderDragHandle('qr', qrOffset, {
+                    anchorRight: true,
+                    minWidth: 32,
+                    minHeight: 32,
+                  })}
                 <div className="bg-white p-[0.6mm] rounded-[0.8mm]">
-                  <QrCodeCanvas value={qrPayload} size={frontQrSize} />
+                  <QrCodeCanvas
+                    value={qrPayload}
+                    size={customQrPx ? Math.max(28, customQrPx - 6) : frontQrSize}
+                  />
                 </div>
                 {card.showValidity && validityEnd && (
                   <p className="text-[4.4pt] text-slate-600 text-center leading-tight mt-[0.6mm]">
@@ -1187,7 +1562,7 @@ export function StudentCardDocument({
               }`}
               style={{
                 backgroundColor: `${card.headerColor}12`,
-                ...zonePositionStyle(footerOffset, footerSelected),
+                ...zonePositionStyle(footerOffset, footerSelected, footerSize),
               }}
             >
               {footerSelected && renderDragHandle('footer', footerOffset)}
@@ -1338,7 +1713,7 @@ export function StudentCardDocument({
                     textAlign: backIdCustom.align || 'right',
                     textAlignLast:
                       backIdCustom.align === 'justify' ? 'justify' : undefined,
-                    ...zonePositionStyle(backIdOffset, backIdSelected),
+                    ...zonePositionStyle(backIdOffset, backIdSelected, backIdSize),
                   }}
                   className={`relative text-[5pt] font-mono tabular-nums shrink-0 ${
                     isMinimalHeader ? 'text-slate-600' : ''
@@ -1350,7 +1725,10 @@ export function StudentCardDocument({
                         : ''
                   }`}
                 >
-                  {backIdSelected && renderDragHandle('backId', backIdOffset)}
+                  {backIdSelected &&
+                    renderDragHandle('backId', backIdOffset, {
+                      anchorRight: true,
+                    })}
                   #{record.idEtudiant}
                 </p>
               )}
@@ -1415,7 +1793,11 @@ export function StudentCardDocument({
                       (x, y) => onUpdateCardZonePosition('backNote', x, y)
                     );
                   }}
-                  style={zonePositionStyle(backNoteOffset, backNoteSelected)}
+                  style={zonePositionStyle(
+                    backNoteOffset,
+                    backNoteSelected,
+                    backNoteSize
+                  )}
                   className={`relative rounded-[0.6mm] ${
                     backNoteSelected
                       ? 'bg-emerald-50/80 ring-1 ring-emerald-400 p-[0.6mm] cursor-grab active:cursor-grabbing'
@@ -1452,12 +1834,17 @@ export function StudentCardDocument({
                         textAlign: backNoteCustom.align || 'left',
                         textAlignLast:
                           backNoteCustom.align === 'justify' ? 'justify' : undefined,
+                        minHeight: backNoteSize.height
+                          ? `${Math.max(16, backNoteSize.height - 4)}px`
+                          : undefined,
                       }}
                       className="w-full bg-white/90 text-slate-700 leading-[1.1] outline-none resize-none rounded px-[0.6mm]"
                     />
                   ) : (
                     <p
-                      className="text-[4.6pt] text-slate-500 leading-[1.1] pt-[0.15mm] line-clamp-3"
+                      className={`text-[4.6pt] text-slate-500 leading-[1.1] pt-[0.15mm] ${
+                        backNoteSize.height ? '' : 'line-clamp-3'
+                      }`}
                       style={{
                         fontFamily: backNoteCustom.fontFamily
                           ? resolveHeaderFontStack(backNoteCustom.fontFamily)
@@ -1488,14 +1875,16 @@ export function StudentCardDocument({
             <div className="shrink-0 flex flex-col items-center justify-between w-[23mm]">
               {showBackQr && (
                 <div
-                  className={`bg-white p-[0.8mm] rounded-[1mm] border border-slate-200/80 ${
+                  className={`relative bg-white p-[0.8mm] rounded-[1mm] border border-slate-200/80 ${
+                    qrSize.width ? 'self-end' : ''
+                  } ${
                     qrSelected
                       ? 'ring-1 ring-emerald-400 cursor-grab active:cursor-grabbing'
                       : isStudioInteractive
                         ? 'hover:ring-1 hover:ring-emerald-300 cursor-pointer'
                         : ''
                   }`}
-                  style={zonePositionStyle(qrOffset, qrSelected)}
+                  style={zonePositionStyle(qrOffset, qrSelected, qrSize)}
                   onClick={(e) => {
                     if (isStudioInteractive) {
                       e.stopPropagation();
@@ -1519,12 +1908,22 @@ export function StudentCardDocument({
                     );
                   }}
                 >
+                  {qrSelected &&
+                    renderDragHandle('qr', qrOffset, {
+                      anchorRight: true,
+                      minWidth: 32,
+                      minHeight: 32,
+                    })}
                   <QrCodeCanvas
                     value={`${qrPayload}\nVERSO`}
-                    size={backQrSize}
+                    size={customQrPx ? Math.max(28, customQrPx - 6) : backQrSize}
                     style={{
-                      width: `${backQrMm.toFixed(1)}mm`,
-                      height: `${backQrMm.toFixed(1)}mm`,
+                      width: customQrPx
+                        ? `${Math.max(28, customQrPx - 6)}px`
+                        : `${backQrMm.toFixed(1)}mm`,
+                      height: customQrPx
+                        ? `${Math.max(28, customQrPx - 6)}px`
+                        : `${backQrMm.toFixed(1)}mm`,
                     }}
                   />
                 </div>
@@ -1569,9 +1968,15 @@ export function StudentCardDocument({
                     textAlign: validityCustom.align || 'center',
                     textAlignLast:
                       validityCustom.align === 'justify' ? 'justify' : undefined,
-                    ...zonePositionStyle(validityOffset, validitySelected),
+                    ...zonePositionStyle(
+                      validityOffset,
+                      validitySelected,
+                      validitySize
+                    ),
                   }}
                   className={`relative text-[4.2pt] font-mono text-slate-600 text-center leading-tight mt-[0.5mm] ${
+                    validitySize.width ? 'self-end' : ''
+                  } ${
                     validitySelected
                       ? 'bg-emerald-50/80 ring-1 ring-emerald-400 rounded px-[0.6mm] cursor-grab active:cursor-grabbing'
                       : isStudioInteractive
@@ -1580,7 +1985,9 @@ export function StudentCardDocument({
                   }`}
                 >
                   {validitySelected &&
-                    renderDragHandle('validity', validityOffset)}
+                    renderDragHandle('validity', validityOffset, {
+                      anchorRight: true,
+                    })}
                   Valable {validityStart}–{validityEnd}
                 </p>
               )}
@@ -1624,9 +2031,15 @@ export function StudentCardDocument({
                     textAlign: signatureCustom.align || 'center',
                     textAlignLast:
                       signatureCustom.align === 'justify' ? 'justify' : undefined,
-                    ...zonePositionStyle(signatureOffset, signatureSelected),
+                    ...zonePositionStyle(
+                      signatureOffset,
+                      signatureSelected,
+                      signatureSize
+                    ),
                   }}
-                  className={`relative text-center leading-tight mt-[0.2mm] w-full ${
+                  className={`relative text-center leading-tight mt-[0.2mm] flex flex-col justify-between ${
+                    signatureSize.width ? 'self-end' : 'w-full'
+                  } ${
                     signatureSelected
                       ? 'bg-emerald-50/80 ring-1 ring-emerald-400 rounded p-[0.4mm] cursor-grab active:cursor-grabbing'
                       : isStudioInteractive
@@ -1635,7 +2048,11 @@ export function StudentCardDocument({
                   }`}
                 >
                   {signatureSelected &&
-                    renderDragHandle('signature', signatureOffset)}
+                    renderDragHandle('signature', signatureOffset, {
+                      anchorRight: true,
+                      minWidth: 52,
+                      minHeight: 28,
+                    })}
                   <p className="text-[4.2pt] text-slate-600 font-medium">
                     {!tpl.signature.title ||
                     tpl.signature.title === 'Le Responsable de la Scolarité Centrale'
@@ -1647,6 +2064,16 @@ export function StudentCardDocument({
                       src={resolveAssetUrl(resolvedSignature.imageUrl)}
                       alt="Signature du Chef Scolarité"
                       referrerPolicy="no-referrer"
+                      style={
+                        signatureSize.height
+                          ? {
+                              maxHeight: `${Math.max(
+                                18,
+                                signatureSize.height - 24
+                              )}px`,
+                            }
+                          : undefined
+                      }
                       className="mx-auto my-[0.3mm] max-h-[7mm] w-auto object-contain pointer-events-none"
                     />
                   ) : null}
@@ -1686,7 +2113,7 @@ export function StudentCardDocument({
                   (x, y) => onUpdateCardZonePosition('legalMention', x, y)
                 );
               }}
-              style={zonePositionStyle(legalOffset, legalSelected)}
+              style={zonePositionStyle(legalOffset, legalSelected, legalSize)}
               className={`px-[3mm] pb-[0.7mm] relative ${
                 legalSelected
                   ? 'bg-emerald-50/80 ring-1 ring-emerald-400 cursor-grab active:cursor-grabbing'

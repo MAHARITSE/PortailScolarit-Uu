@@ -100,10 +100,18 @@ interface CertificateDocumentProps {
     offsetX: number,
     offsetY: number
   ) => void;
+  onUpdateZoneBox?: (
+    zoneKey: StyledZoneKey,
+    patch: { offsetX?: number; offsetY?: number; width?: number; height?: number }
+  ) => void;
   onUpdateFreeZonePosition?: (
     zoneId: string,
     offsetX: number,
     offsetY: number
+  ) => void;
+  onUpdateFreeZoneBox?: (
+    zoneId: string,
+    patch: { offsetX?: number; offsetY?: number; width?: number; height?: number }
   ) => void;
   onRestoreSection?: (section: CertificateSectionKey | 'qr') => void;
 }
@@ -155,7 +163,9 @@ export function CertificateDocument({
   onUpdateFooterText,
   onUpdateLegalMention,
   onUpdateZonePosition,
+  onUpdateZoneBox,
   onUpdateFreeZonePosition,
+  onUpdateFreeZoneBox,
   onRestoreSection,
 }: CertificateDocumentProps) {
   const [bodyEditRaw, setBodyEditRaw] = useState(true);
@@ -165,6 +175,13 @@ export function CertificateDocument({
     targetKey: string;
     x: number;
     y: number;
+  } | null>(null);
+  const [resizePreview, setResizePreview] = useState<{
+    targetKey: string;
+    x: number;
+    y: number;
+    width?: number;
+    height?: number;
   } | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
 
@@ -246,8 +263,9 @@ export function CertificateDocument({
     ignoreInputs = true
   ) => {
     if (!isStudioInteractive || e.button !== 0) return;
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl?.closest('[data-resize-handle="true"]')) return;
     if (ignoreInputs) {
-      const targetEl = e.target as HTMLElement | null;
       const interactiveAncestor = targetEl?.closest(
         'input, textarea, select, button:not([data-drag-handle="true"])'
       );
@@ -296,7 +314,140 @@ export function CertificateDocument({
     window.addEventListener('pointercancel', handleUp);
   };
 
+  type CertResizeDir = 'e' | 'w' | 's' | 'se' | 'sw';
+
+  const startElementResize = (
+    e: React.PointerEvent,
+    targetKey: string,
+    dir: CertResizeDir,
+    initialX: number,
+    initialY: number,
+    initialWidth: number | undefined,
+    initialHeight: number | undefined,
+    onCommit: (patch: {
+      offsetX?: number;
+      offsetY?: number;
+      width?: number;
+      height?: number;
+    }) => void,
+    options?: {
+      anchorRight?: boolean;
+      minWidth?: number;
+      maxWidth?: number;
+      minHeight?: number;
+      maxHeight?: number;
+    }
+  ) => {
+    if (!isStudioInteractive || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    dragCleanupRef.current?.();
+
+    const boxEl = (e.currentTarget as HTMLElement).parentElement;
+    const rect = boxEl?.getBoundingClientRect();
+    const zoom = getVisualZoomRatio() * (scale > 0.1 ? scale : 1);
+    const startW =
+      initialWidth && initialWidth > 0
+        ? initialWidth
+        : Math.max(80, Math.round((rect?.width ?? 220) / zoom));
+    const startH =
+      initialHeight && initialHeight > 0
+        ? initialHeight
+        : Math.max(28, Math.round((rect?.height ?? 60) / zoom));
+
+    const minW = options?.minWidth ?? 80;
+    const maxW = options?.maxWidth ?? 720;
+    const minH = options?.minHeight ?? 28;
+    const maxH = options?.maxHeight ?? 680;
+    const anchorRight = Boolean(options?.anchorRight);
+
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    let latestX = Math.round(initialX);
+    let latestW = initialWidth;
+    let latestH = initialHeight;
+    let moved = false;
+
+    const handleMove = (moveEv: PointerEvent) => {
+      const dx = (moveEv.clientX - startClientX) / zoom;
+      const dy = (moveEv.clientY - startClientY) / zoom;
+      if (!moved && Math.hypot(dx, dy) < 2) return;
+      moved = true;
+
+      let nextW = latestW;
+      let nextH = latestH;
+      let nextX = Math.round(initialX);
+
+      if (dir === 'e' || dir === 'se') {
+        const clampedW = Math.max(minW, Math.min(maxW, Math.round(startW + dx)));
+        nextW = clampedW;
+        if (anchorRight) {
+          nextX = Math.max(
+            -420,
+            Math.min(420, Math.round(initialX + (clampedW - startW)))
+          );
+        }
+      } else if (dir === 'w' || dir === 'sw') {
+        const clampedW = Math.max(minW, Math.min(maxW, Math.round(startW - dx)));
+        nextW = clampedW;
+        if (!anchorRight) {
+          nextX = Math.max(
+            -420,
+            Math.min(420, Math.round(initialX + (startW - clampedW)))
+          );
+        }
+      }
+
+      if (dir === 's' || dir === 'se' || dir === 'sw') {
+        nextH = Math.max(minH, Math.min(maxH, Math.round(startH + dy)));
+      }
+
+      latestX = nextX;
+      latestW = nextW;
+      latestH = nextH;
+      setResizePreview({
+        targetKey,
+        x: latestX,
+        y: Math.round(initialY),
+        width: latestW,
+        height: latestH,
+      });
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+      dragCleanupRef.current = null;
+    };
+
+    const handleUp = () => {
+      cleanup();
+      setResizePreview(null);
+      if (moved) {
+        const patch: {
+          offsetX?: number;
+          width?: number;
+          height?: number;
+        } = {};
+        if (latestX !== Math.round(initialX)) patch.offsetX = latestX;
+        if (latestW !== undefined) patch.width = latestW;
+        if (latestH !== undefined) patch.height = latestH;
+        onCommit(patch);
+      }
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+  };
+
   const getZoneOffset = (zoneKey: StyledZoneKey): { x: number; y: number } => {
+    if (resizePreview && resizePreview.targetKey === zoneKey) {
+      return { x: resizePreview.x, y: resizePreview.y };
+    }
     if (dragPreview && dragPreview.targetKey === zoneKey) {
       return { x: dragPreview.x, y: dragPreview.y };
     }
@@ -307,10 +458,29 @@ export function CertificateDocument({
     };
   };
 
+  const getZoneSize = (
+    zoneKey: StyledZoneKey
+  ): { width?: number; height?: number } => {
+    if (resizePreview && resizePreview.targetKey === zoneKey) {
+      return {
+        width: resizePreview.width ?? layout.elementStyles?.[zoneKey]?.width,
+        height: resizePreview.height ?? layout.elementStyles?.[zoneKey]?.height,
+      };
+    }
+    const custom = layout.elementStyles?.[zoneKey];
+    return {
+      width: custom?.width && custom.width > 0 ? custom.width : undefined,
+      height: custom?.height && custom.height > 0 ? custom.height : undefined,
+    };
+  };
+
   const getFreeZoneOffset = (
     zone: DocumentFreeZone
   ): { x: number; y: number } => {
     const key = `freeZone:${zone.id}`;
+    if (resizePreview && resizePreview.targetKey === key) {
+      return { x: resizePreview.x, y: resizePreview.y };
+    }
     if (dragPreview && dragPreview.targetKey === key) {
       return { x: dragPreview.x, y: dragPreview.y };
     }
@@ -320,12 +490,29 @@ export function CertificateDocument({
     };
   };
 
+  const getFreeZoneSize = (
+    zone: DocumentFreeZone
+  ): { width?: number; height?: number } => {
+    const key = `freeZone:${zone.id}`;
+    if (resizePreview && resizePreview.targetKey === key) {
+      return {
+        width: resizePreview.width ?? zone.width,
+        height: resizePreview.height ?? zone.height,
+      };
+    }
+    return {
+      width: zone.width && zone.width > 0 ? zone.width : undefined,
+      height: zone.height && zone.height > 0 ? zone.height : undefined,
+    };
+  };
+
   const getZoneStyle = (
     zoneKey: StyledZoneKey,
     defaults: Partial<ElementTypography> & { fontSizeEm?: number }
   ): CSSProperties => {
     const custom = layout.elementStyles?.[zoneKey];
     const offset = getZoneOffset(zoneKey);
+    const size = getZoneSize(zoneKey);
     const fontFamily = custom?.fontFamily
       ? resolveHeaderFontStack(custom.fontFamily)
       : defaults.fontFamily
@@ -358,8 +545,98 @@ export function CertificateDocument({
       position: offset.x || offset.y ? 'relative' : undefined,
       left: offset.x ? `${Math.round(offset.x * scale * 10) / 10}px` : undefined,
       top: offset.y ? `${Math.round(offset.y * scale * 10) / 10}px` : undefined,
+      width: size.width ? `${Math.round(size.width * scale * 10) / 10}px` : undefined,
+      minHeight: size.height
+        ? `${Math.round(size.height * scale * 10) / 10}px`
+        : undefined,
+      maxWidth: size.width ? 'none' : undefined,
       zIndex: offset.x || offset.y ? 15 : undefined,
     };
+  };
+
+  const renderResizeHandles = (
+    targetKey: string,
+    offset: { x: number; y: number },
+    size: { width?: number; height?: number },
+    onCommit: (patch: {
+      offsetX?: number;
+      offsetY?: number;
+      width?: number;
+      height?: number;
+    }) => void,
+    options?: {
+      anchorRight?: boolean;
+      minWidth?: number;
+      maxWidth?: number;
+      minHeight?: number;
+      maxHeight?: number;
+    }
+  ) => {
+    if (!isStudioInteractive) return null;
+    const isActivelyResizing = resizePreview?.targetKey === targetKey;
+    const handleResetSize = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      onCommit({ width: 0, height: 0 });
+    };
+    const bindHandle = (dir: CertResizeDir) => ({
+      'data-resize-handle': 'true',
+      onClick: (e: React.MouseEvent) => e.stopPropagation(),
+      onDoubleClick: handleResetSize,
+      onPointerDown: (e: React.PointerEvent) =>
+        startElementResize(
+          e,
+          targetKey,
+          dir,
+          offset.x,
+          offset.y,
+          size.width,
+          size.height,
+          onCommit,
+          options
+        ),
+    });
+
+    return (
+      <>
+        <span
+          {...bindHandle('w')}
+          title="Glisser pour élargir vers la gauche (double-clic : taille auto)"
+          className="no-print absolute top-1/2 -translate-y-1/2 -left-1.5 z-30 w-3 h-7 flex items-center justify-center cursor-ew-resize select-none"
+        >
+          <span className="w-1.5 h-5 rounded-full bg-white border border-emerald-600 shadow-xs" />
+        </span>
+        <span
+          {...bindHandle('e')}
+          title="Glisser pour élargir vers la droite (double-clic : taille auto)"
+          className="no-print absolute top-1/2 -translate-y-1/2 -right-1.5 z-30 w-3 h-7 flex items-center justify-center cursor-ew-resize select-none"
+        >
+          <span className="w-1.5 h-5 rounded-full bg-white border border-emerald-600 shadow-xs" />
+        </span>
+        <span
+          {...bindHandle('s')}
+          title="Glisser pour agrandir en hauteur (double-clic : taille auto)"
+          className="no-print absolute left-1/2 -translate-x-1/2 -bottom-1.5 z-30 h-3 w-8 flex items-center justify-center cursor-ns-resize select-none"
+        >
+          <span className="h-1.5 w-6 rounded-full bg-white border border-emerald-600 shadow-xs" />
+        </span>
+        <span
+          {...bindHandle('sw')}
+          title="Glisser pour redimensionner (double-clic : taille auto)"
+          className="no-print absolute -left-1.5 -bottom-1.5 z-30 w-3 h-3 rounded-xs bg-white border-2 border-emerald-600 shadow-xs cursor-nesw-resize select-none"
+        />
+        <span
+          {...bindHandle('se')}
+          title="Glisser pour redimensionner (double-clic : taille auto)"
+          className="no-print absolute -right-1.5 -bottom-1.5 z-30 w-3 h-3 rounded-xs bg-white border-2 border-emerald-600 shadow-xs cursor-nwse-resize select-none"
+        />
+        {isActivelyResizing && (
+          <span className="no-print pointer-events-none absolute -bottom-6 right-0 z-40 px-1.5 py-0.5 text-[10px] font-mono bg-slate-900/90 text-white rounded shadow-sm whitespace-nowrap">
+            {resizePreview.width ? `${resizePreview.width}` : 'auto'} ×{' '}
+            {resizePreview.height ? `${resizePreview.height}` : 'auto'} px
+          </span>
+        )}
+      </>
+    );
   };
 
   const bodyCustom = layout.elementStyles?.body;
@@ -543,6 +820,7 @@ export function CertificateDocument({
             pageSelection?.kind === 'freeZone' && pageSelection.id === zone.id;
           const rendered = renderCertificateBody(zone.text, extendedVars);
           const fzOffset = getFreeZoneOffset(zone);
+          const fzSize = getFreeZoneSize(zone);
           const zoneStyle: CSSProperties = {
             fontFamily: zone.fontFamily
               ? resolveHeaderFontStack(zone.fontFamily)
@@ -562,6 +840,13 @@ export function CertificateDocument({
             top: fzOffset.y
               ? `${Math.round(fzOffset.y * scale * 10) / 10}px`
               : undefined,
+            width: fzSize.width
+              ? `${Math.round(fzSize.width * scale * 10) / 10}px`
+              : undefined,
+            minHeight: fzSize.height
+              ? `${Math.round(fzSize.height * scale * 10) / 10}px`
+              : undefined,
+            maxWidth: fzSize.width ? 'none' : undefined,
             zIndex: fzOffset.x || fzOffset.y ? 15 : undefined,
           };
 
@@ -606,6 +891,13 @@ export function CertificateDocument({
                     </button>
                   </div>
                 )}
+                {onUpdateFreeZoneBox &&
+                  renderResizeHandles(
+                    `freeZone:${zone.id}`,
+                    fzOffset,
+                    fzSize,
+                    (patch) => onUpdateFreeZoneBox(zone.id, patch)
+                  )}
                 <textarea
                   rows={Math.max(2, zone.text.split('\n').length)}
                   value={zone.text}
@@ -669,11 +961,25 @@ export function CertificateDocument({
   };
 
   const qrOffset = getZoneOffset('qr');
+  const qrSize = getZoneSize('qr');
+  const resolvedQrPx =
+    qrSize.width || qrSize.height
+      ? Math.max(
+          48,
+          Math.min(260, Math.round((qrSize.width || qrSize.height || qrPx) * scale))
+        )
+      : qrPx;
   const isQrSelected = isStudioInteractive && pageSelection?.kind === 'qr';
   const qrStyle: CSSProperties = {
     position: qrOffset.x || qrOffset.y || isQrSelected ? 'relative' : undefined,
     left: qrOffset.x ? `${Math.round(qrOffset.x * scale * 10) / 10}px` : undefined,
     top: qrOffset.y ? `${Math.round(qrOffset.y * scale * 10) / 10}px` : undefined,
+    width: qrSize.width
+      ? `${Math.round(qrSize.width * scale * 10) / 10}px`
+      : undefined,
+    minHeight: qrSize.height
+      ? `${Math.round(qrSize.height * scale * 10) / 10}px`
+      : undefined,
     zIndex: isQrSelected ? 25 : qrOffset.x || qrOffset.y ? 15 : undefined,
   };
 
@@ -699,7 +1005,11 @@ export function CertificateDocument({
           onUpdateZonePosition('qr', x, y)
         );
       }}
-      title={isStudioInteractive ? 'Cliquer ou glisser pour déplacer le QR code' : undefined}
+      title={
+        isStudioInteractive
+          ? 'Cliquer, glisser ou redimensionner le QR code'
+          : undefined
+      }
     >
       {isQrSelected && onUpdateZonePosition && (
         <div className="no-print absolute -top-5 left-0 z-30">
@@ -708,7 +1018,16 @@ export function CertificateDocument({
           )}
         </div>
       )}
-      <QrCodeCanvas value={qrPayload} size={qrPx} />
+      {isQrSelected &&
+        onUpdateZoneBox &&
+        renderResizeHandles(
+          'qr',
+          qrOffset,
+          qrSize,
+          (patch) => onUpdateZoneBox('qr', patch),
+          { minWidth: 56, minHeight: 56 }
+        )}
+      <QrCodeCanvas value={qrPayload} size={resolvedQrPx} />
       {qr.showLabel && qr.label && (
         <p className="text-[0.62em] text-slate-500 text-center leading-tight max-w-[140px]">
           {qr.label}
@@ -766,6 +1085,20 @@ export function CertificateDocument({
           )}
         </div>
       )}
+      {isStudioInteractive &&
+        isSignatureSelected &&
+        onUpdateZoneBox &&
+        renderResizeHandles(
+          'signature',
+          sigOffset,
+          getZoneSize('signature'),
+          (patch) => onUpdateZoneBox('signature', patch),
+          {
+            anchorRight: (layout.signatureAlign || 'right') === 'right',
+            minWidth: 140,
+            minHeight: 60,
+          }
+        )}
 
       {tpl.signature.showDate &&
         (isStudioInteractive && isSignatureSelected ? (
@@ -1162,6 +1495,13 @@ export function CertificateDocument({
                   )}
                 </div>
               )}
+              {onUpdateZoneBox &&
+                renderResizeHandles(
+                  'reference',
+                  refOffset,
+                  getZoneSize('reference'),
+                  (patch) => onUpdateZoneBox('reference', patch)
+                )}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <input
                   type="text"
@@ -1246,6 +1586,7 @@ export function CertificateDocument({
             : undefined,
           textAlign: align,
         };
+        const titleSize = getZoneSize('title');
         const titleContainerStyle: CSSProperties = {
           position: titleOffset.x || titleOffset.y ? 'relative' : undefined,
           left: titleOffset.x
@@ -1254,6 +1595,14 @@ export function CertificateDocument({
           top: titleOffset.y
             ? `${Math.round(titleOffset.y * scale * 10) / 10}px`
             : undefined,
+          width: titleSize.width
+            ? `${Math.round(titleSize.width * scale * 10) / 10}px`
+            : undefined,
+          minHeight: titleSize.height
+            ? `${Math.round(titleSize.height * scale * 10) / 10}px`
+            : undefined,
+          marginInline:
+            titleSize.width && align === 'center' ? 'auto' : undefined,
           zIndex: titleOffset.x || titleOffset.y ? 15 : undefined,
         };
         const isTitleSelected =
@@ -1284,6 +1633,13 @@ export function CertificateDocument({
                     )}
                   </div>
                 )}
+                {onUpdateZoneBox &&
+                  renderResizeHandles(
+                    'title',
+                    titleOffset,
+                    getZoneSize('title'),
+                    (patch) => onUpdateZoneBox('title', patch)
+                  )}
                 <input
                   type="text"
                   value={texts.title}
@@ -1311,6 +1667,7 @@ export function CertificateDocument({
       case 'body': {
         const isBodySelected =
           isStudioInteractive && pageSelection?.kind === 'body';
+        const bodySize = getZoneSize('body');
 
         const bodyContent = (
           <div
@@ -1322,6 +1679,13 @@ export function CertificateDocument({
               top: bodyOffset.y
                 ? `${Math.round(bodyOffset.y * scale * 10) / 10}px`
                 : undefined,
+              width: bodySize.width
+                ? `${Math.round(bodySize.width * scale * 10) / 10}px`
+                : undefined,
+              minHeight: bodySize.height
+                ? `${Math.round(bodySize.height * scale * 10) / 10}px`
+                : undefined,
+              maxWidth: bodySize.width ? 'none' : undefined,
               zIndex: bodyOffset.x || bodyOffset.y ? 15 : undefined,
             }}
             onPointerDown={(e) => {
@@ -1341,6 +1705,15 @@ export function CertificateDocument({
                 )}
               </div>
             )}
+            {isBodySelected &&
+              onUpdateZoneBox &&
+              renderResizeHandles(
+                'body',
+                bodyOffset,
+                bodySize,
+                (patch) => onUpdateZoneBox('body', patch),
+                { minWidth: 160, minHeight: 48 }
+              )}
             {renderFreeZones('body')}
             {blocks.identity && (
               <>
@@ -1686,6 +2059,13 @@ export function CertificateDocument({
                   )}
                 </div>
               )}
+              {onUpdateZoneBox &&
+                renderResizeHandles(
+                  'footer',
+                  footerOffset,
+                  getZoneSize('footer'),
+                  (patch) => onUpdateZoneBox('footer', patch)
+                )}
               <input
                 type="text"
                 value={tpl.footer.address}
@@ -1776,6 +2156,12 @@ export function CertificateDocument({
                 top: legalOffset.y
                   ? `${Math.round(legalOffset.y * scale * 10) / 10}px`
                   : undefined,
+                width: getZoneSize('legalMention').width
+                  ? `${Math.round((getZoneSize('legalMention').width ?? 0) * scale * 10) / 10}px`
+                  : undefined,
+                minHeight: getZoneSize('legalMention').height
+                  ? `${Math.round((getZoneSize('legalMention').height ?? 0) * scale * 10) / 10}px`
+                  : undefined,
                 zIndex: 15,
               }}
               className="relative mt-2 bg-emerald-50/75 border border-emerald-400/80 rounded-md px-2.5 py-1 cursor-grab active:cursor-grabbing"
@@ -1790,6 +2176,13 @@ export function CertificateDocument({
                   )}
                 </div>
               )}
+              {onUpdateZoneBox &&
+                renderResizeHandles(
+                  'legalMention',
+                  legalOffset,
+                  getZoneSize('legalMention'),
+                  (patch) => onUpdateZoneBox('legalMention', patch)
+                )}
               <input
                 type="text"
                 value={texts.legalMention}

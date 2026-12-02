@@ -300,6 +300,9 @@ export interface ElementTypography {
   /** Décalage libre sur la page (en px) */
   offsetX?: number;
   offsetY?: number;
+  /** Dimensions personnalisées de la zone (en px, 0 ou absent = automatique) */
+  width?: number;
+  height?: number;
 }
 
 export type StyledZoneKey =
@@ -455,6 +458,8 @@ export interface DocumentFreeZone {
   color?: string;
   offsetX?: number;
   offsetY?: number;
+  width?: number;
+  height?: number;
 }
 
 export interface DocumentLayoutConfig {
