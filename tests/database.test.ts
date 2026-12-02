@@ -36,6 +36,7 @@ import {
   shouldUseNativeCameraCapture,
   validateStudentPhotoFileMeta,
 } from '../src/services/studentPhoto';
+import { scheduleWampSettingSave } from '../src/services/wampMySqlClient';
 import {
   CERTIFICATE_VARIABLES,
   DEFAULT_DOCUMENT_TEMPLATES,
@@ -5015,6 +5016,101 @@ describe("Capture photo native sur téléphone (caméra arrière / dos et selfie
       accueilSrc,
       /Lot volumineux|CERT_CHUNK_SIZE|25 \/ page|Page \{safePage\}/
     );
+  });
+
+  it("n'expose ni la table Étudiants ni la table Inscriptions dans Tables de Saisie", () => {
+    const tablesSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/TablesSaisieView.tsx'),
+      'utf8'
+    );
+    assert.doesNotMatch(
+      tablesSrc,
+      /\{\s*key:\s*'(?:etudiants|inscriptions)'/
+    );
+    assert.ok(tablesSrc.includes("{ key: 'annees', label: 'Années' }"));
+    assert.ok(tablesSrc.includes("{ key: 'parcours', label: 'Parcours' }"));
+  });
+});
+
+describe("Optimisation des requêtes réseau et SQL (suppression des requêtes inutiles)", () => {
+  it("supprime les routes API inutilisées (/api/import, CRUD /api/students) et n'interroge plus OCTET_LENGTH(data) sur les MEDIUMBLOB", () => {
+    const php = fs.readFileSync(
+      path.resolve(process.cwd(), 'deploy/wamp/api/index.php'),
+      'utf8'
+    );
+    assert.doesNotMatch(php, /\/api\/import\b/);
+    assert.doesNotMatch(php, /\$path === '\/api\/students'/);
+    assert.doesNotMatch(php, /#\/\^\/api\/students\/\(\\d\+\)\$#/);
+    assert.doesNotMatch(php, /OCTET_LENGTH\(data\)/i);
+    assert.ok(php.includes('function fetchDatabaseRevisionSnapshot(PDO $pdo): array'));
+  });
+
+  it("mémorise le repli index.php?route=... après un 404 pour éviter de doubler chaque requête", async () => {
+    const origFetch = globalThis.fetch;
+    const calledUrls: string[] = [];
+    try {
+      setWampMySqlModeOverride(true);
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        calledUrls.push(url);
+        if (!url.includes('index.php')) {
+          return new Response('<html>404 Not Found</html>', { status: 404 });
+        }
+        return new Response(JSON.stringify({ ok: true, revision: 'rev-memo-1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }) as typeof fetch;
+
+      const rev1 = await fetchWampRevision(2000);
+      assert.equal(rev1, 'rev-memo-1');
+      // 1er appel : primaire (404) + repli (200) = 2 appels
+      assert.equal(calledUrls.length, 2);
+
+      const rev2 = await fetchWampRevision(2000);
+      assert.equal(rev2, 'rev-memo-1');
+      // 2e appel : va directement sur index.php?route=... = 1 seul appel supplémentaire
+      assert.equal(calledUrls.length, 3);
+      assert.ok(calledUrls[2].includes('index.php'));
+    } finally {
+      globalThis.fetch = origFetch;
+      setWampMySqlModeOverride(null);
+    }
+  });
+
+  it("regroupe les écritures rapides de réglages (scheduleWampSettingSave) en une seule requête POST", async () => {
+    const origFetch = globalThis.fetch;
+    const bodies: string[] = [];
+    try {
+      setWampMySqlModeOverride(true);
+      globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        bodies.push(String(init?.body ?? ''));
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }) as typeof fetch;
+
+      scheduleWampSettingSave('active_annee', { annee: '2023-2024' }, 40);
+      scheduleWampSettingSave('active_annee', { annee: '2024-2025' }, 40);
+      scheduleWampSettingSave('active_annee', { annee: '2025-2026' }, 40);
+
+      await new Promise((resolve) => setTimeout(resolve, 110));
+      assert.equal(bodies.length, 1);
+      assert.deepEqual(JSON.parse(bodies[0]), { annee: '2025-2026' });
+    } finally {
+      globalThis.fetch = origFetch;
+      setWampMySqlModeOverride(null);
+    }
+  });
+
+  it("suspend la surveillance réseau quand l'onglet est masqué et ne sauvegarde pas l'année avant connexion serveur", () => {
+    const appSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/App.tsx'),
+      'utf8'
+    );
+    assert.ok(appSrc.includes("document.visibilityState === 'hidden'"));
+    assert.ok(appSrc.includes("if (wampMode && wampStatus !== 'connected') return;"));
   });
 });
 

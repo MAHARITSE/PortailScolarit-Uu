@@ -25,20 +25,11 @@ import {
 } from 'lucide-react';
 import { resolveAssetUrl } from '../services/assetUrl';
 import {
-  DEFAULT_NATIONALITE,
   ReassignableEntityKey,
   ReferentialReassignmentTarget,
   deleteReferentialWithReassignment,
-  formatCinDisplay,
-  formatCinMask,
-  formatDateFR,
-  formatNationaliteInput,
-  formatPhoneMask,
   getDependencyInfo,
   getNextId,
-  normalizeNationalite,
-  normalizePhone,
-  normalizeSex,
   suggestNextAnneeLabel,
 } from '../services/database';
 import { ScolariteDatabase, TableEntityKey } from '../types/scolarite';
@@ -49,15 +40,13 @@ interface TablesSaisieViewProps {
   onOpenCreateYear?: () => void;
 }
 
-const TABLE_TABS: { key: TableEntityKey; label: string }[] = [
+const TABLE_TABS: { key: ReassignableEntityKey; label: string }[] = [
   { key: 'annees', label: 'Années' },
   { key: 'facultes', label: 'Facultés' },
   { key: 'domaines', label: 'Domaines' },
   { key: 'mentions', label: 'Mentions' },
   { key: 'niveaux', label: 'Niveaux' },
   { key: 'parcours', label: 'Parcours' },
-  { key: 'etudiants', label: 'Étudiants' },
-  { key: 'inscriptions', label: 'Inscriptions' },
 ];
 
 const REASSIGNABLE_ENTITIES = new Set<TableEntityKey>([
@@ -133,7 +122,8 @@ export function TablesSaisieView({
   onUpdateDb,
   onOpenCreateYear,
 }: TablesSaisieViewProps) {
-  const [activeTable, setActiveTable] = useState<TableEntityKey>('annees');
+  const [activeTable, setActiveTable] =
+    useState<ReassignableEntityKey>('annees');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
@@ -142,7 +132,6 @@ export function TablesSaisieView({
     unknown
   > | null>(null);
   const [isCreating, setIsCreating] = useState(false);
-  const [studentPickerQuery, setStudentPickerQuery] = useState('');
   const [logoFileName, setLogoFileName] = useState<string>('');
   const [logoUploading, setLogoUploading] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
@@ -168,15 +157,13 @@ export function TablesSaisieView({
     error: string | null;
   } | null>(null);
 
-  const counts: Record<TableEntityKey, number> = {
+  const counts: Record<ReassignableEntityKey, number> = {
     annees: db.annees.length,
     facultes: db.facultes.length,
     domaines: db.domaines.length,
     mentions: db.mentions.length,
     niveaux: db.niveaux.length,
     parcours: db.parcours.length,
-    etudiants: db.etudiants.length,
-    inscriptions: db.inscriptions.length,
   };
 
   useEffect(() => {
@@ -220,14 +207,6 @@ export function TablesSaisieView({
   );
 
   // Lookup maps for readable labels
-  const etudiantById = useMemo(
-    () => new Map(db.etudiants.map((e) => [e.id, e])),
-    [db.etudiants]
-  );
-  const anneeById = useMemo(
-    () => new Map(db.annees.map((a) => [a.id, a.annee])),
-    [db.annees]
-  );
   const faculteById = useMemo(
     () => new Map(db.facultes.map((f) => [f.id, f.faculte])),
     [db.facultes]
@@ -258,11 +237,10 @@ export function TablesSaisieView({
       return;
     }
     setIsCreating(true);
-    setStudentPickerQuery('');
     setLogoFileName('');
     setLogoError(null);
     setIsDraggingLogo(false);
-    const defaults: Record<TableEntityKey, Record<string, unknown>> = {
+    const defaults: Record<ReassignableEntityKey, Record<string, unknown>> = {
       annees: {
         annee: suggestNextAnneeLabel(db.annees),
         chefScolariteNom: db.annees[0]?.chefScolariteNom ?? '',
@@ -283,51 +261,15 @@ export function TablesSaisieView({
         idMention: db.mentions[0]?.id ?? 1,
         idNiveau: db.niveaux[0]?.id ?? 1,
       },
-      etudiants: {
-        nom: '',
-        prenom: '',
-        sexe: 'M',
-        dateNaissance: '',
-        lieuNaissance: '',
-        nationalite: 'MALAGASY',
-        numeroCin: '',
-        dateCin: '',
-        lieuDelivrance: '',
-        telephone: '',
-        adresse: '',
-        email: '',
-        nomPere: '',
-        nomMere: '',
-      },
-      inscriptions: {
-        idEtudiant: db.etudiants[0]?.id ?? 1,
-        idAnnee: db.annees[0]?.id ?? 1,
-        idMention: db.mentions[0]?.id ?? 1,
-        idNiveau: db.niveaux[0]?.id ?? 1,
-        idParcours: null,
-        numInscription: '',
-        numInscriptionPedagogique: '',
-        reference: '',
-      },
     };
     setEditingRecord(defaults[activeTable]);
   };
 
   const openEdit = (row: Record<string, unknown>) => {
     setIsCreating(false);
-    setStudentPickerQuery('');
     setLogoFileName('');
     setLogoError(null);
     setIsDraggingLogo(false);
-    if (activeTable === 'etudiants') {
-      setEditingRecord({
-        ...row,
-        nationalite: normalizeNationalite(row.nationalite),
-        telephone: formatPhoneMask(String(row.telephone ?? '')),
-        numeroCin: formatCinDisplay(String(row.numeroCin ?? '')),
-      });
-      return;
-    }
     setEditingRecord({ ...row });
   };
 
@@ -466,14 +408,9 @@ export function TablesSaisieView({
       db[entity] as unknown as Array<{ id: number }>
     ).filter((r) => r.id !== id);
 
-    // Cascade delete inscriptions if an etudiant is deleted so no orphans remain
     const nextDb: ScolariteDatabase = {
       ...db,
       [entity]: nextList,
-      inscriptions:
-        entity === 'etudiants'
-          ? db.inscriptions.filter((ins) => ins.idEtudiant !== id)
-          : db.inscriptions,
     };
 
     onUpdateDb(nextDb, `Enregistrement #${id} supprimé de ${entity}.`);
@@ -494,21 +431,6 @@ export function TablesSaisieView({
       id: recordId,
     };
 
-    if (activeTable === 'etudiants') {
-      const normSex = normalizeSex(String(sanitized.sexe ?? ''));
-      sanitized = {
-        ...sanitized,
-        nom: String(sanitized.nom ?? '').trim().toUpperCase(),
-        prenom: String(sanitized.prenom ?? '').trim(),
-        sexe: normSex === 'Autre' ? 'M' : normSex,
-        nationalite: normalizeNationalite(sanitized.nationalite),
-        telephone: normalizePhone(String(sanitized.telephone ?? '')),
-        adresse: String(sanitized.adresse ?? '').trim(),
-        email: String(sanitized.email ?? '').trim(),
-        numeroCin: formatCinDisplay(String(sanitized.numeroCin ?? '')),
-      };
-    }
-
     if (activeTable === 'parcours') {
       sanitized = {
         ...sanitized,
@@ -528,35 +450,6 @@ export function TablesSaisieView({
       sanitized = {
         ...sanitized,
         idDomaine: Number(sanitized.idDomaine),
-      };
-    }
-
-    if (activeTable === 'inscriptions') {
-      const idMention = Number(sanitized.idMention);
-      const idNiveau = Number(sanitized.idNiveau);
-      const rawParcours = sanitized.idParcours;
-      const validParcours =
-        rawParcours !== null &&
-        rawParcours !== '' &&
-        rawParcours !== undefined &&
-        db.parcours.some(
-          (p) => p.id === Number(rawParcours) && p.idMention === idMention
-        )
-          ? Number(rawParcours)
-          : null;
-
-      sanitized = {
-        ...sanitized,
-        idEtudiant: Number(sanitized.idEtudiant),
-        idAnnee: Number(sanitized.idAnnee),
-        idMention,
-        idNiveau,
-        idParcours: validParcours,
-        numInscription: String(sanitized.numInscription ?? '').trim(),
-        numInscriptionPedagogique: String(
-          sanitized.numInscriptionPedagogique ?? ''
-        ).trim(),
-        reference: String(sanitized.reference ?? '').trim(),
       };
     }
 
@@ -624,33 +517,6 @@ export function TablesSaisieView({
     await processLogoFile(file);
   };
 
-  // Filtered students for searchable student picker inside Inscriptions modal
-  const matchingStudents = useMemo(() => {
-    const q = studentPickerQuery.trim().toLowerCase();
-    const list = db.etudiants;
-    if (!q) return list.slice(0, 60);
-    return list
-      .filter(
-        (st) =>
-          st.nom.toLowerCase().includes(q) ||
-          st.prenom.toLowerCase().includes(q) ||
-          st.numeroCin.toLowerCase().includes(q) ||
-          String(st.id) === q
-      )
-      .slice(0, 60);
-  }, [db.etudiants, studentPickerQuery]);
-
-  const currentSelectedStudent = useMemo(() => {
-    if (activeTable !== 'inscriptions' || !editingRecord) return null;
-    return etudiantById.get(Number(editingRecord.idEtudiant)) ?? null;
-  }, [activeTable, editingRecord, etudiantById]);
-
-  const parcoursForSelectedMention = useMemo(() => {
-    if (activeTable !== 'inscriptions' || !editingRecord) return [];
-    const mid = Number(editingRecord.idMention);
-    return db.parcours.filter((p) => p.idMention === mid);
-  }, [activeTable, editingRecord, db.parcours]);
-
   const formatTableRowSummary = (row: Record<string, unknown>) => {
     const id = Number(row.id);
     let primary = '';
@@ -693,16 +559,6 @@ export function TablesSaisieView({
         primary = String(row.parcours ?? '');
         detail = `Mention : ${mentionById.get(Number(row.idMention)) ?? `#${row.idMention}`} · Niveau : ${niveauById.get(Number(row.idNiveau)) ?? `#${row.idNiveau}`}`;
         break;
-      case 'etudiants':
-        primary = `${row.nom ?? ''} ${row.prenom ?? ''}`.trim();
-        detail = `${row.sexe ?? ''} · Né(e) ${formatDateFR(String(row.dateNaissance ?? '')) || '—'} · CIN ${row.numeroCin || '—'} · Tél ${row.telephone || '—'}${row.email ? ` · ${row.email}` : ''}`;
-        break;
-      case 'inscriptions': {
-        const st = etudiantById.get(Number(row.idEtudiant));
-        primary = `${row.numInscription || row.reference || 'Sans N°'} — ${st ? `${st.nom} ${st.prenom}` : `Étudiant #${row.idEtudiant}`}`;
-        detail = `${anneeById.get(Number(row.idAnnee)) ?? ''} · ${niveauById.get(Number(row.idNiveau)) ?? ''} ${mentionById.get(Number(row.idMention)) ?? ''} · Réf: ${row.reference || '—'}${row.numInscriptionPedagogique ? ` · Péd: ${row.numInscriptionPedagogique}` : ''}`;
-        break;
-      }
     }
 
     return { id, primary, detail };
@@ -713,16 +569,10 @@ export function TablesSaisieView({
       {/* Barre compacte : Onglets + Recherche + Actions */}
       <div className="no-print bg-white border border-slate-200/90 rounded-lg p-3 sm:p-4 space-y-3">
         <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          {TABLE_TABS.map((t, idx) => {
+          {TABLE_TABS.map((t) => {
             const active = activeTable === t.key;
             return (
               <div key={t.key} className="inline-flex items-center gap-1.5 shrink-0">
-                {idx === 6 && (
-                  <span
-                    aria-hidden="true"
-                    className="hidden sm:inline-block h-4 w-px bg-slate-200 mx-0.5"
-                  />
-                )}
                 <button
                   type="button"
                   onClick={() => setActiveTable(t.key)}
@@ -1435,464 +1285,6 @@ export function TablesSaisieView({
                         </option>
                       ))}
                     </select>
-                  </div>
-                </div>
-              )}
-
-              {activeTable === 'etudiants' && (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Nom *
-                    </label>
-                    <input
-                      required
-                      value={String(editingRecord.nom ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          nom: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-2 border border-slate-300 rounded uppercase"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Prénom
-                    </label>
-                    <input
-                      value={String(editingRecord.prenom ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          prenom: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-2 border border-slate-300 rounded"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Sexe
-                    </label>
-                    <select
-                      value={
-                        normalizeSex(String(editingRecord.sexe ?? 'M')) === 'F'
-                          ? 'F'
-                          : 'M'
-                      }
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          sexe: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-2 border border-slate-300 rounded bg-white"
-                    >
-                      <option value="M">M (Masculin)</option>
-                      <option value="F">F (Féminin)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Date de naissance
-                    </label>
-                    <input
-                      type="date"
-                      value={String(editingRecord.dateNaissance ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          dateNaissance: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-2 border border-slate-300 rounded"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Lieu de naissance
-                    </label>
-                    <input
-                      value={String(editingRecord.lieuNaissance ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          lieuNaissance: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-2 border border-slate-300 rounded"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Nationalité
-                    </label>
-                    <input
-                      value={String(editingRecord.nationalite ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          nationalite: formatNationaliteInput(e.target.value),
-                        })
-                      }
-                      onBlur={() =>
-                        setEditingRecord((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                nationalite: normalizeNationalite(
-                                  prev.nationalite
-                                ),
-                              }
-                            : prev
-                        )
-                      }
-                      placeholder={DEFAULT_NATIONALITE}
-                      className="w-full px-3 py-2 border border-slate-300 rounded uppercase"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Numéro CIN
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={15}
-                      value={String(editingRecord.numeroCin ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          numeroCin: formatCinMask(e.target.value),
-                        })
-                      }
-                      placeholder="509 132 011 877"
-                      className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Date délivrance CIN
-                    </label>
-                    <input
-                      type="date"
-                      value={String(editingRecord.dateCin ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          dateCin: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-2 border border-slate-300 rounded"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Lieu délivrance CIN
-                    </label>
-                    <input
-                      value={String(editingRecord.lieuDelivrance ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          lieuDelivrance: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-2 border border-slate-300 rounded"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Téléphone
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      maxLength={13}
-                      value={String(editingRecord.telephone ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          telephone: formatPhoneMask(e.target.value),
-                        })
-                      }
-                      onBlur={() =>
-                        setEditingRecord((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                telephone: normalizePhone(
-                                  String(prev.telephone ?? '')
-                                ),
-                              }
-                            : prev
-                        )
-                      }
-                      placeholder="037 43 001 41"
-                      className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      E-mail
-                    </label>
-                    <input
-                      type="email"
-                      value={String(editingRecord.email ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          email: e.target.value,
-                        })
-                      }
-                      placeholder="exemple@domaine.mg"
-                      className="w-full px-3 py-2 border border-slate-300 rounded"
-                    />
-                  </div>
-                  <div className="md:col-span-3">
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Adresse exacte
-                    </label>
-                    <input
-                      value={String(editingRecord.adresse ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          adresse: e.target.value,
-                        })
-                      }
-                      placeholder="Lot, quartier, commune, ville..."
-                      className="w-full px-3 py-2 border border-slate-300 rounded"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Nom du Père
-                    </label>
-                    <input
-                      value={String(editingRecord.nomPere ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          nomPere: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-2 border border-slate-300 rounded"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Nom de la Mère
-                    </label>
-                    <input
-                      value={String(editingRecord.nomMere ?? '')}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          nomMere: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-2 border border-slate-300 rounded"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {activeTable === 'inscriptions' && (
-                <div className="space-y-3">
-                  {/* Searchable student picker */}
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label className="font-medium text-slate-700">
-                        Étudiant sélectionné
-                      </label>
-                      {currentSelectedStudent && (
-                        <span className="font-semibold text-blue-700">
-                          #{currentSelectedStudent.id} —{' '}
-                          {currentSelectedStudent.nom}{' '}
-                          {currentSelectedStudent.prenom}
-                        </span>
-                      )}
-                    </div>
-                    <input
-                      type="text"
-                      value={studentPickerQuery}
-                      onChange={(e) => setStudentPickerQuery(e.target.value)}
-                      placeholder="Rechercher un étudiant par nom, prénom, CIN ou #ID..."
-                      className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white"
-                    />
-                    <select
-                      value={Number(editingRecord.idEtudiant)}
-                      onChange={(e) =>
-                        setEditingRecord({
-                          ...editingRecord,
-                          idEtudiant: Number(e.target.value),
-                        })
-                      }
-                      className="w-full px-3 py-1.5 border border-slate-300 rounded bg-white"
-                    >
-                      {currentSelectedStudent &&
-                        !matchingStudents.some(
-                          (s) => s.id === currentSelectedStudent.id
-                        ) && (
-                          <option value={currentSelectedStudent.id}>
-                            #{currentSelectedStudent.id} —{' '}
-                            {currentSelectedStudent.nom}{' '}
-                            {currentSelectedStudent.prenom}
-                          </option>
-                        )}
-                      {matchingStudents.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          #{st.id} — {st.nom} {st.prenom} (
-                          {st.numeroCin || 'Sans CIN'})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        Année universitaire
-                      </label>
-                      <select
-                        value={Number(editingRecord.idAnnee)}
-                        onChange={(e) =>
-                          setEditingRecord({
-                            ...editingRecord,
-                            idAnnee: Number(e.target.value),
-                          })
-                        }
-                        className="w-full px-3 py-2 border border-slate-300 rounded bg-white"
-                      >
-                        {db.annees.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.annee}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        Mention
-                      </label>
-                      <select
-                        value={Number(editingRecord.idMention)}
-                        onChange={(e) =>
-                          setEditingRecord({
-                            ...editingRecord,
-                            idMention: Number(e.target.value),
-                            idParcours: null,
-                          })
-                        }
-                        className="w-full px-3 py-2 border border-slate-300 rounded bg-white"
-                      >
-                        {db.mentions.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.mention}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        Niveau
-                      </label>
-                      <select
-                        value={Number(editingRecord.idNiveau)}
-                        onChange={(e) =>
-                          setEditingRecord({
-                            ...editingRecord,
-                            idNiveau: Number(e.target.value),
-                          })
-                        }
-                        className="w-full px-3 py-2 border border-slate-300 rounded bg-white"
-                      >
-                        {db.niveaux.map((n) => (
-                          <option key={n.id} value={n.id}>
-                            {n.niveau} ({n.grade})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        Parcours (optionnel)
-                      </label>
-                      <select
-                        value={
-                          editingRecord.idParcours
-                            ? String(editingRecord.idParcours)
-                            : ''
-                        }
-                        onChange={(e) =>
-                          setEditingRecord({
-                            ...editingRecord,
-                            idParcours: e.target.value
-                              ? Number(e.target.value)
-                              : null,
-                          })
-                        }
-                        className="w-full px-3 py-2 border border-slate-300 rounded bg-white"
-                      >
-                        <option value="">Aucun parcours</option>
-                        {parcoursForSelectedMention.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.parcours}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        N° de référence
-                      </label>
-                      <input
-                        value={String(editingRecord.reference ?? '')}
-                        onChange={(e) =>
-                          setEditingRecord({
-                            ...editingRecord,
-                            reference: e.target.value,
-                          })
-                        }
-                        className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        N° inscription administrative
-                      </label>
-                      <input
-                        value={String(editingRecord.numInscription ?? '')}
-                        onChange={(e) =>
-                          setEditingRecord({
-                            ...editingRecord,
-                            numInscription: e.target.value,
-                          })
-                        }
-                        className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
-                      />
-                    </div>
-                    <div className="md:col-span-2">
-                      <label className="block font-medium text-slate-700 mb-1">
-                        N° inscription pédagogique
-                      </label>
-                      <input
-                        value={String(
-                          editingRecord.numInscriptionPedagogique ?? ''
-                        )}
-                        onChange={(e) =>
-                          setEditingRecord({
-                            ...editingRecord,
-                            numInscriptionPedagogique: e.target.value,
-                          })
-                        }
-                        placeholder="Ex : PED-2025-0001"
-                        className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
-                      />
-                    </div>
                   </div>
                 </div>
               )}

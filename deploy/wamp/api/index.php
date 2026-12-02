@@ -8,14 +8,9 @@
  *   GET       /api/bootstrap              Référentiel + étudiants + photos + inscriptions + réglages
  *   PUT|POST  /api/database               Synchronisation complète transactionnelle vers MySQL
  *   PUT|POST  /api/settings/{key}         Enregistre un réglage applicatif (JSON) dans app_setting
- *   GET       /api/students/{id}          Un étudiant
- *   POST      /api/students               Créer un étudiant
- *   PUT       /api/students/{id}          Modifier un étudiant
- *   DELETE    /api/students/{id}          Supprimer (photos en cascade)
  *   GET       /api/students/{id}/photo    Renvoie la photo JPEG
  *   PUT|POST  /api/students/{id}/photo    Enregistre une photo (multipart ou base64 -> MEDIUMBLOB)
  *   DELETE    /api/students/{id}/photo    Supprime la photo
- *   POST      /api/import                 Import du JSON exporté par l'application
  *
  * Compatibilité Apache : si mod_rewrite n'est pas actif, toutes les routes
  * fonctionnent aussi via `api/index.php?route=/api/bootstrap`.
@@ -357,12 +352,10 @@ function loadAppSettings(PDO $pdo): array
 }
 
 /**
- * Calcule une empreinte légère et rapide (< 1 ms) de l'état courant de la base MySQL.
- * Permet à tous les postes (PC, téléphone, tablette) de détecter automatiquement
- * toute modification distante (ajout d'une photo, inscription, réglage, import SQL)
- * sans avoir à recharger la page manuellement.
+ * Récupère en une seule requête SQL légère (sans jamais lire les MEDIUMBLOB)
+ * les compteurs et horodatages utilisés pour calculer l'empreinte de révision.
  */
-function computeDatabaseRevision(PDO $pdo): string
+function fetchDatabaseRevisionSnapshot(PDO $pdo): array
 {
     $row = $pdo->query(
         'SELECT
@@ -378,13 +371,29 @@ function computeDatabaseRevision(PDO $pdo): string
             (SELECT COUNT(*) FROM inscription) AS c_inscriptions,
             (SELECT COALESCE(MAX(UNIX_TIMESTAMP(updated_at)), 0) FROM inscription) AS ts_inscriptions,
             (SELECT COUNT(*) FROM student_photo) AS c_photos,
-            (SELECT COALESCE(SUM(COALESCE(byte_size, OCTET_LENGTH(data))), 0) FROM student_photo) AS bytes_photos,
+            (SELECT COALESCE(SUM(COALESCE(byte_size, 0)), 0) FROM student_photo) AS bytes_photos,
             (SELECT COALESCE(MAX(UNIX_TIMESTAMP(updated_at)), 0) FROM student_photo) AS ts_photos,
             (SELECT COUNT(*) FROM app_setting) AS c_settings,
             (SELECT COALESCE(MAX(UNIX_TIMESTAMP(updated_at)), 0) FROM app_setting) AS ts_settings'
     )->fetch();
 
-    return sha1(json_encode($row ?: [], JSON_UNESCAPED_UNICODE) ?: 'empty');
+    return is_array($row) ? $row : [];
+}
+
+function computeRevisionHash(array $snapshot): string
+{
+    return sha1(json_encode($snapshot, JSON_UNESCAPED_UNICODE) ?: 'empty');
+}
+
+/**
+ * Calcule une empreinte légère et rapide (< 1 ms) de l'état courant de la base MySQL.
+ * Permet à tous les postes (PC, téléphone, tablette) de détecter automatiquement
+ * toute modification distante (ajout d'une photo, inscription, réglage, import SQL)
+ * sans avoir à recharger la page manuellement.
+ */
+function computeDatabaseRevision(PDO $pdo): string
+{
+    return computeRevisionHash(fetchDatabaseRevisionSnapshot($pdo));
 }
 
 /**
@@ -467,14 +476,15 @@ try {
 
     // --- GET /api/health ------------------------------------------------
     if ($method === 'GET' && ($path === '/api/health' || $path === '/api')) {
+        $snapshot = fetchDatabaseRevisionSnapshot($pdo);
         ok([
             'ok'       => true,
-            'revision' => computeDatabaseRevision($pdo),
+            'revision' => computeRevisionHash($snapshot),
             'counts'   => [
-                'annees'       => (int) $pdo->query('SELECT COUNT(*) FROM annee_universitaire')->fetchColumn(),
-                'etudiants'    => (int) $pdo->query('SELECT COUNT(*) FROM etudiant')->fetchColumn(),
-                'inscriptions' => (int) $pdo->query('SELECT COUNT(*) FROM inscription')->fetchColumn(),
-                'photos'       => (int) $pdo->query('SELECT COUNT(*) FROM student_photo')->fetchColumn(),
+                'annees'       => (int) ($snapshot['c_annees'] ?? 0),
+                'etudiants'    => (int) ($snapshot['c_etudiants'] ?? 0),
+                'inscriptions' => (int) ($snapshot['c_inscriptions'] ?? 0),
+                'photos'       => (int) ($snapshot['c_photos'] ?? 0),
             ],
         ]);
     }
@@ -902,270 +912,6 @@ try {
         }
     }
 
-    // --- Routes /api/students[/{id}] ------------------------------------
-    if ($path === '/api/students' && $method === 'POST') {
-        $in = body();
-        foreach (['nom', 'prenom'] as $required) {
-            if (trim((string) ($in[$required] ?? '')) === '') {
-                fail("Le champ « $required » est obligatoire.");
-            }
-        }
-        $stmt = $pdo->prepare(
-            'INSERT INTO etudiant
-                (nom, prenom, date_naissance, lieu_naissance, sexe, telephone,
-                 adresse, email, numero_cin, date_cin, lieu_delivrance,
-                 nationalite, nom_pere, nom_mere)
-             VALUES (:nom, :prenom, :dn, :ln, :sexe, :tel, :adresse, :email,
-                     :cin, :dc, :ld, :nat, :pere, :mere)'
-        );
-        $stmt->execute([
-            ':nom'     => trim((string) $in['nom']),
-            ':prenom'  => trim((string) $in['prenom']),
-            ':dn'      => sqlDate($in['dateNaissance'] ?? null),
-            ':ln'      => (string) ($in['lieuNaissance'] ?? ''),
-            ':sexe'    => (string) ($in['sexe'] ?? ''),
-            ':tel'     => (string) ($in['telephone'] ?? ''),
-            ':adresse' => (string) ($in['adresse'] ?? ''),
-            ':email'   => (string) ($in['email'] ?? ''),
-            ':cin'     => (string) ($in['numeroCin'] ?? ''),
-            ':dc'      => sqlDate($in['dateCin'] ?? null),
-            ':ld'      => (string) ($in['lieuDelivrance'] ?? ''),
-            ':nat'     => (string) ($in['nationalite'] ?? ''),
-            ':pere'    => (string) ($in['nomPere'] ?? ''),
-            ':mere'    => (string) ($in['nomMere'] ?? ''),
-        ]);
-        $id = (int) $pdo->lastInsertId();
-        audit($pdo, 'insert', 'etudiant', $id);
-        ok(['id' => $id], 201);
-    }
-
-    if (preg_match('#^/api/students/(\d+)$#', $path, $m)) {
-        $id = (int) $m[1];
-
-        if ($method === 'GET') {
-            $stmt = $pdo->prepare(
-                'SELECT id, nom, prenom,
-                        DATE_FORMAT(date_naissance, "%Y-%m-%d") AS dateNaissance,
-                        lieu_naissance AS lieuNaissance, sexe, telephone,
-                        adresse, email, numero_cin AS numeroCin,
-                        DATE_FORMAT(date_cin, "%Y-%m-%d") AS dateCin,
-                        lieu_delivrance AS lieuDelivrance, nationalite,
-                        nom_pere AS nomPere, nom_mere AS nomMere
-                 FROM etudiant WHERE id = ?'
-            );
-            $stmt->execute([$id]);
-            $row = $stmt->fetch();
-            if (!$row) {
-                fail('Étudiant introuvable.', 404);
-            }
-            $photos = loadPhotosByStudentId($pdo);
-            ok(formatStudentRow($row, $photos[$id] ?? null));
-        }
-
-        if ($method === 'PUT') {
-            $in     = body();
-            $fields = [
-                'nom'            => 'nom',
-                'prenom'         => 'prenom',
-                'lieuNaissance'  => 'lieu_naissance',
-                'sexe'           => 'sexe',
-                'telephone'      => 'telephone',
-                'adresse'        => 'adresse',
-                'email'          => 'email',
-                'numeroCin'      => 'numero_cin',
-                'lieuDelivrance' => 'lieu_delivrance',
-                'nationalite'    => 'nationalite',
-                'nomPere'        => 'nom_pere',
-                'nomMere'        => 'nom_mere',
-            ];
-            $sets   = [];
-            $params = [];
-            foreach ($fields as $jsKey => $col) {
-                if (array_key_exists($jsKey, $in)) {
-                    $sets[]           = "$col = :$col";
-                    $params[":$col"]  = (string) $in[$jsKey];
-                }
-            }
-            foreach (['dateNaissance' => 'date_naissance', 'dateCin' => 'date_cin'] as $jsKey => $col) {
-                if (array_key_exists($jsKey, $in)) {
-                    $sets[]          = "$col = :$col";
-                    $params[":$col"] = sqlDate($in[$jsKey]);
-                }
-            }
-            if (!$sets) {
-                fail('Aucun champ à mettre à jour.');
-            }
-            $params[':id'] = $id;
-            $stmt          = $pdo->prepare('UPDATE etudiant SET ' . implode(', ', $sets) . ' WHERE id = :id');
-            $stmt->execute($params);
-            audit($pdo, 'update', 'etudiant', $id);
-            ok(['ok' => true]);
-        }
-
-        if ($method === 'DELETE') {
-            $stmt = $pdo->prepare('DELETE FROM etudiant WHERE id = ?');
-            $stmt->execute([$id]);
-            audit($pdo, 'delete', 'etudiant', $id);
-            ok(['ok' => true]);
-        }
-    }
-
-    // --- POST /api/import -----------------------------------------------
-    // Reçoit un export JSON et insère dans MySQL (photos -> MEDIUMBLOB).
-    if ($method === 'POST' && $path === '/api/import') {
-        $in = body();
-        $db = $in['database'] ?? $in;
-        if (!is_array($db) || !isset($db['annees'])) {
-            fail('Payload invalide : clé « database » (ou « annees ») attendue.');
-        }
-
-        $map = [];
-        $pdo->beginTransaction();
-        try {
-            foreach (($db['annees'] ?? []) as $a) {
-                $stmt = $pdo->prepare(
-                    'INSERT INTO annee_universitaire (annee) VALUES (?)
-                     ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)'
-                );
-                $stmt->execute([(string) $a['annee']]);
-                $map['annees'][(int) $a['id']] = (int) $pdo->lastInsertId();
-            }
-            foreach (($db['facultes'] ?? []) as $f) {
-                $stmt = $pdo->prepare(
-                    'INSERT INTO faculte (faculte, logo) VALUES (?, ?)
-                     ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)'
-                );
-                $stmt->execute([(string) $f['faculte'], $f['logo'] ?? null]);
-                $map['facultes'][(int) $f['id']] = (int) $pdo->lastInsertId();
-            }
-            foreach (($db['domaines'] ?? []) as $d) {
-                $stmt = $pdo->prepare('INSERT INTO domaine (domaine, id_faculte) VALUES (?, ?)');
-                $stmt->execute([
-                    (string) $d['domaine'],
-                    $map['facultes'][(int) $d['idFaculte']] ?? (int) $d['idFaculte'],
-                ]);
-                $map['domaines'][(int) $d['id']] = (int) $pdo->lastInsertId();
-            }
-            foreach (($db['mentions'] ?? []) as $mn) {
-                $stmt = $pdo->prepare('INSERT INTO mention (mention, id_domaine) VALUES (?, ?)');
-                $stmt->execute([
-                    (string) $mn['mention'],
-                    $map['domaines'][(int) $mn['idDomaine']] ?? (int) $mn['idDomaine'],
-                ]);
-                $map['mentions'][(int) $mn['id']] = (int) $pdo->lastInsertId();
-            }
-            foreach (($db['niveaux'] ?? []) as $n) {
-                $stmt = $pdo->prepare(
-                    'INSERT INTO niveau (niveau, grade) VALUES (?, ?)
-                     ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)'
-                );
-                $stmt->execute([(string) $n['niveau'], (string) $n['grade']]);
-                $map['niveaux'][(int) $n['id']] = (int) $pdo->lastInsertId();
-            }
-            foreach (($db['parcours'] ?? []) as $p) {
-                $stmt = $pdo->prepare('INSERT INTO parcours (parcours, id_mention, id_niveau) VALUES (?, ?, ?)');
-                $stmt->execute([
-                    (string) $p['parcours'],
-                    $map['mentions'][(int) $p['idMention']] ?? (int) $p['idMention'],
-                    $map['niveaux'][(int) $p['idNiveau']] ?? (int) $p['idNiveau'],
-                ]);
-                $map['parcours'][(int) $p['id']] = (int) $pdo->lastInsertId();
-            }
-
-            $insertStudent = $pdo->prepare(
-                'INSERT INTO etudiant
-                    (nom, prenom, date_naissance, lieu_naissance, sexe, telephone,
-                     adresse, email, numero_cin, date_cin, lieu_delivrance,
-                     nationalite, nom_pere, nom_mere)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
-            );
-            $insertPhoto = $pdo->prepare(
-                'INSERT INTO student_photo
-                    (etudiant_id, data, content_type, width_px, height_px, byte_size)
-                 VALUES (?,?,?,?,?,?)
-                 ON DUPLICATE KEY UPDATE data = VALUES(data), byte_size = VALUES(byte_size)'
-            );
-
-            $photoCount = 0;
-            $maxBytes   = (int) $config['max_photo_bytes'];
-            foreach (($db['etudiants'] ?? []) as $e) {
-                $insertStudent->execute([
-                    trim((string) $e['nom']),
-                    trim((string) $e['prenom']),
-                    sqlDate($e['dateNaissance'] ?? null),
-                    (string) ($e['lieuNaissance'] ?? ''),
-                    (string) ($e['sexe'] ?? ''),
-                    (string) ($e['telephone'] ?? ''),
-                    (string) ($e['adresse'] ?? ''),
-                    (string) ($e['email'] ?? ''),
-                    (string) ($e['numeroCin'] ?? ''),
-                    sqlDate($e['dateCin'] ?? null),
-                    (string) ($e['lieuDelivrance'] ?? ''),
-                    (string) ($e['nationalite'] ?? ''),
-                    (string) ($e['nomPere'] ?? ''),
-                    (string) ($e['nomMere'] ?? ''),
-                ]);
-                $studentId = (int) $pdo->lastInsertId();
-                $map['etudiants'][(int) $e['id']] = $studentId;
-
-                $decoded = decodePhotoDataUrl((string) ($e['photo'] ?? ''), $maxBytes);
-                if ($decoded !== null) {
-                    $insertPhoto->bindValue(1, $studentId, PDO::PARAM_INT);
-                    $insertPhoto->bindValue(2, $decoded['binary'], PDO::PARAM_LOB);
-                    $insertPhoto->bindValue(3, $decoded['contentType']);
-                    $insertPhoto->bindValue(4, $decoded['width'], $decoded['width'] !== null ? PDO::PARAM_INT : PDO::PARAM_NULL);
-                    $insertPhoto->bindValue(5, $decoded['height'], $decoded['height'] !== null ? PDO::PARAM_INT : PDO::PARAM_NULL);
-                    $insertPhoto->bindValue(6, $decoded['bytes'], PDO::PARAM_INT);
-                    $insertPhoto->execute();
-                    $photoCount++;
-                }
-            }
-
-            $insertInscription = $pdo->prepare(
-                'INSERT INTO inscription
-                    (id_etudiant, id_niveau, id_annee, id_mention, id_parcours,
-                     num_inscription, num_inscription_pedagogique, reference, custom_values)
-                 VALUES (?,?,?,?,?,?,?,?,?)'
-            );
-            foreach (($db['inscriptions'] ?? []) as $i) {
-                $insertInscription->execute([
-                    $map['etudiants'][(int) $i['idEtudiant']] ?? (int) $i['idEtudiant'],
-                    $map['niveaux'][(int) $i['idNiveau']] ?? (int) $i['idNiveau'],
-                    $map['annees'][(int) $i['idAnnee']] ?? (int) $i['idAnnee'],
-                    $map['mentions'][(int) $i['idMention']] ?? (int) $i['idMention'],
-                    isset($i['idParcours']) && $i['idParcours'] !== null
-                        ? ($map['parcours'][(int) $i['idParcours']] ?? (int) $i['idParcours'])
-                        : null,
-                    (string) ($i['numInscription'] ?? ''),
-                    (string) ($i['numInscriptionPedagogique'] ?? ''),
-                    (string) ($i['reference'] ?? ''),
-                    !empty($i['customValues'])
-                        ? json_encode($i['customValues'], JSON_UNESCAPED_UNICODE)
-                        : null,
-                ]);
-            }
-
-            audit($pdo, 'import', 'database', null, [
-                'etudiants'    => count($db['etudiants'] ?? []),
-                'inscriptions' => count($db['inscriptions'] ?? []),
-                'photos'       => $photoCount,
-            ]);
-
-            $pdo->commit();
-            ok([
-                'ok'           => true,
-                'etudiants'    => count($db['etudiants'] ?? []),
-                'inscriptions' => count($db['inscriptions'] ?? []),
-                'photos'       => $photoCount,
-            ]);
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            error_log('[PortailScolarite] Import error: ' . $e->getMessage());
-            fail('Import annulé suite à une erreur serveur.', 500);
-        }
-    }
 
     fail('Ressource introuvable.', 404);
 } catch (Throwable $e) {

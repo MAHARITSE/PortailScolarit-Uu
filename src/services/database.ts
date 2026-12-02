@@ -16,7 +16,7 @@ import {
   WampBootstrapSettings,
   createBlankDatabase,
   isWampMySqlMode,
-  saveWampSetting,
+  scheduleWampSettingSave,
 } from './wampMySqlClient';
 import {
   AnneeUniversitaire,
@@ -264,7 +264,7 @@ export function saveActiveAnnee(annee: string): void {
     // ignore preference persistence errors
   }
   if (isWampMySqlMode()) {
-    void saveWampSetting('active_annee', { annee });
+    scheduleWampSettingSave('active_annee', { annee }, 250);
   }
 }
 
@@ -328,7 +328,7 @@ export function saveCertificateSettings(settings: CertificateSettings): void {
     // ignore preference persistence errors
   }
   if (isWampMySqlMode()) {
-    void saveWampSetting('certificate_settings', settings);
+    scheduleWampSettingSave('certificate_settings', settings, 350);
   }
 }
 
@@ -2152,7 +2152,7 @@ export function saveDocumentTemplates(templates: DocumentTemplates): void {
     // ignore preference persistence errors
   }
   if (isWampMySqlMode()) {
-    void saveWampSetting('document_templates', templates);
+    scheduleWampSettingSave('document_templates', templates, 450);
   }
 }
 
