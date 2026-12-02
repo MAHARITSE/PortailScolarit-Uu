@@ -113,6 +113,8 @@ import {
   migrateCardPrintDefaults,
   mergeDocumentTemplate,
   mergeDuplicateStudents,
+  findAddedInscriptionIds,
+  mergeSelectedInscriptionIds,
   saveWampStudentPhoto,
   setWampMySqlModeOverride,
   splitPinnedAndUnselectedInscriptions,
@@ -4907,6 +4909,43 @@ describe('Sélection épinglée en tête de liste pendant la recherche', () => {
       [first.idInscription, second.idInscription]
     );
     assert.equal(resEmpty.unselectedFilteredRows.length, 0);
+  });
+
+  it('conserve la sélection active et ajoute automatiquement le dossier ouvert ou le dernier ajout', () => {
+    const db = getSeedDatabase();
+    const existingSelection = new Set<number>([
+      db.inscriptions[0].id,
+      db.inscriptions[1].id,
+    ]);
+
+    // Ouverture d'un autre dossier : la sélection existante reste active et le dossier ouvert est ajouté
+    const afterOpen = mergeSelectedInscriptionIds(existingSelection, [
+      db.inscriptions[2].id,
+    ]);
+    assert.deepEqual(Array.from(afterOpen), [
+      db.inscriptions[0].id,
+      db.inscriptions[1].id,
+      db.inscriptions[2].id,
+    ]);
+
+    // Ajout d'une nouvelle inscription : détectée et ajoutée à la sélection sans perdre les précédentes
+    const nextDb = structuredClone(db);
+    const newId = Math.max(...db.inscriptions.map((i) => i.id)) + 1;
+    nextDb.inscriptions.push({
+      ...db.inscriptions[0],
+      id: newId,
+      reference: '999999',
+    });
+    const addedIds = findAddedInscriptionIds(db, nextDb);
+    assert.deepEqual(addedIds, [newId]);
+
+    const afterAdd = mergeSelectedInscriptionIds(afterOpen, addedIds);
+    assert.deepEqual(Array.from(afterAdd), [
+      db.inscriptions[0].id,
+      db.inscriptions[1].id,
+      db.inscriptions[2].id,
+      newId,
+    ]);
   });
 });
 
