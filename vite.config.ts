@@ -9,6 +9,14 @@ import {defineConfig} from 'vite';
 // module URL instead so the config loads on any Node version.
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
 
+const CLOUDFLARE_HEADERS = `/
+  Cache-Control: no-cache, no-store, must-revalidate
+/index.html
+  Cache-Control: no-cache, no-store, must-revalidate
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+`;
+
 const WAMP_HTACCESS = `# Configuration Apache / WampServer — Portail Scolarité Uu (paquet unifié deploy/wamp)
 Options -Indexes
 DirectoryIndex index.html
@@ -420,6 +428,12 @@ export default defineConfig(({ command, mode }) => {
             fs.writeFileSync(
               path.join(resolvedOutDir, 'sw.js'),
               WAMP_SERVICE_WORKER,
+              'utf8'
+            );
+          } else if (!isWampOutDir() && fs.existsSync(resolvedOutDir)) {
+            fs.writeFileSync(
+              path.join(resolvedOutDir, '_headers'),
+              CLOUDFLARE_HEADERS,
               'utf8'
             );
           }

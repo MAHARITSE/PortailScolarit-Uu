@@ -440,7 +440,7 @@ export function StudentPhotoField({
                         capture="environment"
                         onChange={handleInputChange}
                         disabled={busy}
-                        className="hidden"
+                        className="sr-only"
                       />
                     </label>
                     <label
@@ -459,7 +459,7 @@ export function StudentPhotoField({
                         capture="user"
                         onChange={handleInputChange}
                         disabled={busy}
-                        className="hidden"
+                        className="sr-only"
                       />
                     </label>
                   </div>
