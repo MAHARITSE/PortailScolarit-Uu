@@ -502,7 +502,7 @@ export function StudentCardDocument({
   const qrPlacement = card.qrPlacement ?? 'back';
   const headerStyle = card.headerStyle ?? 'solid';
   const frontLayout = card.frontLayout ?? '2col';
-  const backLayout = card.backLayout ?? '2col';
+  const backLayout = card.backLayout ?? '1col';
   const frontFieldIds = (card.frontFields ?? DEFAULT_CARD_FRONT_FIELDS).slice(0, 18);
   const backFieldIds = (card.backFields ?? DEFAULT_CARD_BACK_FIELDS).slice(0, 18);
   const frontGridRows = buildCardFieldGridRows(
@@ -1001,7 +1001,7 @@ export function StudentCardDocument({
     const forceShowFields = card.showEmptyFields !== false;
     return (
       <div
-        className="space-y-[0.3mm]"
+        className={layoutMode === '1col' ? 'space-y-[0.6mm]' : 'space-y-[0.7mm]'}
         style={{
           fontFamily: fontFamily || undefined,
           fontSize: `${fontSizePt}pt`,
@@ -1021,7 +1021,7 @@ export function StudentCardDocument({
               return (
                 <div
                   key={`${sideMode}-row-${row.rowNumber}`}
-                  className="leading-[1.05] invisible select-none"
+                  className="leading-[1.15] invisible select-none"
                   aria-hidden="true"
                 >
                   &nbsp;
@@ -1031,12 +1031,12 @@ export function StudentCardDocument({
             return (
               <div
                 key={`${sideMode}-row-${row.rowNumber}`}
-                className="space-y-[0.2mm]"
+                className="space-y-[0.35mm]"
               >
                 {singleCellItems.map((item) => (
                   <div
                     key={item.id}
-                    className="flex items-baseline gap-[1.2mm] leading-[1.1]"
+                    className="flex items-baseline gap-[1.2mm] leading-[1.2]"
                   >
                     <span
                       className="text-slate-500 shrink-0 w-[16mm] truncate"
@@ -1066,7 +1066,7 @@ export function StudentCardDocument({
           return (
             <div
               key={`${sideMode}-row-${row.rowNumber}`}
-              className="grid gap-x-[2mm] gap-y-[0.25mm] leading-[1.08]"
+              className="grid gap-x-[2mm] gap-y-[0.55mm] leading-[1.16]"
               style={{
                 gridTemplateColumns: `repeat(${row.columnCount}, minmax(0, 1fr))`,
               }}
@@ -1243,7 +1243,7 @@ export function StudentCardDocument({
           <div className="flex items-center gap-[2.5mm] px-[3mm] py-[1.1mm] flex-1 min-h-0">
             {photoPosition === 'left' && photoElement}
 
-            <div className="min-w-0 flex-1 space-y-[0.45mm]">
+            <div className="min-w-0 flex-1 space-y-[0.85mm]">
               {card.showStudentName !== false && (
                 <div
                   onClick={(e) => {
@@ -1735,8 +1735,8 @@ export function StudentCardDocument({
             </div>
           )}
 
-          <div className="flex gap-[2.5mm] px-[3mm] py-[1.1mm] flex-1 min-h-0">
-            <div className="flex-1 min-w-0 space-y-[0.4mm]">
+          <div className="flex gap-[2.5mm] px-[3mm] py-[1.6mm] flex-1 min-h-0">
+            <div className="flex-1 min-w-0 space-y-[0.7mm]">
               {renderFieldGridRows(
                 backGridRows,
                 backLayout,

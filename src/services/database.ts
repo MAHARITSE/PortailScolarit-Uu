@@ -67,16 +67,23 @@ export const DEFAULT_CARD_FRONT_FIELDS: string[] = [
   'numInscription',
   'niveau',
   'mention',
+  'grade',
   'dateNaissance',
+  'lieuNaissance',
+  'numeroCin',
+  'telephone',
 ];
 
 export const DEFAULT_CARD_BACK_FIELDS: string[] = [
-  'numeroCin',
-  'dateNaissance',
-  'lieuNaissance',
-  'telephone',
-  'email',
-  'adresse',
+  'faculte',
+  'domaine',
+  'mention',
+  'parcours',
+  'grade',
+  'niveau',
+  'annee',
+  'numInscription',
+  'reference',
 ];
 
 export const CARD_FRONT_FIELD_OPTIONS: { id: string; label: string }[] = [
@@ -1833,7 +1840,7 @@ function baseDocumentTemplate(kind: DocumentKind): DocumentTemplate {
       frontFields: [...DEFAULT_CARD_FRONT_FIELDS],
       backFields: [...DEFAULT_CARD_BACK_FIELDS],
       frontLayout: '2col',
-      backLayout: '2col',
+      backLayout: '1col',
       showEmptyFields: true,
       rounded: true,
     },
@@ -2034,6 +2041,52 @@ export function migrateCardPrintDefaults(
   return { ...card, perSheet: 5 };
 }
 
+const LEGACY_SPARSE_FRONT_FIELDS = [
+  'numInscription',
+  'niveau',
+  'mention',
+  'dateNaissance',
+];
+
+const LEGACY_SPARSE_BACK_FIELDS = [
+  'numeroCin',
+  'dateNaissance',
+  'lieuNaissance',
+  'telephone',
+  'email',
+  'adresse',
+];
+
+export function migrateCardFullFieldsDefaults(
+  card: DocumentTemplate['card']
+): DocumentTemplate['card'] {
+  const sameArray = (a: string[] | undefined, b: string[]) =>
+    Array.isArray(a) && a.length === b.length && a.every((v, i) => v === b[i]);
+  const hasCustomPositions =
+    (card.frontFieldPositions &&
+      Object.keys(card.frontFieldPositions).length > 0) ||
+    (card.backFieldPositions &&
+      Object.keys(card.backFieldPositions).length > 0);
+  if (hasCustomPositions) return card;
+
+  const isLegacyFront = sameArray(card.frontFields, LEGACY_SPARSE_FRONT_FIELDS);
+  const isLegacyBack =
+    sameArray(card.backFields, LEGACY_SPARSE_BACK_FIELDS) &&
+    card.backLayout === '2col';
+
+  if (!isLegacyFront && !isLegacyBack) return card;
+  return {
+    ...card,
+    ...(isLegacyFront ? { frontFields: [...DEFAULT_CARD_FRONT_FIELDS] } : {}),
+    ...(isLegacyBack
+      ? {
+          backFields: [...DEFAULT_CARD_BACK_FIELDS],
+          backLayout: '1col' as const,
+        }
+      : {}),
+  };
+}
+
 export function loadDocumentTemplates(): DocumentTemplates {
   try {
     if (typeof localStorage === 'undefined') return structuredClone(DEFAULT_DOCUMENT_TEMPLATES);
@@ -2072,14 +2125,15 @@ export function loadDocumentTemplates(): DocumentTemplates {
       }
       localStorage.setItem(cardQrMigrationKey, '1');
     }
-    if (migrated) {
-      saveDocumentTemplates({ certificat, carte });
-    }
-
-    // Migration de l'ancien défaut d'impression des cartes (4 -> 5).
-    const migratedCard = migrateCardPrintDefaults(carte.card);
+    // Migration de l'ancien défaut d'impression des cartes (4 -> 5) et du
+    // modèle complet Recto/Verso si les champs par défaut n'ont pas été personnalisés.
+    let migratedCard = migrateCardPrintDefaults(carte.card);
+    migratedCard = migrateCardFullFieldsDefaults(migratedCard);
     if (migratedCard !== carte.card) {
       carte.card = migratedCard;
+      migrated = true;
+    }
+    if (migrated) {
       saveDocumentTemplates({ certificat, carte });
     }
     return { certificat, carte };
@@ -5441,6 +5495,39 @@ export type {
   SqlImportPreview,
   SqlMatchedStudentPreview,
 } from './yearBackup';
+
+/**
+ * Sépare les inscriptions cochées (épinglées en tête dans leur ordre exact de
+ * sélection, même lorsqu'elles ne correspondent pas à la recherche/filtre en
+ * cours) et les résultats filtrés non sélectionnés (sans doublons).
+ */
+export function splitPinnedAndUnselectedInscriptions(
+  allInscriptions: EnrichedInscription[],
+  filteredInscriptions: EnrichedInscription[],
+  selectedIds: Iterable<number>
+): {
+  pinnedSelectedRows: EnrichedInscription[];
+  unselectedFilteredRows: EnrichedInscription[];
+} {
+  const byId = new Map<number, EnrichedInscription>();
+  for (const row of allInscriptions) {
+    byId.set(row.idInscription, row);
+  }
+  const selectedSet = new Set<number>();
+  const pinnedSelectedRows: EnrichedInscription[] = [];
+  for (const id of selectedIds) {
+    if (selectedSet.has(id)) continue;
+    const row = byId.get(id);
+    if (row) {
+      selectedSet.add(id);
+      pinnedSelectedRows.push(row);
+    }
+  }
+  const unselectedFilteredRows = filteredInscriptions.filter(
+    (row) => !selectedSet.has(row.idInscription)
+  );
+  return { pinnedSelectedRows, unselectedFilteredRows };
+}
 
 export {
   consolidateMultiYearDuplicates,

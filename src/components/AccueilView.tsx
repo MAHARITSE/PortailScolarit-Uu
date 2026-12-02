@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAssetUrl } from '../services/assetUrl';
 import {
   AlertTriangle,
@@ -11,7 +11,6 @@ import {
   FileCheck2,
   FileSpreadsheet,
   Layers,
-  LayoutTemplate,
   Pencil,
   Plus,
   Printer,
@@ -36,6 +35,7 @@ import {
   loadDocumentTemplates,
   normalizeNiveauKey,
   saveCertificateSettings,
+  splitPinnedAndUnselectedInscriptions,
 } from '../services/database';
 import {
   CertificateSettings,
@@ -56,8 +56,6 @@ interface AccueilViewProps {
   /** Année universitaire de travail (une seule à la fois) */
   anneeActive: string;
   onUpdateDb: (nextDb: ScolariteDatabase, toastMessage?: string) => void;
-  /** Ouvre la page Administration · Modèles de documents */
-  onOpenTemplates?: () => void;
   initialQuickFilter?: QuickFilterMode;
   onClearInitialFilter?: () => void;
 }
@@ -106,7 +104,6 @@ export function AccueilView({
   db,
   anneeActive,
   onUpdateDb,
-  onOpenTemplates,
   initialQuickFilter = 'all',
   onClearInitialFilter,
 }: AccueilViewProps) {
@@ -408,16 +405,30 @@ export function AccueilView({
     return list;
   }, [baseFilteredRows, quickFilter, doubleFiliereCounts, sortKey, sortAsc]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const paginatedRows = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return filteredRows.slice(start, start + pageSize);
-  }, [filteredRows, safePage, pageSize]);
+  const { pinnedSelectedRows: selectedRows, unselectedFilteredRows } = useMemo(
+    () =>
+      splitPinnedAndUnselectedInscriptions(
+        allEnriched,
+        filteredRows,
+        selectedIds
+      ),
+    [allEnriched, filteredRows, selectedIds]
+  );
 
-  const selectedRows = useMemo(
-    () => allEnriched.filter((r) => selectedIds.has(r.idInscription)),
-    [allEnriched, selectedIds]
+  const totalPages = Math.max(
+    1,
+    Math.ceil(unselectedFilteredRows.length / pageSize)
+  );
+  const safePage = Math.min(page, totalPages);
+  const paginatedUnselectedRows = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return unselectedFilteredRows.slice(start, start + pageSize);
+  }, [unselectedFilteredRows, safePage, pageSize]);
+
+  // Les étudiants cochés restent toujours épinglés en tête de liste (fixes même pendant une recherche)
+  const displayedRows = useMemo(
+    () => [...selectedRows, ...paginatedUnselectedRows],
+    [selectedRows, paginatedUnselectedRows]
   );
 
   const selectedInFilteredCount = useMemo(
@@ -435,8 +446,7 @@ export function AccueilView({
   );
 
   const allPageSelected =
-    paginatedRows.length > 0 &&
-    paginatedRows.every((r) => selectedIds.has(r.idInscription));
+    filteredRows.length > 0 && paginatedUnselectedRows.length === 0;
 
   const activeMentionsCount = useMemo(
     () => new Set(filteredRows.map((r) => r.mention)).size,
@@ -477,9 +487,9 @@ export function AccueilView({
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (allPageSelected) {
-        paginatedRows.forEach((r) => next.delete(r.idInscription));
+        filteredRows.forEach((r) => next.delete(r.idInscription));
       } else {
-        paginatedRows.forEach((r) => next.add(r.idInscription));
+        paginatedUnselectedRows.forEach((r) => next.add(r.idInscription));
       }
       return next;
     });
@@ -685,6 +695,11 @@ export function AccueilView({
     selectedParcours,
   ].filter(Boolean).length;
 
+  const hasAnyActiveFilter =
+    activeCascadeFilterCount > 0 ||
+    quickFilter !== 'all' ||
+    searchQuery.trim().length > 0;
+
   const certChunkCount = Math.ceil(filteredRows.length / CERT_CHUNK_SIZE);
   const cardPerSheetLabel =
     docTemplates.carte.card.sheetLayout === 'pair'
@@ -692,50 +707,12 @@ export function AccueilView({
       : `${computeCardPrintMetrics(docTemplates.carte).perSheet} cartes par feuille A4 (recto / verso)`;
 
   return (
-    <div className="space-y-4 sm:space-y-5 min-w-0 print:space-y-0">
+    <div className="space-y-3 sm:space-y-4 min-w-0 print:space-y-0">
       {/* Main interactive workspace: ALWAYS hidden in print when a certificate print is active, and hidden in print because we have a dedicated clean print roster */}
-      <div className="no-print space-y-4 sm:space-y-5 min-w-0">
-        {/* KPI Summary Strip (masqué sur téléphone et tablette) */}
-        {!isMobile && (
-          <div className="bg-slate-200 border border-slate-200 rounded-lg overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px">
-            <div className="bg-white px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
-              <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
-                Inscriptions affichées
-              </p>
-              <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900 tabular-nums font-display">
-                {filteredRows.length.toLocaleString('fr-FR')}
-              </p>
-            </div>
-            <div className="bg-white px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
-              <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
-                Total étudiants
-              </p>
-              <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900 tabular-nums font-display">
-                {db.etudiants.length.toLocaleString('fr-FR')}
-              </p>
-            </div>
-            <div className="bg-white px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
-              <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
-                Mentions représentées
-              </p>
-              <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900 tabular-nums font-display">
-                {activeMentionsCount}
-              </p>
-            </div>
-            <div className="bg-white px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
-              <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
-                Année universitaire
-              </p>
-              <p className="mt-1 text-lg sm:text-2xl font-bold text-blue-700 tabular-nums font-display truncate">
-                {effectiveAnnee || '—'}
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Toolbar & Cascading Filters (FEN_Acceuil1) */}
-        <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
+      <div className="no-print space-y-3 sm:space-y-4 min-w-0">
+        {/* Toolbar & Cascading Filters (FEN_Acceuil1) — allégé */}
+        <div className="bg-white border border-slate-200/90 rounded-lg p-3 sm:p-3.5 space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
             <div className="relative w-full sm:flex-1 sm:min-w-[240px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -746,7 +723,7 @@ export function AccueilView({
                   setPage(1);
                 }}
                 placeholder="Rechercher nom, réf., n° inscr., CIN, tél..."
-                className="w-full pl-9 pr-8 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                className="w-full pl-9 pr-8 py-1.5 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
               />
               {searchQuery && (
                 <button
@@ -763,27 +740,14 @@ export function AccueilView({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingRow(null);
-                  setReinscribeId(null);
-                  setModalOpen(true);
-                }}
-                title="Inscrire un nouvel étudiant ou réinscrire un ancien étudiant par saisie assistée sur le nom"
-                className="w-full sm:w-auto sm:order-last justify-center px-4 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-md hover:bg-emerald-700 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4" />
-                Nouvelle inscription
-              </button>
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setMobileFiltersOpen((v) => !v)}
-                className={`lg:hidden px-3 py-2 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 whitespace-nowrap ${
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 whitespace-nowrap ${
                   mobileFiltersOpen || activeCascadeFilterCount > 0
                     ? 'bg-blue-50 text-blue-700 border-blue-200'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -794,47 +758,72 @@ export function AccueilView({
                   </span>
                 )}
               </button>
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Réinitialiser</span>
-              </button>
+              {hasAnyActiveFilter && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  title="Réinitialiser les filtres et la recherche"
+                  className="px-2.5 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-md hover:bg-slate-50 inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Réinitialiser</span>
+                </button>
+              )}
               {!isMobile && (
                 <>
                   <button
                     type="button"
                     onClick={handlePrintRoster}
                     disabled={filteredRows.length === 0}
-                    className="px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
+                    title="Imprimer la liste affichée"
+                    className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Printer className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Imprimer liste</span>
-                    <span className="sm:hidden">Imprimer</span>
+                    <span>Liste</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setPendingExcelExportRows(filteredRows)}
                     disabled={filteredRows.length === 0}
                     title="Exporter en Excel (.xlsx)"
-                    className="px-2.5 sm:px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
-                    <span className="hidden sm:inline">Exporter Excel</span>
-                    <span className="sm:hidden">Excel</span>
+                    <span>Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowCertOptions((s) => !s)}
+                    title="Date d'édition des certificats"
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 whitespace-nowrap ${
+                      showCertOptions || certSettings.issueDate
+                        ? 'bg-blue-50 text-blue-800 border-blue-200'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Settings2 className="w-3.5 h-3.5" />
+                    <span>Date</span>
                   </button>
                 </>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingRow(null);
+                  setReinscribeId(null);
+                  setModalOpen(true);
+                }}
+                title="Inscrire un nouvel étudiant ou réinscrire un ancien étudiant par saisie assistée sur le nom"
+                className="w-full sm:w-auto justify-center px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                Nouvelle inscription
+              </button>
             </div>
           </div>
 
-          <div
-            className={`${
-              mobileFiltersOpen ? 'grid' : 'hidden lg:grid'
-            } grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-2.5 pt-1`}
-          >
+          {mobileFiltersOpen && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-2 border-t border-slate-100">
             <select
               value={selectedFaculte}
               onChange={(e) => {
@@ -927,165 +916,132 @@ export function AccueilView({
               ))}
             </select>
           </div>
+          )}
 
-          {/* Filtres rapides, Certificats & Cartes en lot, Options/Modèles et Tranches (masqués sur téléphone et tablette) */}
+          {/* Filtres rapides + Impression groupée sur une seule ligne légère (masqués sur téléphone/tablette) */}
           {!isMobile && (
             <>
-              {/* Quick Filter Chips */}
-              <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 overflow-x-auto no-scrollbar pb-0.5">
-                {(
-                  [
-                    { key: 'all', label: 'Tous', count: quickCounts.all },
-                    { key: 'male', label: 'Hommes', count: quickCounts.male },
-                    { key: 'female', label: 'Femmes', count: quickCounts.female },
-                    {
-                      key: 'double_filiere',
-                      label: 'Double filière',
-                      count: quickCounts.double_filiere,
-                    },
-                    { key: 'no_cin', label: 'Sans CIN', count: quickCounts.no_cin },
-                    { key: 'anomalies', label: 'À vérifier', count: quickCounts.anomalies },
-                  ] as const
-                ).map((chip) => {
-                  const active = quickFilter === chip.key;
-                  return (
-                    <button
-                      key={chip.key}
-                      type="button"
-                      onClick={() => {
-                        setQuickFilter(chip.key);
-                        setPage(1);
-                      }}
-                      className={`shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px] font-medium rounded-full border transition-colors inline-flex items-center gap-1.5 ${
-                        active
-                          ? chip.key === 'anomalies'
-                            ? 'bg-amber-600 text-white border-amber-600'
-                            : chip.key === 'double_filiere'
-                              ? 'bg-indigo-600 text-white border-indigo-600'
-                              : 'bg-slate-900 text-white border-slate-900'
-                          : chip.key === 'double_filiere' && chip.count > 0
-                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {chip.key === 'anomalies' && chip.count > 0 && !active && (
-                        <AlertTriangle className="w-3 h-3 text-amber-600" />
-                      )}
-                      {chip.key === 'double_filiere' && (
-                        <Layers
-                          className={`w-3 h-3 ${
-                            active ? 'text-white' : 'text-indigo-600'
-                          }`}
-                        />
-                      )}
-                      <span>{chip.label}</span>
-                      <span
-                        className={`font-mono tabular-nums text-[10px] ${
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {(
+                    [
+                      { key: 'all', label: 'Tous', count: quickCounts.all },
+                      { key: 'male', label: 'Hommes', count: quickCounts.male },
+                      { key: 'female', label: 'Femmes', count: quickCounts.female },
+                      {
+                        key: 'double_filiere',
+                        label: 'Double filière',
+                        count: quickCounts.double_filiere,
+                      },
+                      { key: 'no_cin', label: 'Sans CIN', count: quickCounts.no_cin },
+                      { key: 'anomalies', label: 'À vérifier', count: quickCounts.anomalies },
+                    ] as const
+                  ).map((chip) => {
+                    const active = quickFilter === chip.key;
+                    return (
+                      <button
+                        key={chip.key}
+                        type="button"
+                        onClick={() => {
+                          setQuickFilter(chip.key);
+                          setPage(1);
+                        }}
+                        className={`shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px] font-medium rounded-full border transition-colors inline-flex items-center gap-1.5 ${
                           active
-                            ? 'text-white/80'
+                            ? chip.key === 'anomalies'
+                              ? 'bg-amber-600 text-white border-amber-600'
+                              : chip.key === 'double_filiere'
+                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                : 'bg-slate-900 text-white border-slate-900'
                             : chip.key === 'double_filiere' && chip.count > 0
-                              ? 'text-indigo-600'
-                              : 'text-slate-400'
+                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        {chip.count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Certificats de scolarité & Cartes d'étudiant */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={filteredRows.length === 0}
-                    onClick={() => handlePrintCertificates(filteredRows)}
-                    title="Imprimer les certificats de scolarité de la liste affichée"
-                    className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    Certificats ({filteredRows.length})
-                  </button>
-                  <button
-                    type="button"
-                    disabled={filteredRows.length === 0}
-                    onClick={() => handlePrintCards(filteredRows)}
-                    title={`Imprimer les cartes d'étudiant de la liste affichée (${cardPerSheetLabel})`}
-                    className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    Cartes ({Math.min(filteredRows.length, 200)})
-                  </button>
+                        {chip.key === 'anomalies' && chip.count > 0 && !active && (
+                          <AlertTriangle className="w-3 h-3 text-amber-600" />
+                        )}
+                        {chip.key === 'double_filiere' && (
+                          <Layers
+                            className={`w-3 h-3 ${
+                              active ? 'text-white' : 'text-indigo-600'
+                            }`}
+                          />
+                        )}
+                        <span>{chip.label}</span>
+                        <span
+                          className={`font-mono tabular-nums text-[10px] ${
+                            active
+                              ? 'text-white/80'
+                              : chip.key === 'double_filiere' && chip.count > 0
+                                ? 'text-indigo-600'
+                                : 'text-slate-400'
+                          }`}
+                        >
+                          {chip.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <span className="text-[11px] text-slate-400 pl-1 hidden xl:inline tabular-nums">
+                    · {activeMentionsCount} mention(s)
+                  </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowCertOptions((s) => !s)}
-                    className={`px-2.5 py-1.5 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 whitespace-nowrap ${
-                      showCertOptions || certSettings.issueDate
-                        ? 'bg-blue-50 text-blue-800 border-blue-200'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Settings2 className="w-3.5 h-3.5" />
-                    Options
-                  </button>
-                  {onOpenTemplates && (
+                {selectedRows.length === 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={onOpenTemplates}
-                      className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+                      disabled={filteredRows.length === 0}
+                      onClick={() => handlePrintCertificates(filteredRows)}
+                      title="Imprimer les certificats de scolarité de la liste affichée"
+                      className="px-2.5 py-1 text-xs font-medium text-blue-700 bg-blue-50/80 border border-blue-200 rounded-md hover:bg-blue-100 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
                     >
-                      <LayoutTemplate className="w-3.5 h-3.5 text-blue-600" />
-                      Modèles
+                      <Printer className="w-3.5 h-3.5" />
+                      Certificats ({filteredRows.length})
                     </button>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      disabled={filteredRows.length === 0}
+                      onClick={() => handlePrintCards(filteredRows)}
+                      title={`Imprimer les cartes d'étudiant de la liste affichée (${cardPerSheetLabel})`}
+                      className="px-2.5 py-1 text-xs font-medium text-indigo-700 bg-indigo-50/80 border border-indigo-200 rounded-md hover:bg-indigo-100 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      Cartes ({Math.min(filteredRows.length, 200)})
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Options d'édition des certificats */}
               {showCertOptions && (
-                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md flex flex-wrap items-end justify-between gap-3">
-                  <div className="w-full sm:w-64">
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      Date d&apos;édition affichée (vide = aujourd&apos;hui)
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-md flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="text-[11px] font-medium text-slate-600">
+                      Date d&apos;édition :
                     </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="date"
-                        value={certSettings.issueDate}
-                        onChange={(e) =>
-                          updateCertSettings({ issueDate: e.target.value })
-                        }
-                        className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
-                      />
-                      {certSettings.issueDate && (
-                        <button
-                          type="button"
-                          onClick={() => updateCertSettings({ issueDate: '' })}
-                          className="px-2 py-1.5 text-[11px] font-medium text-slate-600 bg-white border border-slate-300 rounded hover:bg-slate-100"
-                        >
-                          Aujourd&apos;hui
-                        </button>
-                      )}
-                    </div>
+                    <input
+                      type="date"
+                      value={certSettings.issueDate}
+                      onChange={(e) =>
+                        updateCertSettings({ issueDate: e.target.value })
+                      }
+                      className="px-2.5 py-1 text-xs border border-slate-300 rounded bg-white"
+                    />
+                    {certSettings.issueDate && (
+                      <button
+                        type="button"
+                        onClick={() => updateCertSettings({ issueDate: '' })}
+                        className="px-2 py-1 text-[11px] font-medium text-slate-600 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                      >
+                        Aujourd&apos;hui
+                      </button>
+                    )}
                   </div>
-                  <div className="text-[11px] text-slate-500 space-y-0.5">
-                    <p>
-                      <span className="font-medium text-slate-700">Cartes :</span>{' '}
-                      {cardPerSheetLabel}.
-                    </p>
-                    <p>
-                      En-tête, texte, signataire, QR code et mise en page se règlent dans{' '}
-                      <span className="font-medium text-slate-700">
-                        Administration · Modèles
-                      </span>
-                      .
-                    </p>
-                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Cartes : {cardPerSheetLabel}
+                  </p>
                 </div>
               )}
 
@@ -1253,7 +1209,7 @@ export function AccueilView({
                 onChange={toggleSelectPage}
                 className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
               />
-              <span>Tout ({paginatedRows.length})</span>
+              <span>Tout ({displayedRows.length})</span>
             </label>
             <div className="flex items-center gap-1.5 min-w-0">
               <select
@@ -1283,7 +1239,7 @@ export function AccueilView({
 
           {/* Mobile & Tablet Card View (< lg) */}
           <div className="lg:hidden divide-y divide-slate-200">
-            {paginatedRows.length === 0 ? (
+            {displayedRows.length === 0 ? (
               <div className="px-4 py-10 text-center text-slate-500">
                 {allEnriched.every((r) => r.annee !== effectiveAnnee) ? (
                   <div className="space-y-3">
@@ -1320,21 +1276,25 @@ export function AccueilView({
                 )}
               </div>
             ) : (
-              paginatedRows.map((row) => {
+              displayedRows.map((row, idx) => {
                 const isChecked = selectedIds.has(row.idInscription);
+                const isLastPinned =
+                  selectedRows.length > 0 && idx === selectedRows.length - 1;
                 const dobAlert = getBirthdateAnomalyReason(row.dateNaissance);
                 return (
-                  <div
-                    key={row.idInscription}
-                    className={`p-3.5 space-y-2.5 transition-colors ${
-                      isChecked ? 'bg-blue-50/50' : 'bg-white'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => toggleSelectRow(row.idInscription)}
+                  <Fragment key={row.idInscription}>
+                    <div
+                      className={`p-3.5 space-y-2.5 transition-colors ${
+                        isChecked
+                          ? 'bg-blue-50/60 border-l-2 border-l-blue-500'
+                          : 'bg-white'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelectRow(row.idInscription)}
                         aria-label={`Sélectionner ${row.nom} ${row.prenom}`}
                         className="mt-1 rounded border-slate-300 text-blue-600 focus:ring-blue-600 shrink-0"
                       />
@@ -1453,6 +1413,26 @@ export function AccueilView({
                       </button>
                     </div>
                   </div>
+                  {isLastPinned && paginatedUnselectedRows.length > 0 && (
+                    <div className="px-3.5 py-1.5 bg-slate-100/90 text-[11px] font-medium text-slate-600 flex items-center justify-between">
+                      <span>
+                        Sélectionnés épinglés en tête ({selectedRows.length})
+                      </span>
+                      <span className="tabular-nums text-slate-500">
+                        Autres résultats ({unselectedFilteredRows.length})
+                      </span>
+                    </div>
+                  )}
+                  {isLastPinned &&
+                    paginatedUnselectedRows.length === 0 &&
+                    hasAnyActiveFilter && (
+                      <div className="px-3.5 py-3 text-center text-xs text-slate-500 bg-slate-50/70">
+                        Aucun autre étudiant pour ce filtre — vos{' '}
+                        <strong>{selectedRows.length}</strong> sélectionné(s)
+                        restent épinglés ci-dessus.
+                      </div>
+                    )}
+                  </Fragment>
                 );
               })
             )}
@@ -1554,7 +1534,7 @@ export function AccueilView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-[13px]">
-                {paginatedRows.length === 0 ? (
+                {displayedRows.length === 0 ? (
                   <tr>
                     <td
                       colSpan={14}
@@ -1601,16 +1581,20 @@ export function AccueilView({
                     </td>
                   </tr>
                 ) : (
-                  paginatedRows.map((row) => {
+                  displayedRows.map((row, idx) => {
                     const isChecked = selectedIds.has(row.idInscription);
+                    const isLastPinned =
+                      selectedRows.length > 0 && idx === selectedRows.length - 1;
                     const dobAlert = getBirthdateAnomalyReason(row.dateNaissance);
                     return (
-                      <tr
-                        key={row.idInscription}
-                        className={`transition-colors ${
-                          isChecked ? 'bg-blue-50/50' : 'hover:bg-slate-50/80'
-                        }`}
-                      >
+                      <Fragment key={row.idInscription}>
+                        <tr
+                          className={`transition-colors ${
+                            isChecked
+                              ? 'bg-blue-50/60 border-l-2 border-l-blue-500'
+                              : 'hover:bg-slate-50/80'
+                          }`}
+                        >
                         <td className="px-3 py-2">
                           <input
                             type="checkbox"
@@ -1786,6 +1770,45 @@ export function AccueilView({
                           </div>
                         </td>
                       </tr>
+                      {isLastPinned && paginatedUnselectedRows.length > 0 && (
+                        <tr className="bg-slate-100/90 border-y border-slate-200">
+                          <td
+                            colSpan={14}
+                            className="px-3 py-1 text-[11px] font-medium text-slate-600"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span>
+                                Sélectionnés épinglés en tête (
+                                {selectedRows.length}) — fixes pendant vos
+                                recherches
+                              </span>
+                              <span className="tabular-nums text-slate-500">
+                                Autres résultats (
+                                {unselectedFilteredRows.length})
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      {isLastPinned &&
+                        paginatedUnselectedRows.length === 0 &&
+                        hasAnyActiveFilter && (
+                          <tr className="bg-slate-50/70">
+                            <td
+                              colSpan={14}
+                              className="px-4 py-3 text-center text-xs text-slate-500"
+                            >
+                              Aucun autre étudiant ne correspond à votre
+                              recherche — vos{' '}
+                              <strong className="text-slate-700">
+                                {selectedRows.length}
+                              </strong>{' '}
+                              étudiant(s) sélectionné(s) restent épinglés
+                              ci-dessus.
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     );
                   })
                 )}
@@ -1799,13 +1822,24 @@ export function AccueilView({
               <span className="tabular-nums">
                 Affichage{' '}
                 <strong className="text-slate-900">
-                  {filteredRows.length === 0 ? 0 : (safePage - 1) * pageSize + 1}
+                  {unselectedFilteredRows.length === 0
+                    ? 0
+                    : (safePage - 1) * pageSize + 1}
                 </strong>
                 –
                 <strong className="text-slate-900">
-                  {Math.min(safePage * pageSize, filteredRows.length)}
+                  {Math.min(safePage * pageSize, unselectedFilteredRows.length)}
                 </strong>{' '}
-                sur <strong className="text-slate-900">{filteredRows.length}</strong>
+                sur{' '}
+                <strong className="text-slate-900">
+                  {unselectedFilteredRows.length}
+                </strong>
+                {selectedRows.length > 0 && (
+                  <span className="text-blue-700 font-medium">
+                    {' '}
+                    + {selectedRows.length} épinglé(s) en tête
+                  </span>
+                )}
               </span>
               <select
                 value={pageSize}

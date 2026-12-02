@@ -115,6 +115,7 @@ import {
   mergeDuplicateStudents,
   saveWampStudentPhoto,
   setWampMySqlModeOverride,
+  splitPinnedAndUnselectedInscriptions,
   syncWampDatabase,
   loadActiveAnnee,
   renderCertificateBody,
@@ -4459,9 +4460,11 @@ describe('Paramétrage Carte étudiant Recto / Verso (grille 2 par ligne & donn�
   it('fournit les réglages par défaut recto/verso et respecte l’ordre exact ligne.colonne', () => {
     const tpl = mergeDocumentTemplate('carte', {});
     assert.equal(tpl.card.frontLayout, '2col');
-    assert.equal(tpl.card.backLayout, '2col');
+    assert.equal(tpl.card.backLayout, '1col');
     assert.deepEqual(tpl.card.frontFields, DEFAULT_CARD_FRONT_FIELDS);
     assert.deepEqual(tpl.card.backFields, DEFAULT_CARD_BACK_FIELDS);
+    assert.ok(tpl.card.frontFields.length >= 8);
+    assert.ok(tpl.card.backFields.length >= 9);
 
     const db = getSeedDatabase();
     const record = {
@@ -4842,6 +4845,50 @@ describe('Redimensionnement des zones (width / height)', () => {
     assert.equal(mergedCert.layout.elementStyles?.signature?.height, 145);
     assert.equal(mergedCert.layout.freeZones?.[0]?.width, 420);
     assert.equal(mergedCert.layout.freeZones?.[0]?.height, 90);
+  });
+});
+
+describe('Sélection épinglée en tête de liste pendant la recherche', () => {
+  it('garde les étudiants cochés en tête dans leur ordre exact même quand une recherche ne les inclut plus', () => {
+    const db = getSeedDatabase();
+    const all = enrichInscriptions(db);
+    assert.ok(all.length >= 10);
+
+    const first = all[5];
+    const second = all[2];
+    const selected = new Set<number>([first.idInscription, second.idInscription]);
+
+    // Recherche qui exclut complètement `first` et `second`
+    const filteredOther = all.slice(0, 2);
+    const res1 = splitPinnedAndUnselectedInscriptions(all, filteredOther, selected);
+    assert.deepEqual(
+      res1.pinnedSelectedRows.map((r) => r.idInscription),
+      [first.idInscription, second.idInscription]
+    );
+    assert.deepEqual(
+      res1.unselectedFilteredRows.map((r) => r.idInscription),
+      filteredOther.map((r) => r.idInscription)
+    );
+
+    // Recherche qui inclut aussi `second` : aucun doublon et l'ordre épinglé ne bouge pas
+    const filteredMixed = [all[0], second, all[1]];
+    const res2 = splitPinnedAndUnselectedInscriptions(all, filteredMixed, selected);
+    assert.deepEqual(
+      res2.pinnedSelectedRows.map((r) => r.idInscription),
+      [first.idInscription, second.idInscription]
+    );
+    assert.deepEqual(
+      res2.unselectedFilteredRows.map((r) => r.idInscription),
+      [all[0].idInscription, all[1].idInscription]
+    );
+
+    // Recherche sans aucun résultat : les cochés restent épinglés en tête
+    const resEmpty = splitPinnedAndUnselectedInscriptions(all, [], selected);
+    assert.deepEqual(
+      resEmpty.pinnedSelectedRows.map((r) => r.idInscription),
+      [first.idInscription, second.idInscription]
+    );
+    assert.equal(resEmpty.unselectedFilteredRows.length, 0);
   });
 });
 
