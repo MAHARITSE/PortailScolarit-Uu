@@ -118,6 +118,7 @@ export default function App() {
   const [newYearModalOpen, setNewYearModalOpen] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastCounter = useRef(1);
+  const lastRemoteCheckAtRef = useRef<number>(0);
 
   const pushToast = useCallback(
     (type: 'success' | 'error', message: string) => {
@@ -210,7 +211,17 @@ export default function App() {
       if (!wampMode || wampStatus !== 'connected') return;
       if (remoteCheckInFlightRef.current || pendingWritesRef.current > 0) return;
 
+      const now = Date.now();
+      if (
+        !options?.force &&
+        !options?.manual &&
+        now - lastRemoteCheckAtRef.current < 1500
+      ) {
+        return;
+      }
+
       remoteCheckInFlightRef.current = true;
+      lastRemoteCheckAtRef.current = now;
       if (options?.manual) setWampRefreshing(true);
 
       try {
@@ -266,6 +277,9 @@ export default function App() {
       lockAccessForServerOutage();
     };
     const triggerCheck = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
       void syncFromWampIfChanged();
     };
     const triggerVisibleCheck = () => {
@@ -296,6 +310,9 @@ export default function App() {
 
     const tryReconnect = () => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
       void connectToWampMySql({ background: true });
     };
     const tryReconnectVisible = () => {
@@ -405,7 +422,9 @@ export default function App() {
   const anneeOptions = useMemo(() => sortAnneesDesc(db.annees), [db.annees]);
 
   // Si l'année de travail a disparu du référentiel, on retombe sur la plus récente
+  // (sans envoyer de requête réglage inutile tant que la base serveur n'est pas connectée)
   useEffect(() => {
+    if (wampMode && wampStatus !== 'connected') return;
     if (db.annees.length === 0) {
       if (anneeActive !== '') {
         setAnneeActive('');
@@ -418,7 +437,7 @@ export default function App() {
       setAnneeActive(next);
       saveActiveAnnee(next);
     }
-  }, [db.annees, anneeActive]);
+  }, [db.annees, anneeActive, wampMode, wampStatus]);
 
   const handleAnneeChange = useCallback((annee: string) => {
     setAnneeActive(annee);
@@ -433,7 +452,10 @@ export default function App() {
     });
   }, []);
 
-  const anomalyCount = useMemo(() => auditDatabase(db).totalAnomalies, [db]);
+  const anomalyCount = useMemo(
+    () => (isMobile || !sidebarVisible ? 0 : auditDatabase(db).totalAnomalies),
+    [db, isMobile, sidebarVisible]
+  );
 
   const currentNav =
     NAV_ITEMS.find((item) => item.key === activeView) ?? NAV_ITEMS[0];

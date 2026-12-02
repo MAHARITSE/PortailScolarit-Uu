@@ -55,6 +55,11 @@ export type WampSettingKey =
   | 'document_templates';
 
 let modeOverride: boolean | null = null;
+let preferFallbackWampRoute = false;
+const pendingSettingTimers = new Map<
+  WampSettingKey,
+  ReturnType<typeof globalThis.setTimeout>
+>();
 
 /**
  * Permet aux tests unitaires de simuler le mode WAMP MySQL forcé sans
@@ -62,6 +67,11 @@ let modeOverride: boolean | null = null;
  */
 export function setWampMySqlModeOverride(value: boolean | null): void {
   modeOverride = value;
+  preferFallbackWampRoute = false;
+  for (const timer of pendingSettingTimers.values()) {
+    globalThis.clearTimeout(timer);
+  }
+  pendingSettingTimers.clear();
 }
 
 /**
@@ -196,18 +206,31 @@ async function requestWampApi(
 ): Promise<Record<string, unknown>> {
   const [primaryUrl, fallbackUrl] = resolveWampApiUrls(route);
   let outcome: JsonFetchOutcome;
-  try {
-    outcome = await fetchJsonOnce(primaryUrl, init, timeoutMs);
-  } catch {
-    throw new Error('Impossible de joindre le service de données.');
-  }
 
-  // Repli automatique vers la route directe si la réécriture d'URL est désactivée
-  if (outcome.status === 404 && !outcome.data) {
+  if (preferFallbackWampRoute) {
     try {
       outcome = await fetchJsonOnce(fallbackUrl, init, timeoutMs);
     } catch {
       throw new Error('Impossible de joindre le service de données.');
+    }
+  } else {
+    try {
+      outcome = await fetchJsonOnce(primaryUrl, init, timeoutMs);
+    } catch {
+      throw new Error('Impossible de joindre le service de données.');
+    }
+
+    // Repli automatique vers la route directe si la réécriture d'URL est désactivée,
+    // puis mémorisation pour éviter un 404 inutile à chaque requête suivante.
+    if (outcome.status === 404 && !outcome.data) {
+      try {
+        outcome = await fetchJsonOnce(fallbackUrl, init, timeoutMs);
+        if (outcome.ok && outcome.data) {
+          preferFallbackWampRoute = true;
+        }
+      } catch {
+        throw new Error('Impossible de joindre le service de données.');
+      }
     }
   }
 
@@ -533,4 +556,25 @@ export async function saveWampSetting(
   } catch {
     // Persistance silencieuse des réglages
   }
+}
+
+/**
+ * Regroupe (debounce) les envois rapides d'un même réglage applicatif afin
+ * d'éviter d'envoyer des dizaines de requêtes POST/sec lors d'un glisser-déposer
+ * ou d'une saisie continue dans le studio de modèles.
+ */
+export function scheduleWampSettingSave(
+  key: WampSettingKey,
+  value: unknown,
+  delayMs = 400
+): void {
+  const existing = pendingSettingTimers.get(key);
+  if (existing !== undefined) {
+    globalThis.clearTimeout(existing);
+  }
+  const timer = globalThis.setTimeout(() => {
+    pendingSettingTimers.delete(key);
+    void saveWampSetting(key, value);
+  }, delayMs);
+  pendingSettingTimers.set(key, timer);
 }
