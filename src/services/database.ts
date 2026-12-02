@@ -5498,6 +5498,37 @@ export type {
 } from './yearBackup';
 
 /**
+ * Retourne les identifiants des nouvelles inscriptions ajoutées entre `prevDb`
+ * et `nextDb` (dans leur ordre d'apparition).
+ */
+export function findAddedInscriptionIds(
+  prevDb: ScolariteDatabase,
+  nextDb: ScolariteDatabase
+): number[] {
+  const prevIds = new Set(prevDb.inscriptions.map((ins) => ins.id));
+  return nextDb.inscriptions
+    .filter((ins) => !prevIds.has(ins.id))
+    .map((ins) => ins.id);
+}
+
+/**
+ * Conserve toutes les sélections déjà actives (dans leur ordre exact) et y
+ * ajoute les inscriptions nouvellement ouvertes ou ajoutées.
+ */
+export function mergeSelectedInscriptionIds(
+  previousSelectedIds: Iterable<number>,
+  idsToAdd: Iterable<number>
+): Set<number> {
+  const next = new Set<number>(previousSelectedIds);
+  for (const id of idsToAdd) {
+    if (Number.isFinite(id) && id > 0) {
+      next.add(id);
+    }
+  }
+  return next;
+}
+
+/**
  * Sépare les inscriptions cochées (épinglées en tête dans leur ordre exact de
  * sélection, même lorsqu'elles ne correspondent pas à la recherche/filtre en
  * cours) et les résultats filtrés non sélectionnés (sans doublons).
