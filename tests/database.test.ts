@@ -38,6 +38,10 @@ import {
 } from '../src/services/studentPhoto';
 import { scheduleWampSettingSave } from '../src/services/wampMySqlClient';
 import {
+  MOBILE_SCREEN_MEDIA_QUERY,
+  computeIsMobileScreen,
+} from '../src/utils/mobileViewport';
+import {
   CERTIFICATE_VARIABLES,
   DEFAULT_DOCUMENT_TEMPLATES,
   DEFAULT_NATIONALITE,
@@ -5111,6 +5115,74 @@ describe("Optimisation des requêtes réseau et SQL (suppression des requêtes i
     );
     assert.ok(appSrc.includes("document.visibilityState === 'hidden'"));
     assert.ok(appSrc.includes("if (wampMode && wampStatus !== 'connected') return;"));
+  });
+
+  it("ne bascule pas la page active vers Inscriptions & Certificats lors d'un clic sur Imprimer (media print A4 < 1024px)", () => {
+    assert.equal(MOBILE_SCREEN_MEDIA_QUERY, 'screen and (max-width: 1023px)');
+
+    // Sur PC (previous=false), passer en aperçu d'impression ne doit jamais activer isMobile
+    assert.equal(
+      computeIsMobileScreen({
+        screenMatches: true,
+        printMatches: true,
+        isPrinting: false,
+        previous: false,
+      }),
+      false
+    );
+    assert.equal(
+      computeIsMobileScreen({
+        screenMatches: true,
+        printMatches: false,
+        isPrinting: true,
+        previous: false,
+      }),
+      false
+    );
+
+    // Sur téléphone (previous=true), l'impression conserve isMobile=true
+    assert.equal(
+      computeIsMobileScreen({
+        screenMatches: false,
+        printMatches: true,
+        isPrinting: true,
+        previous: true,
+      }),
+      true
+    );
+
+    // Hors impression, la taille d'écran est respectée normalement
+    assert.equal(
+      computeIsMobileScreen({
+        screenMatches: true,
+        printMatches: false,
+        isPrinting: false,
+        previous: false,
+      }),
+      true
+    );
+    assert.equal(
+      computeIsMobileScreen({
+        screenMatches: false,
+        printMatches: false,
+        isPrinting: false,
+        previous: true,
+      }),
+      false
+    );
+
+    const appSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/App.tsx'),
+      'utf8'
+    );
+    const accueilSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/AccueilView.tsx'),
+      'utf8'
+    );
+    assert.ok(appSrc.includes('useIsMobileScreen'));
+    assert.ok(accueilSrc.includes('useIsMobileScreen'));
+    assert.doesNotMatch(appSrc, /matchMedia\(['"]\(max-width:\s*1023px\)['"]\)/);
+    assert.doesNotMatch(accueilSrc, /matchMedia\(['"]\(max-width:\s*1023px\)['"]\)/);
   });
 });
 
