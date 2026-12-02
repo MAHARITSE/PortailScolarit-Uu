@@ -320,7 +320,7 @@ export function StudentCardDocument({
       textAlign: line.align || 'left',
       textAlignLast: line.align === 'justify' ? 'justify' : undefined,
       color: line.color || defaultColor,
-      lineHeight: 1.2,
+      lineHeight: 1.08,
       ...zonePositionStyle(offset, isSelected),
     };
 
@@ -342,7 +342,7 @@ export function StudentCardDocument({
               startCardDrag(e, dragKey, offset.x, offset.y, handleCommitPosition)
             }
             style={lineStyle}
-            className={`relative rounded-[0.8mm] px-[1mm] py-[0.2mm] cursor-grab active:cursor-grabbing ${
+            className={`relative rounded-[0.8mm] px-[1mm] py-0 cursor-grab active:cursor-grabbing ${
               isTitleBand && !isMinimalHeader
                 ? 'bg-white/95 text-slate-900 ring-1 ring-emerald-400'
                 : 'bg-emerald-50/90 text-slate-900 ring-1 ring-emerald-400'
@@ -474,7 +474,15 @@ export function StudentCardDocument({
 
   const headerBand = (
     <div
-      className="flex items-center gap-[2mm] px-[3mm] py-[1.4mm] relative"
+      onClick={(e) => {
+        if (!onSelectZone) return;
+        e.stopPropagation();
+        onSelectZone('header');
+        if (isStudioInteractive) {
+          onSelectPageElement?.(null);
+        }
+      }}
+      className="flex items-center gap-[2mm] px-[3mm] py-[1mm] relative"
       style={headerBandStyle}
     >
       {header.showLogo && header.logoUrl && (
@@ -485,7 +493,7 @@ export function StudentCardDocument({
           className="w-[7mm] h-[7mm] object-contain rounded-[1mm] bg-white/90 p-[0.4mm] shrink-0"
         />
       )}
-      <div className="min-w-0 flex-1 space-y-[0.3mm]">
+      <div className="min-w-0 flex-1 space-y-[0.15mm]">
         {frontTitleLines.map((line, idx) =>
           renderEditableCardLine(line, idx, true, 'cardTitleLine')
         )}
@@ -658,7 +666,7 @@ export function StudentCardDocument({
     const forceShowFields = card.showEmptyFields !== false;
     return (
       <div
-        className="space-y-[0.7mm]"
+        className="space-y-[0.3mm]"
         style={{
           fontFamily: fontFamily || undefined,
           fontSize: `${fontSizePt}pt`,
@@ -678,7 +686,7 @@ export function StudentCardDocument({
               return (
                 <div
                   key={`${sideMode}-row-${row.rowNumber}`}
-                  className="leading-tight invisible select-none"
+                  className="leading-[1.05] invisible select-none"
                   aria-hidden="true"
                 >
                   &nbsp;
@@ -688,12 +696,12 @@ export function StudentCardDocument({
             return (
               <div
                 key={`${sideMode}-row-${row.rowNumber}`}
-                className="space-y-[0.4mm]"
+                className="space-y-[0.2mm]"
               >
                 {singleCellItems.map((item) => (
                   <div
                     key={item.id}
-                    className="flex items-baseline gap-[1.2mm] leading-tight"
+                    className="flex items-baseline gap-[1.2mm] leading-[1.1]"
                   >
                     <span
                       className="text-slate-500 shrink-0 w-[16mm] truncate"
@@ -723,14 +731,14 @@ export function StudentCardDocument({
           return (
             <div
               key={`${sideMode}-row-${row.rowNumber}`}
-              className="grid gap-x-[2mm] gap-y-[0.5mm] leading-tight"
+              className="grid gap-x-[2mm] gap-y-[0.25mm] leading-[1.08]"
               style={{
                 gridTemplateColumns: `repeat(${row.columnCount}, minmax(0, 1fr))`,
               }}
             >
               {!hasVisibleContent ? (
                 <div
-                  className="min-w-0 invisible select-none"
+                  className="min-w-0 invisible select-none leading-[1.05]"
                   aria-hidden="true"
                 >
                   <p
@@ -739,7 +747,7 @@ export function StudentCardDocument({
                   >
                     &nbsp;
                   </p>
-                  <p>&nbsp;</p>
+                  <p className="leading-[1.05]">&nbsp;</p>
                 </div>
               ) : (
                 row.cellsByCol.map((cell) => {
@@ -749,7 +757,7 @@ export function StudentCardDocument({
                   return (
                     <div
                       key={`${sideMode}-cell-${row.rowNumber}-${cell.col}`}
-                      className="min-w-0 space-y-[0.4mm]"
+                      className="min-w-0 space-y-[0.2mm]"
                     >
                       {cellItems.map((item) => (
                         <div key={item.id} className="min-w-0">
@@ -760,7 +768,7 @@ export function StudentCardDocument({
                             {fieldLabelFor(item.id)}
                           </p>
                           <p
-                            className={`truncate ${
+                            className={`leading-[1.1] truncate ${
                               item.empty
                                 ? 'text-slate-400 font-mono italic'
                                 : item.id === 'numInscription' ||
@@ -882,10 +890,10 @@ export function StudentCardDocument({
 
           {blocks.header && headerBand}
 
-          <div className="flex items-center gap-[2.5mm] px-[3mm] py-[1.6mm] flex-1 min-h-0">
+          <div className="flex items-center gap-[2.5mm] px-[3mm] py-[1.1mm] flex-1 min-h-0">
             {photoPosition === 'left' && photoElement}
 
-            <div className="min-w-0 flex-1 space-y-[0.9mm]">
+            <div className="min-w-0 flex-1 space-y-[0.45mm]">
               {card.showStudentName !== false && (
                 <div
                   onClick={(e) => {
@@ -923,7 +931,7 @@ export function StudentCardDocument({
                     Nom et prénom(s)
                   </p>
                   <p
-                    className={`text-[8.6pt] font-bold leading-tight ${
+                    className={`text-[8.6pt] font-bold leading-[1.1] ${
                       studentNameCustom.align === 'justify' ? 'w-full' : 'truncate'
                     }`}
                     style={{
@@ -968,7 +976,7 @@ export function StudentCardDocument({
               )}
 
               {frontExtraLines.length > 0 && (
-                <div className="space-y-[0.4mm]">
+                <div className="space-y-[0.2mm]">
                   {frontExtraLines.map((line, idx) =>
                     renderEditableCardLine(line, idx, false, 'cardExtraLine')
                   )}
@@ -1170,7 +1178,7 @@ export function StudentCardDocument({
                   (x, y) => onUpdateCardZonePosition('footer', x, y)
                 );
               }}
-              className={`px-[3mm] py-[1mm] text-[4.6pt] flex items-center justify-between gap-[2mm] relative ${
+              className={`px-[3mm] py-[0.7mm] text-[4.6pt] flex items-center justify-between gap-[2mm] relative ${
                 footerSelected
                   ? 'ring-1 ring-emerald-400 cursor-grab active:cursor-grabbing'
                   : isStudioInteractive
@@ -1268,10 +1276,10 @@ export function StudentCardDocument({
         >
           {blocks.header && (
             <div
-              className="flex items-center justify-between gap-[2mm] px-[3mm] py-[1.4mm] relative"
+              className="flex items-center justify-between gap-[2mm] px-[3mm] py-[1mm] relative"
               style={headerBandStyle}
             >
-              <div className="min-w-0 flex-1 space-y-[0.3mm]">
+              <div className="min-w-0 flex-1 space-y-[0.15mm]">
                 {backTitleLines.map((line, idx) =>
                   renderEditableCardLine(line, idx, true, 'cardTitleLine')
                 )}
@@ -1349,8 +1357,8 @@ export function StudentCardDocument({
             </div>
           )}
 
-          <div className="flex gap-[2.5mm] px-[3mm] py-[1.6mm] flex-1 min-h-0">
-            <div className="flex-1 min-w-0 space-y-[0.8mm]">
+          <div className="flex gap-[2.5mm] px-[3mm] py-[1.1mm] flex-1 min-h-0">
+            <div className="flex-1 min-w-0 space-y-[0.4mm]">
               {renderFieldGridRows(
                 backGridRows,
                 backLayout,
@@ -1360,7 +1368,7 @@ export function StudentCardDocument({
                 'back'
               )}
               {blocks.filiation && (record.nomPere || record.nomMere) && (
-                <div className="text-[5pt] text-slate-600 leading-tight pt-[0.3mm] truncate">
+                <div className="text-[5pt] text-slate-600 leading-[1.1] pt-[0.15mm] truncate">
                   {record.nomPere ? `Père : ${record.nomPere}` : ''}
                   {record.nomPere && record.nomMere ? ' · ' : ''}
                   {record.nomMere ? `Mère : ${record.nomMere}` : ''}
@@ -1368,7 +1376,7 @@ export function StudentCardDocument({
               )}
 
               {backExtraLines.length > 0 && (
-                <div className="space-y-[0.4mm]">
+                <div className="space-y-[0.2mm]">
                   {backExtraLines.map((line, idx) =>
                     renderEditableCardLine(line, idx, false, 'cardExtraLine')
                   )}
@@ -1445,11 +1453,11 @@ export function StudentCardDocument({
                         textAlignLast:
                           backNoteCustom.align === 'justify' ? 'justify' : undefined,
                       }}
-                      className="w-full bg-white/90 text-slate-700 leading-tight outline-none resize-none rounded px-[0.6mm]"
+                      className="w-full bg-white/90 text-slate-700 leading-[1.1] outline-none resize-none rounded px-[0.6mm]"
                     />
                   ) : (
                     <p
-                      className="text-[4.6pt] text-slate-500 leading-tight pt-[0.3mm] line-clamp-3"
+                      className="text-[4.6pt] text-slate-500 leading-[1.1] pt-[0.15mm] line-clamp-3"
                       style={{
                         fontFamily: backNoteCustom.fontFamily
                           ? resolveHeaderFontStack(backNoteCustom.fontFamily)
@@ -1679,7 +1687,7 @@ export function StudentCardDocument({
                 );
               }}
               style={zonePositionStyle(legalOffset, legalSelected)}
-              className={`px-[3mm] pb-[1mm] relative ${
+              className={`px-[3mm] pb-[0.7mm] relative ${
                 legalSelected
                   ? 'bg-emerald-50/80 ring-1 ring-emerald-400 cursor-grab active:cursor-grabbing'
                   : isStudioInteractive

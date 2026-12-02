@@ -126,12 +126,12 @@ export function AccueilView({
   const printJobIdRef = useRef(0);
   const [deleteTarget, setDeleteTarget] = useState<EnrichedInscription | null>(null);
   const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
   );
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(max-width: 767px)');
+    const mq = window.matchMedia('(max-width: 1023px)');
     const update = () => setIsMobile(mq.matches);
     update();
     mq.addEventListener('change', update);
@@ -636,41 +636,43 @@ export function AccueilView({
     <div className="space-y-4 sm:space-y-5 min-w-0 print:space-y-0">
       {/* Main interactive workspace: ALWAYS hidden in print when a certificate print is active, and hidden in print because we have a dedicated clean print roster */}
       <div className="no-print space-y-4 sm:space-y-5 min-w-0">
-        {/* KPI Summary Strip */}
-        <div className="bg-slate-200 border border-slate-200 rounded-lg overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px">
-          <div className="bg-white px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
-            <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
-              Inscriptions affichées
-            </p>
-            <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900 tabular-nums font-display">
-              {filteredRows.length.toLocaleString('fr-FR')}
-            </p>
+        {/* KPI Summary Strip (masqué sur téléphone et tablette) */}
+        {!isMobile && (
+          <div className="bg-slate-200 border border-slate-200 rounded-lg overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px">
+            <div className="bg-white px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
+              <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
+                Inscriptions affichées
+              </p>
+              <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900 tabular-nums font-display">
+                {filteredRows.length.toLocaleString('fr-FR')}
+              </p>
+            </div>
+            <div className="bg-white px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
+              <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
+                Total étudiants
+              </p>
+              <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900 tabular-nums font-display">
+                {db.etudiants.length.toLocaleString('fr-FR')}
+              </p>
+            </div>
+            <div className="bg-white px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
+              <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
+                Mentions représentées
+              </p>
+              <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900 tabular-nums font-display">
+                {activeMentionsCount}
+              </p>
+            </div>
+            <div className="bg-white px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
+              <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
+                Année universitaire
+              </p>
+              <p className="mt-1 text-lg sm:text-2xl font-bold text-blue-700 tabular-nums font-display truncate">
+                {effectiveAnnee || '—'}
+              </p>
+            </div>
           </div>
-          <div className="bg-white px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
-            <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
-              Total étudiants
-            </p>
-            <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900 tabular-nums font-display">
-              {db.etudiants.length.toLocaleString('fr-FR')}
-            </p>
-          </div>
-          <div className="bg-white px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
-            <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
-              Mentions représentées
-            </p>
-            <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900 tabular-nums font-display">
-              {activeMentionsCount}
-            </p>
-          </div>
-          <div className="bg-white px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
-            <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
-              Année universitaire
-            </p>
-            <p className="mt-1 text-lg sm:text-2xl font-bold text-blue-700 tabular-nums font-display truncate">
-              {effectiveAnnee || '—'}
-            </p>
-          </div>
-        </div>
+        )}
 
         {/* Toolbar & Cascading Filters (FEN_Acceuil1) */}
         <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4 space-y-3">
@@ -719,7 +721,7 @@ export function AccueilView({
               <button
                 type="button"
                 onClick={() => setMobileFiltersOpen((v) => !v)}
-                className={`md:hidden px-3 py-2 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 whitespace-nowrap ${
+                className={`lg:hidden px-3 py-2 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 whitespace-nowrap ${
                   mobileFiltersOpen || activeCascadeFilterCount > 0
                     ? 'bg-blue-50 text-blue-700 border-blue-200'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
@@ -741,34 +743,38 @@ export function AccueilView({
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Réinitialiser</span>
               </button>
-              <button
-                type="button"
-                onClick={handlePrintRoster}
-                disabled={filteredRows.length === 0}
-                className="px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Imprimer liste</span>
-                <span className="sm:hidden">Imprimer</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPendingExcelExportRows(filteredRows)}
-                disabled={filteredRows.length === 0}
-                title="Exporter en Excel (.xlsx)"
-                className="px-2.5 sm:px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
-                <span className="hidden sm:inline">Exporter Excel</span>
-                <span className="sm:hidden">Excel</span>
-              </button>
+              {!isMobile && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handlePrintRoster}
+                    disabled={filteredRows.length === 0}
+                    className="px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Imprimer liste</span>
+                    <span className="sm:hidden">Imprimer</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingExcelExportRows(filteredRows)}
+                    disabled={filteredRows.length === 0}
+                    title="Exporter en Excel (.xlsx)"
+                    className="px-2.5 sm:px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+                    <span className="hidden sm:inline">Exporter Excel</span>
+                    <span className="sm:hidden">Excel</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
           <div
             className={`${
-              mobileFiltersOpen ? 'grid' : 'hidden md:grid'
-            } grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-2.5 pt-1`}
+              mobileFiltersOpen ? 'grid' : 'hidden lg:grid'
+            } grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-2.5 pt-1`}
           >
             <select
               value={selectedFaculte}
@@ -863,190 +869,195 @@ export function AccueilView({
             </select>
           </div>
 
-          {/* Quick Filter Chips */}
-          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 overflow-x-auto no-scrollbar pb-0.5">
-            {(
-              [
-                { key: 'all', label: 'Tous', count: quickCounts.all },
-                { key: 'male', label: 'Hommes', count: quickCounts.male },
-                { key: 'female', label: 'Femmes', count: quickCounts.female },
-                {
-                  key: 'double_filiere',
-                  label: 'Double filière',
-                  count: quickCounts.double_filiere,
-                },
-                { key: 'no_cin', label: 'Sans CIN', count: quickCounts.no_cin },
-                { key: 'anomalies', label: 'À vérifier', count: quickCounts.anomalies },
-              ] as const
-            ).map((chip) => {
-              const active = quickFilter === chip.key;
-              return (
-                <button
-                  key={chip.key}
-                  type="button"
-                  onClick={() => {
-                    setQuickFilter(chip.key);
-                    setPage(1);
-                  }}
-                  className={`shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px] font-medium rounded-full border transition-colors inline-flex items-center gap-1.5 ${
-                    active
-                      ? chip.key === 'anomalies'
-                        ? 'bg-amber-600 text-white border-amber-600'
-                        : chip.key === 'double_filiere'
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-slate-900 text-white border-slate-900'
-                      : chip.key === 'double_filiere' && chip.count > 0
-                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  {chip.key === 'anomalies' && chip.count > 0 && !active && (
-                    <AlertTriangle className="w-3 h-3 text-amber-600" />
-                  )}
-                  {chip.key === 'double_filiere' && (
-                    <Layers
-                      className={`w-3 h-3 ${
-                        active ? 'text-white' : 'text-indigo-600'
-                      }`}
-                    />
-                  )}
-                  <span>{chip.label}</span>
-                  <span
-                    className={`font-mono tabular-nums text-[10px] ${
-                      active
-                        ? 'text-white/80'
-                        : chip.key === 'double_filiere' && chip.count > 0
-                          ? 'text-indigo-600'
-                          : 'text-slate-400'
-                    }`}
-                  >
-                    {chip.count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Certificats de scolarité & Cartes d'étudiant */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={filteredRows.length === 0}
-                onClick={() => handlePrintCertificates(filteredRows)}
-                title="Imprimer les certificats de scolarité de la liste affichée"
-                className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                Certificats ({filteredRows.length})
-              </button>
-              <button
-                type="button"
-                disabled={filteredRows.length === 0}
-                onClick={() => handlePrintCards(filteredRows)}
-                title={`Imprimer les cartes d'étudiant de la liste affichée (${cardPerSheetLabel})`}
-                className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <CreditCard className="w-3.5 h-3.5" />
-                Cartes ({Math.min(filteredRows.length, 200)})
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setShowCertOptions((s) => !s)}
-                className={`px-2.5 py-1.5 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 whitespace-nowrap ${
-                  showCertOptions || certSettings.issueDate
-                    ? 'bg-blue-50 text-blue-800 border-blue-200'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                <Settings2 className="w-3.5 h-3.5" />
-                Options
-              </button>
-              {onOpenTemplates && (
-                <button
-                  type="button"
-                  onClick={onOpenTemplates}
-                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <LayoutTemplate className="w-3.5 h-3.5 text-blue-600" />
-                  Modèles
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Options d'édition des certificats */}
-          {showCertOptions && (
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md flex flex-wrap items-end justify-between gap-3">
-              <div className="w-full sm:w-64">
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Date d&apos;édition affichée (vide = aujourd&apos;hui)
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="date"
-                    value={certSettings.issueDate}
-                    onChange={(e) =>
-                      updateCertSettings({ issueDate: e.target.value })
-                    }
-                    className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
-                  />
-                  {certSettings.issueDate && (
-                    <button
-                      type="button"
-                      onClick={() => updateCertSettings({ issueDate: '' })}
-                      className="px-2 py-1.5 text-[11px] font-medium text-slate-600 bg-white border border-slate-300 rounded hover:bg-slate-100"
-                    >
-                      Aujourd&apos;hui
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="text-[11px] text-slate-500 space-y-0.5">
-                <p>
-                  <span className="font-medium text-slate-700">Cartes :</span>{' '}
-                  {cardPerSheetLabel}.
-                </p>
-                <p>
-                  En-tête, texte, signataire, QR code et mise en page se règlent dans{' '}
-                  <span className="font-medium text-slate-700">
-                    Administration · Modèles
-                  </span>
-                  .
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Impression par tranches quand le lot filtré dépasse 150 certificats */}
-          {filteredRows.length > CERT_CHUNK_SIZE && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
-              <span className="text-slate-600">
-                Lot volumineux ({filteredRows.length} certificats) — impression par
-                tranches recommandée ({CERT_CHUNK_SIZE}/tranche) :
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {Array.from({ length: certChunkCount }, (_, i) => {
-                  const start = i * CERT_CHUNK_SIZE;
-                  const end = Math.min(filteredRows.length, start + CERT_CHUNK_SIZE);
+          {/* Filtres rapides, Certificats & Cartes en lot, Options/Modèles et Tranches (masqués sur téléphone et tablette) */}
+          {!isMobile && (
+            <>
+              {/* Quick Filter Chips */}
+              <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 overflow-x-auto no-scrollbar pb-0.5">
+                {(
+                  [
+                    { key: 'all', label: 'Tous', count: quickCounts.all },
+                    { key: 'male', label: 'Hommes', count: quickCounts.male },
+                    { key: 'female', label: 'Femmes', count: quickCounts.female },
+                    {
+                      key: 'double_filiere',
+                      label: 'Double filière',
+                      count: quickCounts.double_filiere,
+                    },
+                    { key: 'no_cin', label: 'Sans CIN', count: quickCounts.no_cin },
+                    { key: 'anomalies', label: 'À vérifier', count: quickCounts.anomalies },
+                  ] as const
+                ).map((chip) => {
+                  const active = quickFilter === chip.key;
                   return (
                     <button
-                      key={i}
+                      key={chip.key}
                       type="button"
-                      onClick={() =>
-                        handlePrintCertificates(filteredRows.slice(start, end))
-                      }
-                      className="px-2.5 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 rounded border border-slate-200 font-mono text-[11px]"
+                      onClick={() => {
+                        setQuickFilter(chip.key);
+                        setPage(1);
+                      }}
+                      className={`shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px] font-medium rounded-full border transition-colors inline-flex items-center gap-1.5 ${
+                        active
+                          ? chip.key === 'anomalies'
+                            ? 'bg-amber-600 text-white border-amber-600'
+                            : chip.key === 'double_filiere'
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-slate-900 text-white border-slate-900'
+                          : chip.key === 'double_filiere' && chip.count > 0
+                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
                     >
-                      Tranche {i + 1} ({start + 1}–{end})
+                      {chip.key === 'anomalies' && chip.count > 0 && !active && (
+                        <AlertTriangle className="w-3 h-3 text-amber-600" />
+                      )}
+                      {chip.key === 'double_filiere' && (
+                        <Layers
+                          className={`w-3 h-3 ${
+                            active ? 'text-white' : 'text-indigo-600'
+                          }`}
+                        />
+                      )}
+                      <span>{chip.label}</span>
+                      <span
+                        className={`font-mono tabular-nums text-[10px] ${
+                          active
+                            ? 'text-white/80'
+                            : chip.key === 'double_filiere' && chip.count > 0
+                              ? 'text-indigo-600'
+                              : 'text-slate-400'
+                        }`}
+                      >
+                        {chip.count}
+                      </span>
                     </button>
                   );
                 })}
               </div>
-            </div>
+
+              {/* Certificats de scolarité & Cartes d'étudiant */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={filteredRows.length === 0}
+                    onClick={() => handlePrintCertificates(filteredRows)}
+                    title="Imprimer les certificats de scolarité de la liste affichée"
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Certificats ({filteredRows.length})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={filteredRows.length === 0}
+                    onClick={() => handlePrintCards(filteredRows)}
+                    title={`Imprimer les cartes d'étudiant de la liste affichée (${cardPerSheetLabel})`}
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    Cartes ({Math.min(filteredRows.length, 200)})
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowCertOptions((s) => !s)}
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 whitespace-nowrap ${
+                      showCertOptions || certSettings.issueDate
+                        ? 'bg-blue-50 text-blue-800 border-blue-200'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Settings2 className="w-3.5 h-3.5" />
+                    Options
+                  </button>
+                  {onOpenTemplates && (
+                    <button
+                      type="button"
+                      onClick={onOpenTemplates}
+                      className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <LayoutTemplate className="w-3.5 h-3.5 text-blue-600" />
+                      Modèles
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Options d'édition des certificats */}
+              {showCertOptions && (
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md flex flex-wrap items-end justify-between gap-3">
+                  <div className="w-full sm:w-64">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Date d&apos;édition affichée (vide = aujourd&apos;hui)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="date"
+                        value={certSettings.issueDate}
+                        onChange={(e) =>
+                          updateCertSettings({ issueDate: e.target.value })
+                        }
+                        className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                      />
+                      {certSettings.issueDate && (
+                        <button
+                          type="button"
+                          onClick={() => updateCertSettings({ issueDate: '' })}
+                          className="px-2 py-1.5 text-[11px] font-medium text-slate-600 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                        >
+                          Aujourd&apos;hui
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-500 space-y-0.5">
+                    <p>
+                      <span className="font-medium text-slate-700">Cartes :</span>{' '}
+                      {cardPerSheetLabel}.
+                    </p>
+                    <p>
+                      En-tête, texte, signataire, QR code et mise en page se règlent dans{' '}
+                      <span className="font-medium text-slate-700">
+                        Administration · Modèles
+                      </span>
+                      .
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Impression par tranches quand le lot filtré dépasse 150 certificats */}
+              {filteredRows.length > CERT_CHUNK_SIZE && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+                  <span className="text-slate-600">
+                    Lot volumineux ({filteredRows.length} certificats) — impression par
+                    tranches recommandée ({CERT_CHUNK_SIZE}/tranche) :
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {Array.from({ length: certChunkCount }, (_, i) => {
+                      const start = i * CERT_CHUNK_SIZE;
+                      const end = Math.min(filteredRows.length, start + CERT_CHUNK_SIZE);
+                      return (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() =>
+                            handlePrintCertificates(filteredRows.slice(start, end))
+                          }
+                          className="px-2.5 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 rounded border border-slate-200 font-mono text-[11px]"
+                        >
+                          Tranche {i + 1} ({start + 1}–{end})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -1079,23 +1090,27 @@ export function AccueilView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handlePrintCertificates(selectedRows)}
-                className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                Imprimer certificats ({selectedRows.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePrintCards(selectedRows)}
-                title="Imprimer les cartes étudiantes (plusieurs cartes par feuille A4, recto / verso)"
-                className="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 inline-flex items-center gap-1.5"
-              >
-                <CreditCard className="w-3.5 h-3.5" />
-                Cartes ({Math.min(selectedRows.length, 200)})
-              </button>
+              {!isMobile && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handlePrintCertificates(selectedRows)}
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Imprimer certificats ({selectedRows.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePrintCards(selectedRows)}
+                    title="Imprimer les cartes étudiantes (plusieurs cartes par feuille A4, recto / verso)"
+                    className="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 inline-flex items-center gap-1.5"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    Cartes ({Math.min(selectedRows.length, 200)})
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => setBatchReinscribeOpen(true)}
@@ -1104,32 +1119,34 @@ export function AccueilView({
                 <RefreshCw className="w-3.5 h-3.5" />
                 Réinscrire en lot
               </button>
-              <button
-                type="button"
-                onClick={() => setPendingExcelExportRows(selectedRows)}
-                className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Exporter sélection
-              </button>
               {!isMobile && (
-                <button
-                  type="button"
-                  onClick={() => setBulkDeleteOpen(true)}
-                  className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 inline-flex items-center gap-1.5"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Supprimer
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPendingExcelExportRows(selectedRows)}
+                    className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Exporter sélection
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBulkDeleteOpen(true)}
+                    className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 inline-flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Supprimer
+                  </button>
+                </>
               )}
             </div>
           </div>
         )}
 
-        {/* Data Grid (TABLE_Etudiant) — cartes fluides sur téléphone, tableau complet sur tablette/desktop */}
+        {/* Data Grid (TABLE_Etudiant) — cartes fluides sur téléphone & tablette, tableau complet sur desktop */}
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          {/* Mobile List Header (select page + sort) */}
-          <div className="md:hidden px-3 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
+          {/* Mobile & Tablet List Header (select page + sort) */}
+          <div className="lg:hidden px-3 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
             <label className="inline-flex items-center gap-2 font-medium text-slate-700 cursor-pointer shrink-0">
               <input
                 type="checkbox"
@@ -1165,8 +1182,8 @@ export function AccueilView({
             </div>
           </div>
 
-          {/* Mobile Card View (< md) */}
-          <div className="md:hidden divide-y divide-slate-200">
+          {/* Mobile & Tablet Card View (< lg) */}
+          <div className="lg:hidden divide-y divide-slate-200">
             {paginatedRows.length === 0 ? (
               <div className="px-4 py-10 text-center text-slate-500">
                 {allEnriched.every((r) => r.annee !== effectiveAnnee) ? (
@@ -1368,8 +1385,8 @@ export function AccueilView({
             )}
           </div>
 
-          {/* Desktop Table View (>= md) */}
-          <div className="hidden md:block overflow-x-auto">
+          {/* Desktop Table View (>= lg) */}
+          <div className="hidden lg:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-600">

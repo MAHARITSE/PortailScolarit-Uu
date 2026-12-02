@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAssetUrl } from '../services/assetUrl';
 import {
   ArrowDown,
@@ -44,6 +44,7 @@ import {
   syncHeaderLegacyFields,
   updateTemplateCardTitleLines,
 } from '../services/database';
+import type { DocumentZoneTarget } from './CertificateDocument';
 import {
   CardHeaderStyle,
   CardPhotoPosition,
@@ -58,6 +59,7 @@ import {
   EnrichedInscription,
   HeaderLayoutMode,
   HorizontalAlign,
+  PageElementSelection,
   QrContentMode,
   QrPosition,
   QrSize,
@@ -193,22 +195,103 @@ function SectionOrderManager({
   );
 }
 
-export type InspectorTab =
-  | 'structure'
-  | 'contenu'
-  | 'style'
-  | 'signature';
+type CertificateEditorSectionId =
+  | 'header'
+  | 'titleRef'
+  | 'body'
+  | 'signature'
+  | 'qr'
+  | 'footer'
+  | 'order'
+  | 'themes'
+  | 'colors'
+  | 'typography'
+  | 'print';
 
-export const INSPECTOR_TABS: {
-  key: InspectorTab;
-  label: string;
-  icon: typeof Layers;
-}[] = [
-  { key: 'structure', label: 'Structure', icon: Layers },
-  { key: 'contenu', label: 'Contenu', icon: PenLine },
-  { key: 'style', label: 'Style', icon: Palette },
-  { key: 'signature', label: 'Signature & QR', icon: QrCode },
-];
+const CERT_ZONE_TO_SECTION: Partial<
+  Record<DocumentZoneTarget, CertificateEditorSectionId>
+> = {
+  header: 'header',
+  reference: 'titleRef',
+  title: 'titleRef',
+  legalMention: 'titleRef',
+  body: 'body',
+  signature: 'signature',
+  qr: 'qr',
+  footer: 'footer',
+};
+
+type CardEditorSectionId =
+  | 'frontData'
+  | 'frontHeader'
+  | 'frontFooter'
+  | 'backData'
+  | 'backTexts'
+  | 'backSignature'
+  | 'backQr'
+  | 'cardThemes'
+  | 'cardPrint';
+
+function resolveCardSectionFromClick(
+  pageSelection: PageElementSelection | null | undefined,
+  activeZone: DocumentZoneTarget | null | undefined,
+  cardSide: 'front' | 'back'
+): CardEditorSectionId | null {
+  if (pageSelection?.kind === 'cardTitleLine') {
+    return pageSelection.side === 'back' ? 'backTexts' : 'frontHeader';
+  }
+  if (pageSelection?.kind === 'cardExtraLine') {
+    return pageSelection.side === 'back' ? 'backData' : 'frontData';
+  }
+  if (pageSelection?.kind === 'cardZone') {
+    switch (pageSelection.zone) {
+      case 'headerYear':
+      case 'photo':
+        return 'frontHeader';
+      case 'studentName':
+        return 'frontData';
+      case 'footer':
+        return 'frontFooter';
+      case 'backId':
+      case 'backNote':
+      case 'legalMention':
+        return 'backTexts';
+      case 'validity':
+        return cardSide === 'back' ? 'backTexts' : 'frontFooter';
+      case 'signature':
+        return cardSide === 'back' ? 'backSignature' : 'frontFooter';
+      case 'qr':
+        return cardSide === 'back' ? 'backQr' : 'frontFooter';
+      default:
+        return cardSide === 'back' ? 'backData' : 'frontData';
+    }
+  }
+  if (activeZone === 'header' || activeZone === 'cardPhoto') {
+    return 'frontHeader';
+  }
+  if (activeZone === 'qr') {
+    return cardSide === 'back' ? 'backQr' : 'frontFooter';
+  }
+  if (activeZone === 'cardBack') {
+    return 'backData';
+  }
+  if (activeZone === 'cardFront') {
+    return 'frontData';
+  }
+  return null;
+}
+
+const ORDER_KEY_TO_TARGET: Record<
+  CertificateSectionKey,
+  { sectionId: CertificateEditorSectionId; zone: DocumentZoneTarget }
+> = {
+  reference: { sectionId: 'titleRef', zone: 'reference' },
+  title: { sectionId: 'titleRef', zone: 'title' },
+  body: { sectionId: 'body', zone: 'body' },
+  signatureQr: { sectionId: 'signature', zone: 'signature' },
+  footer: { sectionId: 'footer', zone: 'footer' },
+  legalMention: { sectionId: 'titleRef', zone: 'legalMention' },
+};
 
 export const inputClass =
   'w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500';
@@ -219,26 +302,61 @@ export function EditorSection({
   icon,
   children,
   defaultOpen = true,
+  open: controlledOpen,
+  onToggle,
+  highlighted = false,
+  sectionRef,
 }: {
   title: string;
   description?: string;
   icon?: React.ReactNode;
   children: React.ReactNode;
   defaultOpen?: boolean;
+  open?: boolean;
+  onToggle?: () => void;
+  highlighted?: boolean;
+  sectionRef?: (el: HTMLElement | null) => void;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+
+  const handleToggle = () => {
+    if (isControlled) {
+      onToggle?.();
+    } else {
+      setInternalOpen((v) => !v);
+    }
+  };
+
   return (
-    <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+    <section
+      ref={sectionRef}
+      className={`bg-white border rounded-lg overflow-hidden transition-all scroll-mt-2 ${
+        highlighted
+          ? 'border-blue-400 ring-2 ring-blue-500/15 shadow-xs'
+          : 'border-slate-200'
+      }`}
+    >
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="w-full px-4 py-2.5 flex items-center gap-2 text-left hover:bg-slate-50"
+        onClick={handleToggle}
+        className={`w-full px-4 py-2.5 flex items-center gap-2 text-left transition-colors ${
+          highlighted ? 'bg-blue-50/50 hover:bg-blue-50/80' : 'hover:bg-slate-50'
+        }`}
         aria-expanded={open}
       >
         {icon && <span className="text-blue-600 shrink-0">{icon}</span>}
         <span className="flex-1 min-w-0">
-          <span className="block text-xs font-semibold text-slate-800">
-            {title}
+          <span className="flex items-center gap-1.5">
+            <span className="text-xs font-semibold text-slate-800 truncate">
+              {title}
+            </span>
+            {highlighted && (
+              <span className="px-1.5 py-0.5 text-[9.5px] font-semibold rounded bg-blue-100 text-blue-700 shrink-0">
+                Actif
+              </span>
+            )}
           </span>
           {description && (
             <span className="block text-[11px] text-slate-500 mt-0.5">
@@ -744,8 +862,6 @@ function CardFieldListEditor({
 
 interface TemplateInspectorProps {
   kind: DocumentKind;
-  tab: InspectorTab;
-  onChangeTab: (tab: InspectorTab) => void;
   template: DocumentTemplate;
   sample: EnrichedInscription;
   patchSection: <K extends keyof DocumentTemplate>(
@@ -755,24 +871,143 @@ interface TemplateInspectorProps {
   replaceTemplate: (next: DocumentTemplate) => void;
   cardSide?: 'front' | 'back';
   onChangeCardSide?: (side: 'front' | 'back') => void;
+  activeZone?: DocumentZoneTarget | null;
+  pageSelection?: PageElementSelection | null;
+  zoneFocusTick?: number;
+  onSelectZone?: (zone: DocumentZoneTarget) => void;
 }
 
 export function CertificateTemplateEditor({
   kind,
-  tab,
-  onChangeTab,
   template,
   sample,
   patchSection,
   replaceTemplate,
   cardSide = 'front',
   onChangeCardSide,
+  activeZone = null,
+  pageSelection = null,
+  zoneFocusTick = 0,
+  onSelectZone,
 }: TemplateInspectorProps) {
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const signatureInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const secondaryLogoInputRef = useRef<HTMLInputElement | null>(null);
+  const certSectionRefs = useRef<
+    Partial<Record<CertificateEditorSectionId, HTMLElement | null>>
+  >({});
+  const cardSectionRefs = useRef<
+    Partial<Record<CardEditorSectionId, HTMLElement | null>>
+  >({});
   const [fieldError, setFieldError] = useState('');
+  const [openCertSections, setOpenCertSections] = useState<
+    Partial<Record<CertificateEditorSectionId, boolean>>
+  >(() => {
+    const initialSection =
+      (activeZone && CERT_ZONE_TO_SECTION[activeZone]) || 'header';
+    return { [initialSection]: true };
+  });
+  const [openCardSections, setOpenCardSections] = useState<
+    Partial<Record<CardEditorSectionId, boolean>>
+  >({
+    frontData: true,
+    backData: true,
+  });
+
+  const focusCertSection = (
+    id: CertificateEditorSectionId,
+    shouldScroll = true
+  ) => {
+    setOpenCertSections({ [id]: true });
+    if (!shouldScroll) return;
+    requestAnimationFrame(() => {
+      certSectionRefs.current[id]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    });
+  };
+
+  const toggleCertSection = (id: CertificateEditorSectionId) => {
+    setOpenCertSections((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const focusCardSection = (id: CardEditorSectionId, shouldScroll = true) => {
+    setOpenCardSections({ [id]: true });
+    if (!shouldScroll) return;
+    requestAnimationFrame(() => {
+      cardSectionRefs.current[id]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    });
+  };
+
+  const toggleCardSection = (id: CardEditorSectionId) => {
+    setOpenCardSections((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  useEffect(() => {
+    if (kind !== 'certificat' || zoneFocusTick === 0 || !activeZone) return;
+    const targetSection = CERT_ZONE_TO_SECTION[activeZone];
+    if (!targetSection) return;
+    focusCertSection(targetSection, true);
+  }, [kind, activeZone, zoneFocusTick]);
+
+  useEffect(() => {
+    if (kind !== 'carte' || zoneFocusTick === 0) return;
+    const targetSection = resolveCardSectionFromClick(
+      pageSelection,
+      activeZone,
+      cardSide
+    );
+    if (!targetSection) return;
+    focusCardSection(targetSection, true);
+  }, [kind, cardSide, activeZone, pageSelection, zoneFocusTick]);
+
+  useEffect(() => {
+    if (kind !== 'carte') return;
+    setOpenCardSections((prev) => {
+      const sideKeys: CardEditorSectionId[] =
+        cardSide === 'front'
+          ? ['frontData', 'frontHeader', 'frontFooter']
+          : ['backData', 'backTexts', 'backSignature', 'backQr'];
+      if (sideKeys.some((k) => prev[k])) return prev;
+      return {
+        ...prev,
+        [cardSide === 'front' ? 'frontData' : 'backData']: true,
+      };
+    });
+  }, [kind, cardSide]);
+
+  const highlightedCertSection: CertificateEditorSectionId | null =
+    kind === 'certificat' && activeZone
+      ? (CERT_ZONE_TO_SECTION[activeZone] ?? null)
+      : null;
+
+  const highlightedCardSection: CardEditorSectionId | null =
+    kind === 'carte'
+      ? resolveCardSectionFromClick(pageSelection, activeZone, cardSide)
+      : null;
+
+  const certSectionProps = (id: CertificateEditorSectionId) => ({
+    open: Boolean(openCertSections[id]),
+    onToggle: () => toggleCertSection(id),
+    highlighted: highlightedCertSection === id,
+    sectionRef: (el: HTMLElement | null) => {
+      certSectionRefs.current[id] = el;
+    },
+  });
+
+  const cardSectionProps = (id: CardEditorSectionId) => ({
+    open: Boolean(openCardSections[id]),
+    onToggle: () => toggleCardSection(id),
+    highlighted: highlightedCardSection === id,
+    sectionRef: (el: HTMLElement | null) => {
+      cardSectionRefs.current[id] = el;
+    },
+  });
 
   const layout =
     template.layout ?? DEFAULT_DOCUMENT_TEMPLATES[kind].layout;
@@ -860,7 +1095,7 @@ export function CertificateTemplateEditor({
                 title="Données affichées au recto"
                 description="Choisissez les champs, leur ordre (ligne.colonne) et leur typographie"
                 icon={<Layers className="w-4 h-4" />}
-                defaultOpen
+                {...cardSectionProps('frontData')}
               >
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pb-2 border-b border-slate-100">
                   <Field label="Police des données">
@@ -955,7 +1190,7 @@ export function CertificateTemplateEditor({
                 title="En-tête, logo & photo (Recto)"
                 description="Bandeau supérieur, établissement et photo d'identité"
                 icon={<ImageIcon className="w-4 h-4" />}
-                defaultOpen
+                {...cardSectionProps('frontHeader')}
               >
                 <div className="grid grid-cols-2 gap-2">
                   <Switch
@@ -1195,7 +1430,7 @@ export function CertificateTemplateEditor({
                 title="Pied de carte, validité & filigrane (Recto)"
                 description="Pied de page du recto, durée de validité et QR recto"
                 icon={<Type className="w-4 h-4" />}
-                defaultOpen={false}
+                {...cardSectionProps('frontFooter')}
               >
                 <Switch
                   label="Afficher le pied de carte recto"
@@ -1310,7 +1545,7 @@ export function CertificateTemplateEditor({
                 title="Données affichées au verso"
                 description="Choisissez les champs du verso, leur ordre (ligne.colonne) et la filiation"
                 icon={<Layers className="w-4 h-4" />}
-                defaultOpen
+                {...cardSectionProps('backData')}
               >
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pb-2 border-b border-slate-100">
                   <Field label="Police du verso">
@@ -1417,7 +1652,7 @@ export function CertificateTemplateEditor({
                 title="Textes, validité & mentions (Verso)"
                 description="En-tête du verso, consignes et mention légale"
                 icon={<Type className="w-4 h-4" />}
-                defaultOpen
+                {...cardSectionProps('backTexts')}
               >
                 <Field label="Titre du verso">
                   <input
@@ -1520,7 +1755,7 @@ export function CertificateTemplateEditor({
                 title="Signature & cachet (Verso)"
                 description="Utilise automatiquement le Chef de la Scolarité et sa signature depuis Tables de saisie → Années"
                 icon={<Users className="w-4 h-4" />}
-                defaultOpen={false}
+                {...cardSectionProps('backSignature')}
               >
                 <Switch
                   label="Afficher le bloc signature"
@@ -1654,7 +1889,7 @@ export function CertificateTemplateEditor({
                 title="QR code de vérification (Verso)"
                 description="Placement, taille et contenu encodé dans le QR code"
                 icon={<QrCode className="w-4 h-4" />}
-                defaultOpen={false}
+                {...cardSectionProps('backQr')}
               >
                 <div className="grid grid-cols-2 gap-2">
                   <Switch
@@ -1739,7 +1974,7 @@ export function CertificateTemplateEditor({
             title="Thèmes, couleurs & bordures (Recto / Verso)"
             description="Style global appliqué à toute la carte"
             icon={<Palette className="w-4 h-4" />}
-            defaultOpen={false}
+            {...cardSectionProps('cardThemes')}
           >
             <div className="grid grid-cols-1 gap-2">
               {presets.map((preset) => (
@@ -1864,7 +2099,7 @@ export function CertificateTemplateEditor({
             title="Impression & planches A4"
             description="Mode recto/verso, nombre de cartes par feuille et marges"
             icon={<Printer className="w-4 h-4" />}
-            defaultOpen={false}
+            {...cardSectionProps('cardPrint')}
           >
             <div className="grid grid-cols-2 gap-2">
               <Field label="Mode d’impression">
@@ -1944,70 +2179,13 @@ export function CertificateTemplateEditor({
           </EditorSection>
         </div>
       ) : (
-        <>
-          {/* Onglets de l'inspecteur (Certificat de scolarité) */}
-          <div
-            role="tablist"
-            aria-label="Sections du modèle"
-            className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200 overflow-x-auto no-scrollbar"
+        <div className="space-y-3">
+          <EditorSection
+            title="En-tête institutionnel & logos"
+            description="Disposition et logos (cliquez sur la page pour éditer les lignes)"
+            icon={<ImageIcon className="w-4 h-4" />}
+            {...certSectionProps('header')}
           >
-            {INSPECTOR_TABS.map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => onChangeTab(item.key)}
-                  className={`min-w-0 px-1 sm:px-1.5 py-2 rounded-md text-[10px] sm:text-[11px] font-medium flex flex-col items-center gap-1 transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-white text-blue-700 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate max-w-full">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* ONGLET 1 · STRUCTURE */}
-          {tab === 'structure' && (
-            <div className="space-y-3">
-              <EditorSection
-                title="Ordre & visibilité des zones"
-                description="Réordonnez les blocs du document ou masquez-les en un clic"
-                icon={<Layers className="w-4 h-4" />}
-              >
-                <SectionOrderManager
-                  template={template}
-                  patchSection={patchSection}
-                  onFocusZone={(sec) => {
-                    if (sec === 'title' || sec === 'body' || sec === 'reference') {
-                      onChangeTab('contenu');
-                    } else if (sec === 'signatureQr') {
-                      onChangeTab('signature');
-                    }
-                  }}
-                />
-                <div className="pt-2 border-t border-slate-100">
-                  <Switch
-                    label="Afficher l’en-tête & les logos"
-                    checked={template.blocks.header}
-                    onChange={(v) => patchSection('blocks', { header: v })}
-                  />
-                </div>
-              </EditorSection>
-
-              <EditorSection
-                title="En-tête institutionnel & logos"
-                description="Disposition et logos (cliquez sur la page pour éditer les lignes)"
-                icon={<ImageIcon className="w-4 h-4" />}
-                defaultOpen
-              >
                 <div className="grid grid-cols-2 gap-2">
                   <Field label="Disposition de l’en-tête">
                     <select
@@ -2273,58 +2451,170 @@ export function CertificateTemplateEditor({
                 </div>
               </EditorSection>
 
-              <EditorSection
-                title="Pied de page"
-                description="Coordonnées et note affichées en bas (et sous l’en-tête)"
-                defaultOpen={false}
-              >
-                <Switch
-                  label="Afficher le pied de page"
-                  checked={template.footer.showFooter}
-                  onChange={(v) => patchSection('footer', { showFooter: v })}
+          <EditorSection
+            title="Titre, référence & mentions"
+            description="Personnalisez les titres et le format de référence officielle"
+            icon={<Type className="w-4 h-4" />}
+            {...certSectionProps('titleRef')}
+          >
+            <div
+              className={`space-y-2.5 rounded-md transition-colors ${
+                activeZone === 'title'
+                  ? 'p-2 -mx-2 bg-blue-50/60 ring-1 ring-blue-300'
+                  : ''
+              }`}
+            >
+              <Field label="Titre du document">
+                <input
+                  type="text"
+                  value={template.texts.title}
+                  onChange={(e) =>
+                    patchSection('texts', { title: e.target.value })
+                  }
+                  className={inputClass}
                 />
-                <Field label="Adresse">
-                  <input
-                    type="text"
-                    value={template.footer.address}
-                    onChange={(e) =>
-                      patchSection('footer', { address: e.target.value })
-                    }
+              </Field>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Alignement du titre">
+                  <select
+                    value={layout.titleAlign}
+                    onChange={(e) => {
+                      const align = e.target.value as HorizontalAlign;
+                      patchSection('layout', {
+                        titleAlign: align,
+                        elementStyles: {
+                          ...(layout.elementStyles ?? {}),
+                          title: {
+                            ...(layout.elementStyles?.title ?? {}),
+                            align,
+                          },
+                        },
+                      });
+                    }}
                     className={inputClass}
+                  >
+                    <option value="center">Centré</option>
+                    <option value="left">Gauche</option>
+                    <option value="right">Droite</option>
+                  </select>
+                </Field>
+                <Field label={`Taille titre (${layout.titleSizeEm.toFixed(2)} em)`}>
+                  <input
+                    type="range"
+                    min={1.1}
+                    max={2.4}
+                    step={0.05}
+                    value={layout.titleSizeEm}
+                    onChange={(e) =>
+                      patchSection('layout', {
+                        titleSizeEm: Number(e.target.value),
+                        elementStyles: {
+                          ...(layout.elementStyles ?? {}),
+                          title: {
+                            ...(layout.elementStyles?.title ?? {}),
+                            fontSize: 0,
+                          },
+                        },
+                      })
+                    }
+                    className="w-full accent-blue-600 mt-1.5"
                   />
                 </Field>
-                <Field label="Contacts (téléphone, e-mail, site)">
-                  <input
-                    type="text"
-                    value={template.footer.contacts}
-                    onChange={(e) =>
-                      patchSection('footer', { contacts: e.target.value })
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-                <Field label="Note de bas de page">
-                  <input
-                    type="text"
-                    value={template.footer.note}
-                    onChange={(e) =>
-                      patchSection('footer', { note: e.target.value })
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-              </EditorSection>
+              </div>
+              <div className="grid grid-cols-2 gap-x-3">
+                <Switch
+                  label="Souligner le titre"
+                  checked={layout.titleUnderline}
+                  onChange={(v) =>
+                    patchSection('layout', {
+                      titleUnderline: v,
+                      elementStyles: {
+                        ...(layout.elementStyles ?? {}),
+                        title: {
+                          ...(layout.elementStyles?.title ?? {}),
+                          underline: v,
+                        },
+                      },
+                    })
+                  }
+                />
+                <Switch
+                  label="Titre en majuscules"
+                  checked={layout.titleUppercase}
+                  onChange={(v) =>
+                    patchSection('layout', {
+                      titleUppercase: v,
+                      elementStyles: {
+                        ...(layout.elementStyles ?? {}),
+                        title: {
+                          ...(layout.elementStyles?.title ?? {}),
+                          uppercase: v,
+                        },
+                      },
+                    })
+                  }
+                />
+              </div>
             </div>
-          )}
-
-          {/* ONGLET 2 · CONTENU */}
-          {tab === 'contenu' && (
-            <div className="space-y-3">
-              <EditorSection
-                title="Rédaction du corps"
-                description="Texte du certificat avec variables dynamiques {{...}}"
-                icon={<PenLine className="w-4 h-4" />}
+            <div
+              className={`space-y-2.5 rounded-md transition-colors ${
+                activeZone === 'reference'
+                  ? 'p-2 -mx-2 bg-blue-50/60 ring-1 ring-blue-300'
+                  : ''
+              }`}
+            >
+              <Field
+                label="Gabarit de référence"
+                hint="Variables : {{reference}}, {{matricule}}, {{annee}}"
               >
+                <input
+                  type="text"
+                  value={layout.referenceTemplate}
+                  onChange={(e) =>
+                    patchSection('layout', {
+                      referenceTemplate: e.target.value,
+                    })
+                  }
+                  className={`${inputClass} font-mono`}
+                />
+              </Field>
+              <Field label="Libellé du matricule">
+                <input
+                  type="text"
+                  value={layout.matriculeLabel}
+                  onChange={(e) =>
+                    patchSection('layout', { matriculeLabel: e.target.value })
+                  }
+                  className={inputClass}
+                />
+              </Field>
+            </div>
+            <div
+              className={`rounded-md transition-colors ${
+                activeZone === 'legalMention'
+                  ? 'p-2 -mx-2 bg-blue-50/60 ring-1 ring-blue-300'
+                  : ''
+              }`}
+            >
+              <Field label="Mention légale">
+                <textarea
+                  rows={2}
+                  value={template.texts.legalMention}
+                  onChange={(e) =>
+                    patchSection('texts', { legalMention: e.target.value })
+                  }
+                  className={inputClass}
+                />
+              </Field>
+            </div>
+          </EditorSection>
+
+          <EditorSection
+            title="Rédaction du corps"
+            description="Texte du certificat avec variables dynamiques {{...}}"
+            icon={<PenLine className="w-4 h-4" />}
+            {...certSectionProps('body')}
+          >
                 <div className="flex flex-wrap gap-1.5">
                   {variables.map((v) => (
                     <button
@@ -2372,332 +2662,12 @@ export function CertificateTemplateEditor({
                 </div>
               </EditorSection>
 
-              <EditorSection
-                title="Titre, référence & mentions"
-                description="Personnalisez les titres et le format de référence officielle"
-                icon={<Type className="w-4 h-4" />}
-              >
-                <Field label="Titre du document">
-                  <input
-                    type="text"
-                    value={template.texts.title}
-                    onChange={(e) =>
-                      patchSection('texts', { title: e.target.value })
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-                <div className="grid grid-cols-2 gap-2">
-                  <Field label="Alignement du titre">
-                    <select
-                      value={layout.titleAlign}
-                      onChange={(e) => {
-                        const align = e.target.value as HorizontalAlign;
-                        patchSection('layout', {
-                          titleAlign: align,
-                          elementStyles: {
-                            ...(layout.elementStyles ?? {}),
-                            title: {
-                              ...(layout.elementStyles?.title ?? {}),
-                              align,
-                            },
-                          },
-                        });
-                      }}
-                      className={inputClass}
-                    >
-                      <option value="center">Centré</option>
-                      <option value="left">Gauche</option>
-                      <option value="right">Droite</option>
-                    </select>
-                  </Field>
-                  <Field label={`Taille titre (${layout.titleSizeEm.toFixed(2)} em)`}>
-                    <input
-                      type="range"
-                      min={1.1}
-                      max={2.4}
-                      step={0.05}
-                      value={layout.titleSizeEm}
-                      onChange={(e) =>
-                        patchSection('layout', {
-                          titleSizeEm: Number(e.target.value),
-                          elementStyles: {
-                            ...(layout.elementStyles ?? {}),
-                            title: {
-                              ...(layout.elementStyles?.title ?? {}),
-                              fontSize: 0,
-                            },
-                          },
-                        })
-                      }
-                      className="w-full accent-blue-600 mt-1.5"
-                    />
-                  </Field>
-                </div>
-                <div className="grid grid-cols-2 gap-x-3">
-                  <Switch
-                    label="Souligner le titre"
-                    checked={layout.titleUnderline}
-                    onChange={(v) =>
-                      patchSection('layout', {
-                        titleUnderline: v,
-                        elementStyles: {
-                          ...(layout.elementStyles ?? {}),
-                          title: {
-                            ...(layout.elementStyles?.title ?? {}),
-                            underline: v,
-                          },
-                        },
-                      })
-                    }
-                  />
-                  <Switch
-                    label="Titre en majuscules"
-                    checked={layout.titleUppercase}
-                    onChange={(v) =>
-                      patchSection('layout', {
-                        titleUppercase: v,
-                        elementStyles: {
-                          ...(layout.elementStyles ?? {}),
-                          title: {
-                            ...(layout.elementStyles?.title ?? {}),
-                            uppercase: v,
-                          },
-                        },
-                      })
-                    }
-                  />
-                </div>
-                <Field
-                  label="Gabarit de référence"
-                  hint="Variables : {{reference}}, {{matricule}}, {{annee}}"
-                >
-                  <input
-                    type="text"
-                    value={layout.referenceTemplate}
-                    onChange={(e) =>
-                      patchSection('layout', {
-                        referenceTemplate: e.target.value,
-                      })
-                    }
-                    className={`${inputClass} font-mono`}
-                  />
-                </Field>
-                <Field label="Libellé du matricule">
-                  <input
-                    type="text"
-                    value={layout.matriculeLabel}
-                    onChange={(e) =>
-                      patchSection('layout', { matriculeLabel: e.target.value })
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-                <Field label="Mention légale">
-                  <textarea
-                    rows={2}
-                    value={template.texts.legalMention}
-                    onChange={(e) =>
-                      patchSection('texts', { legalMention: e.target.value })
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-              </EditorSection>
-            </div>
-          )}
-
-          {/* ONGLET 3 · STYLE */}
-          {tab === 'style' && (
-            <div className="space-y-3">
-              <EditorSection
-                title="Thèmes rapides"
-                description="Appliquez un style prédéfini puis ajustez-le librement"
-                icon={<Palette className="w-4 h-4" />}
-              >
-                <div className="grid grid-cols-1 gap-2">
-                  {presets.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        const next = mergeDocumentTemplate(kind, {
-                          ...template,
-                          ...preset.patch,
-                          header: template.header,
-                          signature: template.signature,
-                          footer: template.footer,
-                          fields: template.fields,
-                          rows: template.rows,
-                        });
-                        replaceTemplate(next);
-                      }}
-                      className="w-full text-left px-3 py-2 border border-slate-200 rounded-md hover:border-blue-400 hover:bg-blue-50/40 transition-colors flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-800">
-                          {preset.name}
-                        </p>
-                        <p className="text-[11px] text-slate-500 truncate">
-                          {preset.description}
-                        </p>
-                      </div>
-                      <span
-                        className="w-5 h-5 rounded-full border border-slate-200 shrink-0"
-                        style={{
-                          backgroundColor:
-                            preset.patch.card?.headerColor ||
-                            preset.patch.appearance?.accentColor ||
-                            '#0f172a',
-                        }}
-                      />
-                    </button>
-                  ))}
-                </div>
-              </EditorSection>
-
-              <EditorSection title="Couleurs & surface">
-                <div className="grid grid-cols-2 gap-2">
-                  <ColorField
-                    label="Couleur d’accent"
-                    value={template.appearance.accentColor}
-                    onChange={(v) =>
-                      patchSection('appearance', { accentColor: v })
-                    }
-                  />
-                  <ColorField
-                    label="Couleur du texte"
-                    value={template.appearance.textColor}
-                    onChange={(v) => patchSection('appearance', { textColor: v })}
-                  />
-                  <ColorField
-                    label="Fond du document"
-                    value={layout.backgroundColor || '#ffffff'}
-                    onChange={(v) =>
-                      patchSection('layout', { backgroundColor: v })
-                    }
-                  />
-                  <ColorField
-                    label="Trait d’en-tête"
-                    value={
-                      layout.headerDividerColor ||
-                      template.appearance.accentColor
-                    }
-                    onChange={(v) =>
-                      patchSection('layout', { headerDividerColor: v })
-                    }
-                  />
-                </div>
-              </EditorSection>
-
-              <EditorSection title="Marges & typographie">
-                <Field label="Police globale">
-                  <select
-                    value={template.appearance.fontFamily}
-                    onChange={(e) =>
-                      patchSection('appearance', {
-                        fontFamily: e.target.value as DocumentFontFamily,
-                      })
-                    }
-                    className={inputClass}
-                  >
-                    <option value="sans">Sans serif</option>
-                    <option value="display">Titres (display)</option>
-                    <option value="mono">Monospace</option>
-                  </select>
-                </Field>
-
-                <label className="block">
-                  <span className="block text-[11px] font-medium text-slate-600 mb-1">
-                    Taille de base ({template.appearance.fontSize} px)
-                  </span>
-                  <input
-                    type="range"
-                    min={10}
-                    max={18}
-                    value={template.appearance.fontSize}
-                    onChange={(e) =>
-                      patchSection('appearance', {
-                        fontSize: Number(e.target.value),
-                      })
-                    }
-                    className="w-full accent-blue-600"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="block text-[11px] font-medium text-slate-600 mb-1">
-                    Marge interne ({layout.pagePaddingPx} px)
-                  </span>
-                  <input
-                    type="range"
-                    min={16}
-                    max={64}
-                    step={2}
-                    value={layout.pagePaddingPx}
-                    onChange={(e) =>
-                      patchSection('layout', {
-                        pagePaddingPx: Number(e.target.value),
-                      })
-                    }
-                    className="w-full accent-blue-600"
-                  />
-                </label>
-
-                <div className="pt-2 border-t border-slate-100 space-y-2">
-                  <Switch
-                    label="Afficher le filigrane"
-                    checked={template.blocks.watermark}
-                    onChange={(v) => patchSection('blocks', { watermark: v })}
-                  />
-                  {template.blocks.watermark && (
-                    <>
-                      <Field label="Texte du filigrane">
-                        <input
-                          type="text"
-                          value={template.appearance.watermarkText}
-                          onChange={(e) =>
-                            patchSection('appearance', {
-                              watermarkText: e.target.value,
-                            })
-                          }
-                          className={inputClass}
-                        />
-                      </Field>
-                      <label className="block">
-                        <span className="block text-[11px] font-medium text-slate-600 mb-1">
-                          Opacité ({Math.round(template.appearance.watermarkOpacity * 100)} %)
-                        </span>
-                        <input
-                          type="range"
-                          min={2}
-                          max={30}
-                          value={Math.round(
-                            template.appearance.watermarkOpacity * 100
-                          )}
-                          onChange={(e) =>
-                            patchSection('appearance', {
-                              watermarkOpacity: Number(e.target.value) / 100,
-                            })
-                          }
-                          className="w-full accent-blue-600"
-                        />
-                      </label>
-                    </>
-                  )}
-                </div>
-              </EditorSection>
-            </div>
-          )}
-
-          {/* ONGLET 4 · SIGNATURE, QR & IMPRESSION */}
-          {tab === 'signature' && (
-            <div className="space-y-3">
-              <EditorSection
-                title="Signature & cachet"
-                description="Lieu, date, signataire et image de cachet"
-                icon={<Users className="w-4 h-4" />}
-              >
+          <EditorSection
+            title="Signature & cachet"
+            description="Lieu, date, signataire et image de cachet"
+            icon={<Users className="w-4 h-4" />}
+            {...certSectionProps('signature')}
+          >
                 <div className="grid grid-cols-2 gap-2">
                   <Field label="Lieu">
                     <input
@@ -2879,11 +2849,12 @@ export function CertificateTemplateEditor({
                 )}
               </EditorSection>
 
-              <EditorSection
-                title="QR code de vérification"
-                description="Contenu encodé, position et taille"
-                icon={<QrCode className="w-4 h-4" />}
-              >
+          <EditorSection
+            title="QR code de vérification"
+            description="Contenu encodé, position et taille"
+            icon={<QrCode className="w-4 h-4" />}
+            {...certSectionProps('qr')}
+          >
                 <Switch
                   label="Activer le QR code"
                   checked={template.qr.enabled}
@@ -2983,11 +2954,265 @@ export function CertificateTemplateEditor({
                 </div>
               </EditorSection>
 
-              <EditorSection
-                title="Impression & format"
-                icon={<Printer className="w-4 h-4" />}
-                defaultOpen={false}
-              >
+          <EditorSection
+            title="Pied de page"
+            description="Coordonnées et note affichées en bas (et sous l’en-tête)"
+            {...certSectionProps('footer')}
+          >
+                <Switch
+                  label="Afficher le pied de page"
+                  checked={template.footer.showFooter}
+                  onChange={(v) => patchSection('footer', { showFooter: v })}
+                />
+                <Field label="Adresse">
+                  <input
+                    type="text"
+                    value={template.footer.address}
+                    onChange={(e) =>
+                      patchSection('footer', { address: e.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Contacts (téléphone, e-mail, site)">
+                  <input
+                    type="text"
+                    value={template.footer.contacts}
+                    onChange={(e) =>
+                      patchSection('footer', { contacts: e.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Note de bas de page">
+                  <input
+                    type="text"
+                    value={template.footer.note}
+                    onChange={(e) =>
+                      patchSection('footer', { note: e.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </Field>
+              </EditorSection>
+
+          <EditorSection
+            title="Ordre & visibilité des zones"
+            description="Réordonnez les blocs du document ou masquez-les en un clic"
+            icon={<Layers className="w-4 h-4" />}
+            {...certSectionProps('order')}
+          >
+            <SectionOrderManager
+              template={template}
+              patchSection={patchSection}
+              onFocusZone={(sec) => {
+                const target = ORDER_KEY_TO_TARGET[sec];
+                if (!target) return;
+                focusCertSection(target.sectionId, true);
+                onSelectZone?.(target.zone);
+              }}
+            />
+            <div className="pt-2 border-t border-slate-100">
+              <Switch
+                label="Afficher l’en-tête & les logos"
+                checked={template.blocks.header}
+                onChange={(v) => patchSection('blocks', { header: v })}
+              />
+            </div>
+          </EditorSection>
+
+          <EditorSection
+            title="Thèmes rapides"
+            description="Appliquez un style prédéfini puis ajustez-le librement"
+            icon={<Palette className="w-4 h-4" />}
+            {...certSectionProps('themes')}
+          >
+                <div className="grid grid-cols-1 gap-2">
+                  {presets.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        const next = mergeDocumentTemplate(kind, {
+                          ...template,
+                          ...preset.patch,
+                          header: template.header,
+                          signature: template.signature,
+                          footer: template.footer,
+                          fields: template.fields,
+                          rows: template.rows,
+                        });
+                        replaceTemplate(next);
+                      }}
+                      className="w-full text-left px-3 py-2 border border-slate-200 rounded-md hover:border-blue-400 hover:bg-blue-50/40 transition-colors flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-800">
+                          {preset.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {preset.description}
+                        </p>
+                      </div>
+                      <span
+                        className="w-5 h-5 rounded-full border border-slate-200 shrink-0"
+                        style={{
+                          backgroundColor:
+                            preset.patch.card?.headerColor ||
+                            preset.patch.appearance?.accentColor ||
+                            '#0f172a',
+                        }}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </EditorSection>
+
+          <EditorSection
+            title="Couleurs & surface"
+            icon={<Palette className="w-4 h-4" />}
+            {...certSectionProps('colors')}
+          >
+                <div className="grid grid-cols-2 gap-2">
+                  <ColorField
+                    label="Couleur d’accent"
+                    value={template.appearance.accentColor}
+                    onChange={(v) =>
+                      patchSection('appearance', { accentColor: v })
+                    }
+                  />
+                  <ColorField
+                    label="Couleur du texte"
+                    value={template.appearance.textColor}
+                    onChange={(v) => patchSection('appearance', { textColor: v })}
+                  />
+                  <ColorField
+                    label="Fond du document"
+                    value={layout.backgroundColor || '#ffffff'}
+                    onChange={(v) =>
+                      patchSection('layout', { backgroundColor: v })
+                    }
+                  />
+                  <ColorField
+                    label="Trait d’en-tête"
+                    value={
+                      layout.headerDividerColor ||
+                      template.appearance.accentColor
+                    }
+                    onChange={(v) =>
+                      patchSection('layout', { headerDividerColor: v })
+                    }
+                  />
+                </div>
+              </EditorSection>
+
+          <EditorSection
+            title="Marges & typographie"
+            icon={<Type className="w-4 h-4" />}
+            {...certSectionProps('typography')}
+          >
+                <Field label="Police globale">
+                  <select
+                    value={template.appearance.fontFamily}
+                    onChange={(e) =>
+                      patchSection('appearance', {
+                        fontFamily: e.target.value as DocumentFontFamily,
+                      })
+                    }
+                    className={inputClass}
+                  >
+                    <option value="sans">Sans serif</option>
+                    <option value="display">Titres (display)</option>
+                    <option value="mono">Monospace</option>
+                  </select>
+                </Field>
+
+                <label className="block">
+                  <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Taille de base ({template.appearance.fontSize} px)
+                  </span>
+                  <input
+                    type="range"
+                    min={10}
+                    max={18}
+                    value={template.appearance.fontSize}
+                    onChange={(e) =>
+                      patchSection('appearance', {
+                        fontSize: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-blue-600"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Marge interne ({layout.pagePaddingPx} px)
+                  </span>
+                  <input
+                    type="range"
+                    min={16}
+                    max={64}
+                    step={2}
+                    value={layout.pagePaddingPx}
+                    onChange={(e) =>
+                      patchSection('layout', {
+                        pagePaddingPx: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-blue-600"
+                  />
+                </label>
+
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <Switch
+                    label="Afficher le filigrane"
+                    checked={template.blocks.watermark}
+                    onChange={(v) => patchSection('blocks', { watermark: v })}
+                  />
+                  {template.blocks.watermark && (
+                    <>
+                      <Field label="Texte du filigrane">
+                        <input
+                          type="text"
+                          value={template.appearance.watermarkText}
+                          onChange={(e) =>
+                            patchSection('appearance', {
+                              watermarkText: e.target.value,
+                            })
+                          }
+                          className={inputClass}
+                        />
+                      </Field>
+                      <label className="block">
+                        <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Opacité ({Math.round(template.appearance.watermarkOpacity * 100)} %)
+                        </span>
+                        <input
+                          type="range"
+                          min={2}
+                          max={30}
+                          value={Math.round(
+                            template.appearance.watermarkOpacity * 100
+                          )}
+                          onChange={(e) =>
+                            patchSection('appearance', {
+                              watermarkOpacity: Number(e.target.value) / 100,
+                            })
+                          }
+                          className="w-full accent-blue-600"
+                        />
+                      </label>
+                    </>
+                  )}
+                </div>
+              </EditorSection>
+
+          <EditorSection
+            title="Impression & format"
+            icon={<Printer className="w-4 h-4" />}
+            {...certSectionProps('print')}
+          >
                 <p className="text-[11px] text-blue-900 bg-blue-50 border border-blue-200 rounded-md px-3 py-2 inline-flex items-center gap-2">
                   {template.print.duplicateSame ? (
                     <>
@@ -3035,9 +3260,7 @@ export function CertificateTemplateEditor({
                   l’étudiant).
                 </p>
               </EditorSection>
-            </div>
-          )}
-        </>
+        </div>
       )}
 
       {fieldError && (

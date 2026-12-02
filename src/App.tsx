@@ -71,12 +71,12 @@ const NAV_ITEMS: {
 export default function App() {
   const wampMode = isWampMySqlMode();
   const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
   );
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(max-width: 767px)');
+    const mq = window.matchMedia('(max-width: 1023px)');
     const update = () => setIsMobile(mq.matches);
     update();
     mq.addEventListener('change', update);
@@ -688,11 +688,11 @@ export default function App() {
                 <span className="hidden md:inline">Nouvelle</span>
               </button>
             </div>
-            {activeView !== 'dashboard' && anomalyCount > 0 && (
+            {!isMobile && activeView !== 'dashboard' && anomalyCount > 0 && (
               <button
                 type="button"
                 onClick={() => setActiveView('dashboard')}
-                className="hidden sm:inline-flex px-2.5 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100 items-center gap-1.5 whitespace-nowrap"
+                className="hidden lg:inline-flex px-2.5 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100 items-center gap-1.5 whitespace-nowrap"
               >
                 <span>{anomalyCount} anomalies qualité</span>
               </button>
@@ -707,7 +707,9 @@ export default function App() {
               db={db}
               anneeActive={anneeActive}
               onUpdateDb={handleUpdateDb}
-              onOpenTemplates={() => setActiveView('administration')}
+              onOpenTemplates={
+                isMobile ? undefined : () => setActiveView('administration')
+              }
               initialQuickFilter={pendingQuickFilter}
               onClearInitialFilter={() => setPendingQuickFilter('all')}
             />

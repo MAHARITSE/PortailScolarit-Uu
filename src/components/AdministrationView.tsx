@@ -50,10 +50,7 @@ import {
   DocumentZoneTarget,
 } from './CertificateDocument';
 import { CertificatePrintSheets } from './CertificatePrintSheets';
-import {
-  CertificateTemplateEditor,
-  InspectorTab,
-} from './CertificateTemplateEditor';
+import { CertificateTemplateEditor } from './CertificateTemplateEditor';
 import { PageElementToolbar } from './PageElementToolbar';
 import { StudentCardDocument } from './StudentCardDocument';
 import { StudentCardPreview } from './StudentCardPreview';
@@ -73,14 +70,14 @@ function toolbarFontToBody(fontFamily: string): BodyFontFamily {
   return 'sans';
 }
 
-const ZONE_LABELS: Record<StyledZoneKey, { kicker: string; title: string; sectionKey: CertificateSectionKey }> = {
-  reference: { kicker: 'ZONE DE PAGE', title: 'Référence & Matricule', sectionKey: 'reference' },
-  title: { kicker: 'ZONE DE PAGE', title: 'Titre du document', sectionKey: 'title' },
-  body: { kicker: 'ZONE DE PAGE', title: 'Corps du certificat', sectionKey: 'body' },
-  signature: { kicker: 'ZONE DE PAGE', title: 'Signature & Cachet', sectionKey: 'signatureQr' },
-  qr: { kicker: 'ZONE DE PAGE', title: 'QR Code de vérification', sectionKey: 'signatureQr' },
-  footer: { kicker: 'ZONE DE PAGE', title: 'Pied de page', sectionKey: 'footer' },
-  legalMention: { kicker: 'ZONE DE PAGE', title: 'Mention légale', sectionKey: 'legalMention' },
+const ZONE_LABELS: Record<StyledZoneKey, { title: string; sectionKey: CertificateSectionKey }> = {
+  reference: { title: 'Référence & Matricule', sectionKey: 'reference' },
+  title: { title: 'Titre du document', sectionKey: 'title' },
+  body: { title: 'Corps du certificat', sectionKey: 'body' },
+  signature: { title: 'Signature & Cachet', sectionKey: 'signatureQr' },
+  qr: { title: 'QR Code de vérification', sectionKey: 'signatureQr' },
+  footer: { title: 'Pied de page', sectionKey: 'footer' },
+  legalMention: { title: 'Mention légale', sectionKey: 'legalMention' },
 };
 
 interface AdministrationViewProps {
@@ -88,30 +85,16 @@ interface AdministrationViewProps {
   anneeActive: string;
 }
 
-const ZONE_TO_TAB: Record<DocumentZoneTarget, InspectorTab> = {
-  header: 'structure',
-  footer: 'structure',
-  reference: 'contenu',
-  title: 'contenu',
-  body: 'contenu',
-  legalMention: 'contenu',
-  signature: 'signature',
-  qr: 'signature',
-  cardFront: 'contenu',
-  cardBack: 'contenu',
-  cardPhoto: 'structure',
-};
-
 export function AdministrationView({ db, anneeActive }: AdministrationViewProps) {
   const [templates, setTemplates] = useState<DocumentTemplates>(() =>
     loadDocumentTemplates()
   );
   const [kind, setKind] = useState<DocumentKind>('certificat');
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('structure');
   const [zoom, setZoom] = useState(0.85);
   const [cardSide, setCardSide] = useState<'front' | 'back'>('front');
   const [showPrintSheets, setShowPrintSheets] = useState(false);
   const [activeZone, setActiveZone] = useState<DocumentZoneTarget | null>('header');
+  const [zoneFocusTick, setZoneFocusTick] = useState(0);
   const [pageSelection, setPageSelection] = useState<PageElementSelection | null>(
     () => {
       const firstId = getResolvedHeaderLines(templates.certificat.header)[0]?.id;
@@ -280,8 +263,8 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
 
   const handleZoneSelect = (zone: DocumentZoneTarget) => {
     setActiveZone(zone);
-    setInspectorTab(ZONE_TO_TAB[zone] ?? 'structure');
-    if (zone === 'cardFront' || zone === 'cardPhoto') {
+    setZoneFocusTick((n) => n + 1);
+    if (zone === 'cardFront' || zone === 'cardPhoto' || (kind === 'carte' && zone === 'header')) {
       setCardSide('front');
     } else if (zone === 'cardBack') {
       setCardSide('back');
@@ -398,7 +381,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     updateHeaderLines(nextLines);
     setPageSelection({ kind: 'headerLine', id });
     setActiveZone('header');
-    setInspectorTab('structure');
+    setZoneFocusTick((n) => n + 1);
   };
 
   const sectionOrder =
@@ -1092,16 +1075,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
         const line = idx >= 0 ? lines[idx] : null;
         if (!line) return null;
         return {
-          kicker: `TITRE / EN-TÊTE (${pageSelection.side === 'front' ? 'RECTO' : 'VERSO'})`,
-          title: `Ligne ${idx + 1} sur ${lines.length}`,
           value: line as ElementTypography,
-          textField: {
-            label: 'Texte',
-            placeholder: 'Saisir le texte de la ligne...',
-            value: line.text,
-            onChange: (text: string) =>
-              handleUpdateCardTitleLine(pageSelection.side, line.id, { text }),
-          },
           allowJustify: true,
           minFontSize: 5,
           canMoveUp: idx > 0,
@@ -1140,16 +1114,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
         const line = idx >= 0 ? sideLines[idx] : null;
         if (!line) return null;
         return {
-          kicker: `LIGNE MODIFIABLE (${pageSelection.side === 'front' ? 'RECTO' : 'VERSO'})`,
-          title: `Ligne ${idx + 1} sur ${sideLines.length}`,
           value: line as ElementTypography,
-          textField: {
-            label: 'Texte',
-            placeholder: 'Saisir le texte de la ligne...',
-            value: line.text,
-            onChange: (text: string) =>
-              handleUpdateCardExtraLine(line.id, { text }),
-          },
           allowJustify: true,
           minFontSize: 5,
           canMoveUp: idx > 0,
@@ -1180,35 +1145,8 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
       if (pageSelection.kind === 'cardZone') {
         const meta = CARD_ZONE_LABELS[pageSelection.zone];
         const typo = getCardZoneTypography(pageSelection.zone);
-        const zoneText =
-          pageSelection.zone === 'footer'
-            ? template.card.footerText || ''
-            : pageSelection.zone === 'backNote'
-              ? template.card.backNote || ''
-              : pageSelection.zone === 'legalMention'
-                ? template.texts.legalMention || ''
-                : undefined;
         return {
-          kicker: 'ÉLÉMENT DE LA CARTE',
-          title: meta.title,
           value: meta.hasTypography ? typo : undefined,
-          textField:
-            zoneText !== undefined
-              ? {
-                  label: 'Texte',
-                  placeholder: `Saisir le texte (${meta.title})...`,
-                  value: zoneText,
-                  onChange: (text: string) => {
-                    if (pageSelection.zone === 'footer') {
-                      patchSection('card', { footerText: text });
-                    } else if (pageSelection.zone === 'backNote') {
-                      patchSection('card', { backNote: text });
-                    } else if (pageSelection.zone === 'legalMention') {
-                      patchSection('texts', { legalMention: text });
-                    }
-                  },
-                }
-              : undefined,
           allowJustify: true,
           minFontSize: 5,
           canMoveUp: false,
@@ -1246,8 +1184,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
 
     if (pageSelection.kind === 'headerLine' && selectedHeaderLine) {
       return {
-        kicker: 'LIGNE D’EN-TÊTE',
-        title: `${selectedHeaderLineIndex + 1} sur ${resolvedHeaderLines.length} — ${selectedHeaderLine.label || `Ligne ${selectedHeaderLineIndex + 1}`}`,
         value: {
           fontFamily: selectedHeaderLine.fontFamily,
           fontSize: selectedHeaderLine.fontSize,
@@ -1281,12 +1217,9 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     }
 
     if (pageSelection.kind === 'qr') {
-      const qrMeta = ZONE_LABELS.qr;
       const qrTypo = getZoneTypography('qr');
       const secIdx = sectionOrder.indexOf('signatureQr');
       return {
-        kicker: qrMeta.kicker,
-        title: qrMeta.title,
         canMoveUp: secIdx > 0,
         canMoveDown: secIdx >= 0 && secIdx < sectionOrder.length - 1,
         canDelete: true,
@@ -1348,8 +1281,6 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
       const secIdx = sectionOrder.indexOf(meta.sectionKey);
       const zoneTypo = getZoneTypography(zoneKey);
       return {
-        kicker: meta.kicker,
-        title: meta.title,
         value: zoneTypo,
         allowJustify: zoneKey === 'body',
         canMoveUp: secIdx > 0,
@@ -1499,6 +1430,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                     setKind(tab.key);
                     setActiveZone(tab.key === 'certificat' ? 'header' : null);
                     if (tab.key === 'certificat') {
+                      setZoneFocusTick((n) => n + 1);
                       const firstId = getResolvedHeaderLines(
                         templates.certificat.header
                       )[0]?.id;
@@ -1642,14 +1574,16 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
             <div className="min-w-0 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
               <CertificateTemplateEditor
                 kind={kind}
-                tab={inspectorTab}
-                onChangeTab={setInspectorTab}
                 template={template}
                 sample={sample}
                 patchSection={patchSection}
                 replaceTemplate={replaceTemplate}
                 cardSide={cardSide}
                 onChangeCardSide={selectCardFace}
+                activeZone={activeZone}
+                pageSelection={pageSelection}
+                zoneFocusTick={zoneFocusTick}
+                onSelectZone={handleZoneSelect}
               />
             </div>
           </div>
@@ -1782,7 +1716,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 }}
               >
                 {!showPrintSheets && pageToolbarProps && (
-                  <div className="max-w-[794px] mx-auto">
+                  <div className="max-w-full mx-auto flex justify-center">
                     <PageElementToolbar {...pageToolbarProps} />
                   </div>
                 )}
@@ -1980,7 +1914,10 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                             onSelectZone={handleZoneSelect}
                             activeZone={activeZone}
                             pageSelection={pageSelection}
-                            onSelectPageElement={(sel) => setPageSelection(sel)}
+                            onSelectPageElement={(sel) => {
+                              setPageSelection(sel);
+                              if (sel) setZoneFocusTick((n) => n + 1);
+                            }}
                             onUpdateCardTitleLineText={(side, id, text) =>
                               handleUpdateCardTitleLine(side, id, { text })
                             }
