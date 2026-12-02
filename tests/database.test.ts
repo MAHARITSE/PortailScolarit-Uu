@@ -33,6 +33,7 @@ import {
   computePhotoTargetDimensions,
   createDefaultPhotoCropState,
   nudgePhotoCropVertical,
+  shouldUseNativeCameraCapture,
   validateStudentPhotoFileMeta,
 } from '../src/services/studentPhoto';
 import {
@@ -4911,21 +4912,11 @@ describe('Sélection épinglée en tête de liste pendant la recherche', () => {
     assert.equal(resEmpty.unselectedFilteredRows.length, 0);
   });
 
-  it('conserve la sélection active et ajoute automatiquement le dossier ouvert ou le dernier ajout', () => {
+  it('conserve la sélection active et ajoute automatiquement le dernier ajout', () => {
     const db = getSeedDatabase();
     const existingSelection = new Set<number>([
       db.inscriptions[0].id,
       db.inscriptions[1].id,
-    ]);
-
-    // Ouverture d'un autre dossier : la sélection existante reste active et le dossier ouvert est ajouté
-    const afterOpen = mergeSelectedInscriptionIds(existingSelection, [
-      db.inscriptions[2].id,
-    ]);
-    assert.deepEqual(Array.from(afterOpen), [
-      db.inscriptions[0].id,
-      db.inscriptions[1].id,
-      db.inscriptions[2].id,
     ]);
 
     // Ajout d'une nouvelle inscription : détectée et ajoutée à la sélection sans perdre les précédentes
@@ -4939,15 +4930,110 @@ describe('Sélection épinglée en tête de liste pendant la recherche', () => {
     const addedIds = findAddedInscriptionIds(db, nextDb);
     assert.deepEqual(addedIds, [newId]);
 
-    const afterAdd = mergeSelectedInscriptionIds(afterOpen, addedIds);
+    const afterAdd = mergeSelectedInscriptionIds(existingSelection, addedIds);
     assert.deepEqual(Array.from(afterAdd), [
       db.inscriptions[0].id,
       db.inscriptions[1].id,
-      db.inscriptions[2].id,
       newId,
     ]);
   });
 });
+
+describe("Capture photo native sur téléphone (caméra arrière / dos et selfie)", () => {
+  it("détecte les smartphones et tablettes pour ouvrir directement l'appareil photo natif", () => {
+    // Smartphone Android classique
+    assert.equal(
+      shouldUseNativeCameraCapture({
+        userAgent:
+          'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+        maxTouchPoints: 5,
+        coarsePointer: true,
+        viewportWidth: 390,
+      }),
+      true
+    );
+
+    // Smartphone Android en mode « Version ordinateur » (UA desktop mais pointeur tactile grossier)
+    assert.equal(
+      shouldUseNativeCameraCapture({
+        userAgent:
+          'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        maxTouchPoints: 5,
+        coarsePointer: true,
+        viewportWidth: 980,
+      }),
+      true
+    );
+
+    // iPhone Safari
+    assert.equal(
+      shouldUseNativeCameraCapture({
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+        maxTouchPoints: 5,
+        coarsePointer: true,
+        viewportWidth: 390,
+      }),
+      true
+    );
+
+    // iPadOS (UA Macintosh + tactile)
+    assert.equal(
+      shouldUseNativeCameraCapture({
+        userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
+        maxTouchPoints: 5,
+        coarsePointer: true,
+        viewportWidth: 1024,
+      }),
+      true
+    );
+
+    // PC de bureau / portable Windows classique (souris / pavé tactile)
+    assert.equal(
+      shouldUseNativeCameraCapture({
+        userAgent:
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        maxTouchPoints: 0,
+        coarsePointer: false,
+        viewportWidth: 1366,
+      }),
+      false
+    );
+
+    // PC portable Windows avec écran tactile mais pointeur principal précis (souris/touchpad)
+    assert.equal(
+      shouldUseNativeCameraCapture({
+        userAgent:
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        maxTouchPoints: 10,
+        coarsePointer: false,
+        viewportWidth: 1366,
+      }),
+      false
+    );
+  });
+
+  it("expose à la fois la caméra arrière (capture='environment') et selfie (capture='user') sans modale webcam sur téléphone", () => {
+    const src = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/StudentPhotoField.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      src.includes('capture="environment"'),
+      "StudentPhotoField doit proposer l'appareil photo arrière (dos)"
+    );
+    assert.ok(
+      src.includes('capture="user"'),
+      "StudentPhotoField doit proposer l'appareil photo avant (selfie)"
+    );
+    assert.ok(
+      src.includes('{!useNativeCamera && webcamOpen && ('),
+      'La petite fenêtre webcam intégrée ne doit jamais être affichée sur téléphone/tablette'
+    );
+  });
+});
+
 
 
 

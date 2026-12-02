@@ -510,11 +510,8 @@ export function AccueilView({
     setShowSelectedList(false);
   };
 
-  // Ouvre la fiche dossier tout en gardant la sélection active et en sélectionnant cet étudiant
+  // Ouvre la fiche dossier sans cocher l'étudiant (conserve la sélection active telle quelle)
   const openStudentDetail = (row: EnrichedInscription) => {
-    setSelectedIds((prev) =>
-      mergeSelectedInscriptionIds(prev, [row.idInscription])
-    );
     setDetailStudentId(row.idEtudiant);
   };
 
