@@ -54,6 +54,8 @@ import {
 } from './services/sidebarPreference';
 import { NavigationView, ScolariteDatabase } from './types/scolarite';
 
+const ACTIVE_VIEW_STORAGE_KEY = 'portail_scolarite_uu_active_view_v1';
+
 const NAV_ITEMS: {
   key: NavigationView;
   label: string;
@@ -66,6 +68,19 @@ const NAV_ITEMS: {
   { key: 'tables', label: 'Tables de Saisie', icon: Table2 },
   { key: 'sauvegarde', label: 'Sauvegarde & Purge', icon: Database },
 ];
+
+function loadSavedActiveView(): NavigationView {
+  try {
+    if (typeof sessionStorage === 'undefined') return 'accueil';
+    const raw = sessionStorage.getItem(ACTIVE_VIEW_STORAGE_KEY);
+    if (raw && NAV_ITEMS.some((item) => item.key === raw)) {
+      return raw as NavigationView;
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  return 'accueil';
+}
 
 export default function App() {
   const wampMode = isWampMySqlMode();
@@ -90,8 +105,20 @@ export default function App() {
   const [anneeActive, setAnneeActive] = useState<string>(() =>
     loadActiveAnnee(db.annees)
   );
-  const [activeView, setActiveView] = useState<NavigationView>('accueil');
+  const [activeView, setActiveView] = useState<NavigationView>(() =>
+    loadSavedActiveView()
+  );
   const effectiveView: NavigationView = isMobile ? 'accueil' : activeView;
+
+  useEffect(() => {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(ACTIVE_VIEW_STORAGE_KEY, activeView);
+      }
+    } catch {
+      // ignore storage access errors
+    }
+  }, [activeView]);
 
   useEffect(() => {
     if (isMobile) {
@@ -125,12 +152,27 @@ export default function App() {
 
   // En mode serveur uniquement : enregistre le garde-fou de navigation (sw.js)
   // lorsque le contexte navigateur l'autorise (HTTPS ou localhost).
+  // En mode navigateur local / Cloudflare : supprime tout ancien Service Worker
+  // éventuellement resté enregistré afin de ne jamais servir un bundle obsolète.
   useEffect(() => {
-    if (!wampMode || typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return;
     if (!window.isSecureContext || !('serviceWorker' in navigator)) return;
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
-      // Silencieux si le navigateur refuse l'enregistrement
-    });
+    if (wampMode) {
+      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+        // Silencieux si le navigateur refuse l'enregistrement
+      });
+      return;
+    }
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) => {
+        registrations.forEach((registration) => {
+          void registration.unregister();
+        });
+      })
+      .catch(() => {
+        // Silencieux
+      });
   }, [wampMode]);
 
   const lockAccessForServerOutage = useCallback(() => {
