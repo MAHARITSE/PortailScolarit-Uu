@@ -25,6 +25,7 @@ import { SauvegardeView } from './components/SauvegardeView';
 import { ServerUnavailablePage } from './components/ServerUnavailablePage';
 import { TablesSaisieView } from './components/TablesSaisieView';
 import { ToastContainer, ToastItem } from './components/Toast';
+import { useIsMobileScreen } from './utils/mobileViewport';
 import {
   SERVER_HEARTBEAT_TIMEOUT_MS,
   SERVER_MONITOR_INTERVAL_MS,
@@ -68,18 +69,7 @@ const NAV_ITEMS: {
 
 export default function App() {
   const wampMode = isWampMySqlMode();
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
-  );
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(max-width: 1023px)');
-    const update = () => setIsMobile(mq.matches);
-    update();
-    mq.addEventListener('change', update);
-    return () => mq.removeEventListener('change', update);
-  }, []);
+  const isMobile = useIsMobileScreen();
   const [db, setDb] = useState<ScolariteDatabase>(() => loadDatabase());
   const [wampStatus, setWampStatus] = useState<'loading' | 'connected' | 'unavailable'>(
     () => (wampMode ? 'loading' : 'connected')

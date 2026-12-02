@@ -42,6 +42,7 @@ import {
   ScolariteDatabase,
 } from '../types/scolarite';
 import { CertificateDocument } from './CertificateDocument';
+import { useIsMobileScreen } from '../utils/mobileViewport';
 import { CertificatePrintSheets } from './CertificatePrintSheets';
 import { LoadingWaitModal, nextAnimationFrame } from './LoadingWaitModal';
 import { ResponsiveDocumentFrame } from './ResponsiveDocumentFrame';
@@ -155,18 +156,7 @@ export function AccueilView({
   } | null>(null);
   const printJobIdRef = useRef(0);
   const [deleteTarget, setDeleteTarget] = useState<EnrichedInscription | null>(null);
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
-  );
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(max-width: 1023px)');
-    const update = () => setIsMobile(mq.matches);
-    update();
-    mq.addEventListener('change', update);
-    return () => mq.removeEventListener('change', update);
-  }, []);
+  const isMobile = useIsMobileScreen();
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState<boolean>(false);
   const [pendingExcelExportRows, setPendingExcelExportRows] = useState<
     EnrichedInscription[] | null
