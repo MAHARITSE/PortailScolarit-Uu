@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAssetUrl } from '../services/assetUrl';
 import {
   AlertTriangle,
@@ -35,6 +35,7 @@ import {
   loadDocumentTemplates,
   normalizeNiveauKey,
   saveCertificateSettings,
+  splitPinnedAndUnselectedInscriptions,
 } from '../services/database';
 import {
   CertificateSettings,
@@ -404,16 +405,30 @@ export function AccueilView({
     return list;
   }, [baseFilteredRows, quickFilter, doubleFiliereCounts, sortKey, sortAsc]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const paginatedRows = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return filteredRows.slice(start, start + pageSize);
-  }, [filteredRows, safePage, pageSize]);
+  const { pinnedSelectedRows: selectedRows, unselectedFilteredRows } = useMemo(
+    () =>
+      splitPinnedAndUnselectedInscriptions(
+        allEnriched,
+        filteredRows,
+        selectedIds
+      ),
+    [allEnriched, filteredRows, selectedIds]
+  );
 
-  const selectedRows = useMemo(
-    () => allEnriched.filter((r) => selectedIds.has(r.idInscription)),
-    [allEnriched, selectedIds]
+  const totalPages = Math.max(
+    1,
+    Math.ceil(unselectedFilteredRows.length / pageSize)
+  );
+  const safePage = Math.min(page, totalPages);
+  const paginatedUnselectedRows = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return unselectedFilteredRows.slice(start, start + pageSize);
+  }, [unselectedFilteredRows, safePage, pageSize]);
+
+  // Les étudiants cochés restent toujours épinglés en tête de liste (fixes même pendant une recherche)
+  const displayedRows = useMemo(
+    () => [...selectedRows, ...paginatedUnselectedRows],
+    [selectedRows, paginatedUnselectedRows]
   );
 
   const selectedInFilteredCount = useMemo(
@@ -431,8 +446,7 @@ export function AccueilView({
   );
 
   const allPageSelected =
-    paginatedRows.length > 0 &&
-    paginatedRows.every((r) => selectedIds.has(r.idInscription));
+    filteredRows.length > 0 && paginatedUnselectedRows.length === 0;
 
   const activeMentionsCount = useMemo(
     () => new Set(filteredRows.map((r) => r.mention)).size,
@@ -473,9 +487,9 @@ export function AccueilView({
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (allPageSelected) {
-        paginatedRows.forEach((r) => next.delete(r.idInscription));
+        filteredRows.forEach((r) => next.delete(r.idInscription));
       } else {
-        paginatedRows.forEach((r) => next.add(r.idInscription));
+        paginatedUnselectedRows.forEach((r) => next.add(r.idInscription));
       }
       return next;
     });
@@ -1195,7 +1209,7 @@ export function AccueilView({
                 onChange={toggleSelectPage}
                 className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
               />
-              <span>Tout ({paginatedRows.length})</span>
+              <span>Tout ({displayedRows.length})</span>
             </label>
             <div className="flex items-center gap-1.5 min-w-0">
               <select
@@ -1225,7 +1239,7 @@ export function AccueilView({
 
           {/* Mobile & Tablet Card View (< lg) */}
           <div className="lg:hidden divide-y divide-slate-200">
-            {paginatedRows.length === 0 ? (
+            {displayedRows.length === 0 ? (
               <div className="px-4 py-10 text-center text-slate-500">
                 {allEnriched.every((r) => r.annee !== effectiveAnnee) ? (
                   <div className="space-y-3">
@@ -1262,21 +1276,25 @@ export function AccueilView({
                 )}
               </div>
             ) : (
-              paginatedRows.map((row) => {
+              displayedRows.map((row, idx) => {
                 const isChecked = selectedIds.has(row.idInscription);
+                const isLastPinned =
+                  selectedRows.length > 0 && idx === selectedRows.length - 1;
                 const dobAlert = getBirthdateAnomalyReason(row.dateNaissance);
                 return (
-                  <div
-                    key={row.idInscription}
-                    className={`p-3.5 space-y-2.5 transition-colors ${
-                      isChecked ? 'bg-blue-50/50' : 'bg-white'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => toggleSelectRow(row.idInscription)}
+                  <Fragment key={row.idInscription}>
+                    <div
+                      className={`p-3.5 space-y-2.5 transition-colors ${
+                        isChecked
+                          ? 'bg-blue-50/60 border-l-2 border-l-blue-500'
+                          : 'bg-white'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelectRow(row.idInscription)}
                         aria-label={`Sélectionner ${row.nom} ${row.prenom}`}
                         className="mt-1 rounded border-slate-300 text-blue-600 focus:ring-blue-600 shrink-0"
                       />
@@ -1395,6 +1413,26 @@ export function AccueilView({
                       </button>
                     </div>
                   </div>
+                  {isLastPinned && paginatedUnselectedRows.length > 0 && (
+                    <div className="px-3.5 py-1.5 bg-slate-100/90 text-[11px] font-medium text-slate-600 flex items-center justify-between">
+                      <span>
+                        Sélectionnés épinglés en tête ({selectedRows.length})
+                      </span>
+                      <span className="tabular-nums text-slate-500">
+                        Autres résultats ({unselectedFilteredRows.length})
+                      </span>
+                    </div>
+                  )}
+                  {isLastPinned &&
+                    paginatedUnselectedRows.length === 0 &&
+                    hasAnyActiveFilter && (
+                      <div className="px-3.5 py-3 text-center text-xs text-slate-500 bg-slate-50/70">
+                        Aucun autre étudiant pour ce filtre — vos{' '}
+                        <strong>{selectedRows.length}</strong> sélectionné(s)
+                        restent épinglés ci-dessus.
+                      </div>
+                    )}
+                  </Fragment>
                 );
               })
             )}
@@ -1496,7 +1534,7 @@ export function AccueilView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-[13px]">
-                {paginatedRows.length === 0 ? (
+                {displayedRows.length === 0 ? (
                   <tr>
                     <td
                       colSpan={14}
@@ -1543,16 +1581,20 @@ export function AccueilView({
                     </td>
                   </tr>
                 ) : (
-                  paginatedRows.map((row) => {
+                  displayedRows.map((row, idx) => {
                     const isChecked = selectedIds.has(row.idInscription);
+                    const isLastPinned =
+                      selectedRows.length > 0 && idx === selectedRows.length - 1;
                     const dobAlert = getBirthdateAnomalyReason(row.dateNaissance);
                     return (
-                      <tr
-                        key={row.idInscription}
-                        className={`transition-colors ${
-                          isChecked ? 'bg-blue-50/50' : 'hover:bg-slate-50/80'
-                        }`}
-                      >
+                      <Fragment key={row.idInscription}>
+                        <tr
+                          className={`transition-colors ${
+                            isChecked
+                              ? 'bg-blue-50/60 border-l-2 border-l-blue-500'
+                              : 'hover:bg-slate-50/80'
+                          }`}
+                        >
                         <td className="px-3 py-2">
                           <input
                             type="checkbox"
@@ -1728,6 +1770,45 @@ export function AccueilView({
                           </div>
                         </td>
                       </tr>
+                      {isLastPinned && paginatedUnselectedRows.length > 0 && (
+                        <tr className="bg-slate-100/90 border-y border-slate-200">
+                          <td
+                            colSpan={14}
+                            className="px-3 py-1 text-[11px] font-medium text-slate-600"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span>
+                                Sélectionnés épinglés en tête (
+                                {selectedRows.length}) — fixes pendant vos
+                                recherches
+                              </span>
+                              <span className="tabular-nums text-slate-500">
+                                Autres résultats (
+                                {unselectedFilteredRows.length})
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      {isLastPinned &&
+                        paginatedUnselectedRows.length === 0 &&
+                        hasAnyActiveFilter && (
+                          <tr className="bg-slate-50/70">
+                            <td
+                              colSpan={14}
+                              className="px-4 py-3 text-center text-xs text-slate-500"
+                            >
+                              Aucun autre étudiant ne correspond à votre
+                              recherche — vos{' '}
+                              <strong className="text-slate-700">
+                                {selectedRows.length}
+                              </strong>{' '}
+                              étudiant(s) sélectionné(s) restent épinglés
+                              ci-dessus.
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     );
                   })
                 )}
@@ -1741,13 +1822,24 @@ export function AccueilView({
               <span className="tabular-nums">
                 Affichage{' '}
                 <strong className="text-slate-900">
-                  {filteredRows.length === 0 ? 0 : (safePage - 1) * pageSize + 1}
+                  {unselectedFilteredRows.length === 0
+                    ? 0
+                    : (safePage - 1) * pageSize + 1}
                 </strong>
                 –
                 <strong className="text-slate-900">
-                  {Math.min(safePage * pageSize, filteredRows.length)}
+                  {Math.min(safePage * pageSize, unselectedFilteredRows.length)}
                 </strong>{' '}
-                sur <strong className="text-slate-900">{filteredRows.length}</strong>
+                sur{' '}
+                <strong className="text-slate-900">
+                  {unselectedFilteredRows.length}
+                </strong>
+                {selectedRows.length > 0 && (
+                  <span className="text-blue-700 font-medium">
+                    {' '}
+                    + {selectedRows.length} épinglé(s) en tête
+                  </span>
+                )}
               </span>
               <select
                 value={pageSize}

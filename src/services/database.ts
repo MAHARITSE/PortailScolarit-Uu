@@ -5496,6 +5496,39 @@ export type {
   SqlMatchedStudentPreview,
 } from './yearBackup';
 
+/**
+ * Sépare les inscriptions cochées (épinglées en tête dans leur ordre exact de
+ * sélection, même lorsqu'elles ne correspondent pas à la recherche/filtre en
+ * cours) et les résultats filtrés non sélectionnés (sans doublons).
+ */
+export function splitPinnedAndUnselectedInscriptions(
+  allInscriptions: EnrichedInscription[],
+  filteredInscriptions: EnrichedInscription[],
+  selectedIds: Iterable<number>
+): {
+  pinnedSelectedRows: EnrichedInscription[];
+  unselectedFilteredRows: EnrichedInscription[];
+} {
+  const byId = new Map<number, EnrichedInscription>();
+  for (const row of allInscriptions) {
+    byId.set(row.idInscription, row);
+  }
+  const selectedSet = new Set<number>();
+  const pinnedSelectedRows: EnrichedInscription[] = [];
+  for (const id of selectedIds) {
+    if (selectedSet.has(id)) continue;
+    const row = byId.get(id);
+    if (row) {
+      selectedSet.add(id);
+      pinnedSelectedRows.push(row);
+    }
+  }
+  const unselectedFilteredRows = filteredInscriptions.filter(
+    (row) => !selectedSet.has(row.idInscription)
+  );
+  return { pinnedSelectedRows, unselectedFilteredRows };
+}
+
 export {
   consolidateMultiYearDuplicates,
   formatMatchReasonLabel,
