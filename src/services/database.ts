@@ -1816,6 +1816,7 @@ function baseDocumentTemplate(kind: DocumentKind): DocumentTemplate {
       backFields: [...DEFAULT_CARD_BACK_FIELDS],
       frontLayout: '2col',
       backLayout: '2col',
+      showEmptyFields: true,
       rounded: true,
     },
   };

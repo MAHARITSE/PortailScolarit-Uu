@@ -4699,5 +4699,59 @@ describe('Paramétrage Carte étudiant Recto / Verso (grille 2 par ligne & donn�
     assert.equal(sampleFirst.annee, firstAnnee.annee);
     assert.equal(sampleFirst.chefScolariteNom, 'ANDRIA Paul');
   });
+
+  it('gère l’alignement justifié / remplissage forcé et le maintien des champs vides configurés sur la carte', () => {
+    const tpl = mergeDocumentTemplate('carte', {});
+    assert.equal(tpl.card.showEmptyFields, true);
+
+    const db = getSeedDatabase();
+    const enriched = enrichInscriptions(db)[0];
+    // Étudiant sans CIN ni téléphone
+    const recordEmpty = {
+      ...enriched,
+      numeroCin: '',
+      telephone: '',
+    };
+
+    const rows = buildCardFieldGridRows(
+      recordEmpty,
+      ['numeroCin', 'telephone', 'dateNaissance'],
+      { numeroCin: '1.1', telephone: '1.2', dateNaissance: '2.1' },
+      '2col'
+    );
+
+    assert.equal(rows.length, 2);
+    const col1 = rows[0].cellsByCol[0];
+    const col2 = rows[0].cellsByCol[1];
+    assert.equal(col1.items[0].id, 'numeroCin');
+    assert.equal(col1.items[0].empty, true);
+    assert.equal(col2.items[0].id, 'telephone');
+    assert.equal(col2.items[0].empty, true);
+
+    // Titres de carte avec alignement 'justify'
+    const tplWithJustify = mergeDocumentTemplate('carte', {
+      card: {
+        ...DEFAULT_DOCUMENT_TEMPLATES.carte.card,
+        frontTitleLines: [
+          {
+            id: 'ct_front_1',
+            text: 'UNIVERSITÉ DE TOLIARA',
+            side: 'front',
+            fontFamily: 'Arial',
+            fontSize: 9,
+            bold: true,
+            italic: false,
+            underline: false,
+            uppercase: true,
+            align: 'justify',
+          },
+        ],
+      },
+    });
+
+    const lines = getResolvedCardTitleLines(tplWithJustify, 'front');
+    assert.equal(lines[0].align, 'justify');
+  });
 });
+
 

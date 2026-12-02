@@ -1095,7 +1095,14 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           kicker: `TITRE / EN-TÊTE (${pageSelection.side === 'front' ? 'RECTO' : 'VERSO'})`,
           title: `Ligne ${idx + 1} sur ${lines.length}`,
           value: line as ElementTypography,
-          allowJustify: false,
+          textField: {
+            label: 'Texte',
+            placeholder: 'Saisir le texte de la ligne...',
+            value: line.text,
+            onChange: (text: string) =>
+              handleUpdateCardTitleLine(pageSelection.side, line.id, { text }),
+          },
+          allowJustify: true,
           minFontSize: 5,
           canMoveUp: idx > 0,
           canMoveDown: idx < lines.length - 1,
@@ -1116,13 +1123,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
               }),
           },
           onUpdate: (typoPatch: Partial<ElementTypography>) => {
-            const { align, ...rest } = typoPatch;
-            handleUpdateCardTitleLine(pageSelection.side, line.id, {
-              ...rest,
-              ...(align
-                ? { align: align === 'justify' ? 'left' : align }
-                : {}),
-            });
+            handleUpdateCardTitleLine(pageSelection.side, line.id, typoPatch);
           },
           onMove: (delta: -1 | 1) =>
             handleMoveCardTitleLine(pageSelection.side, line.id, delta),
@@ -1142,7 +1143,14 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           kicker: `LIGNE MODIFIABLE (${pageSelection.side === 'front' ? 'RECTO' : 'VERSO'})`,
           title: `Ligne ${idx + 1} sur ${sideLines.length}`,
           value: line as ElementTypography,
-          allowJustify: false,
+          textField: {
+            label: 'Texte',
+            placeholder: 'Saisir le texte de la ligne...',
+            value: line.text,
+            onChange: (text: string) =>
+              handleUpdateCardExtraLine(line.id, { text }),
+          },
+          allowJustify: true,
           minFontSize: 5,
           canMoveUp: idx > 0,
           canMoveDown: idx < sideLines.length - 1,
@@ -1160,13 +1168,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
               handleUpdateCardExtraLine(line.id, { offsetX: 0, offsetY: 0 }),
           },
           onUpdate: (typoPatch: Partial<ElementTypography>) => {
-            const { align, ...rest } = typoPatch;
-            handleUpdateCardExtraLine(line.id, {
-              ...rest,
-              ...(align
-                ? { align: align === 'justify' ? 'left' : align }
-                : {}),
-            });
+            handleUpdateCardExtraLine(line.id, typoPatch);
           },
           onMove: (delta: -1 | 1) =>
             handleMoveCardExtraLine(pageSelection.side, line.id, delta),
@@ -1178,11 +1180,36 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
       if (pageSelection.kind === 'cardZone') {
         const meta = CARD_ZONE_LABELS[pageSelection.zone];
         const typo = getCardZoneTypography(pageSelection.zone);
+        const zoneText =
+          pageSelection.zone === 'footer'
+            ? template.card.footerText || ''
+            : pageSelection.zone === 'backNote'
+              ? template.card.backNote || ''
+              : pageSelection.zone === 'legalMention'
+                ? template.texts.legalMention || ''
+                : undefined;
         return {
           kicker: 'ÉLÉMENT DE LA CARTE',
           title: meta.title,
           value: meta.hasTypography ? typo : undefined,
-          allowJustify: false,
+          textField:
+            zoneText !== undefined
+              ? {
+                  label: 'Texte',
+                  placeholder: `Saisir le texte (${meta.title})...`,
+                  value: zoneText,
+                  onChange: (text: string) => {
+                    if (pageSelection.zone === 'footer') {
+                      patchSection('card', { footerText: text });
+                    } else if (pageSelection.zone === 'backNote') {
+                      patchSection('card', { backNote: text });
+                    } else if (pageSelection.zone === 'legalMention') {
+                      patchSection('texts', { legalMention: text });
+                    }
+                  },
+                }
+              : undefined,
+          allowJustify: true,
           minFontSize: 5,
           canMoveUp: false,
           canMoveDown: false,
@@ -1204,13 +1231,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           },
           onUpdate: meta.hasTypography
             ? (typoPatch: Partial<ElementTypography>) => {
-                const { align, ...rest } = typoPatch;
-                handleUpdateCardZoneStyle(pageSelection.zone, {
-                  ...rest,
-                  ...(align
-                    ? { align: align === 'justify' ? 'left' : align }
-                    : {}),
-                });
+                handleUpdateCardZoneStyle(pageSelection.zone, typoPatch);
               }
             : undefined,
           onMove: () => {},

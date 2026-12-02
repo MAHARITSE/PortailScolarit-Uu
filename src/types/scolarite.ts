@@ -643,6 +643,7 @@ export interface DocumentTemplate {
     showFooter?: boolean;
     showBackNote?: boolean;
     showBackId?: boolean;
+    showEmptyFields?: boolean;
     rounded: boolean;
   };
 }

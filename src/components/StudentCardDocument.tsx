@@ -318,6 +318,7 @@ export function StudentCardDocument({
       textDecoration: line.underline ? 'underline' : 'none',
       textTransform: line.uppercase ? 'uppercase' : 'none',
       textAlign: line.align || 'left',
+      textAlignLast: line.align === 'justify' ? 'justify' : undefined,
       color: line.color || defaultColor,
       lineHeight: 1.2,
       ...zonePositionStyle(offset, isSelected),
@@ -647,127 +648,140 @@ export function StudentCardDocument({
     fontSizePt: number,
     labelSizePt: number,
     sideMode: 'front' | 'back'
-  ) => (
-    <div
-      className="space-y-[0.7mm]"
-      style={{
-        fontFamily: fontFamily || undefined,
-        fontSize: `${fontSizePt}pt`,
-      }}
-    >
-      {rows.map((row) => {
-        const hasVisibleContent = row.cellsByCol.some((cell) =>
-          cell.items.some((item) => !item.empty)
-        );
-        if (layoutMode === '1col' && row.columnCount === 1) {
-          const singleCellItems =
-            row.cellsByCol[0]?.items.filter((item) => !item.empty) ?? [];
-          if (singleCellItems.length === 0) {
+  ) => {
+    const forceShowFields = card.showEmptyFields !== false;
+    return (
+      <div
+        className="space-y-[0.7mm]"
+        style={{
+          fontFamily: fontFamily || undefined,
+          fontSize: `${fontSizePt}pt`,
+        }}
+      >
+        {rows.map((row) => {
+          const hasVisibleContent =
+            forceShowFields ||
+            row.cellsByCol.some((cell) =>
+              cell.items.some((item) => !item.empty)
+            );
+          if (layoutMode === '1col' && row.columnCount === 1) {
+            const singleCellItems = forceShowFields
+              ? (row.cellsByCol[0]?.items ?? [])
+              : (row.cellsByCol[0]?.items.filter((item) => !item.empty) ?? []);
+            if (singleCellItems.length === 0) {
+              return (
+                <div
+                  key={`${sideMode}-row-${row.rowNumber}`}
+                  className="leading-tight invisible select-none"
+                  aria-hidden="true"
+                >
+                  &nbsp;
+                </div>
+              );
+            }
             return (
               <div
                 key={`${sideMode}-row-${row.rowNumber}`}
-                className="leading-tight invisible select-none"
-                aria-hidden="true"
+                className="space-y-[0.4mm]"
               >
-                &nbsp;
+                {singleCellItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-baseline gap-[1.2mm] leading-tight"
+                  >
+                    <span
+                      className="text-slate-500 shrink-0 w-[16mm] truncate"
+                      style={{ fontSize: `${labelSizePt}pt` }}
+                    >
+                      {fieldLabelFor(item.id)}
+                    </span>
+                    <span
+                      className={`truncate ${
+                        item.empty
+                          ? 'text-slate-400 font-mono italic'
+                          : item.id === 'numInscription' ||
+                            item.id === 'reference' ||
+                            item.id === 'numeroCin'
+                            ? 'font-mono font-semibold'
+                            : 'font-semibold'
+                      }`}
+                    >
+                      {item.empty ? '—' : item.value}
+                    </span>
+                  </div>
+                ))}
               </div>
             );
           }
+
           return (
             <div
               key={`${sideMode}-row-${row.rowNumber}`}
-              className="space-y-[0.4mm]"
+              className="grid gap-x-[2mm] gap-y-[0.5mm] leading-tight"
+              style={{
+                gridTemplateColumns: `repeat(${row.columnCount}, minmax(0, 1fr))`,
+              }}
             >
-              {singleCellItems.map((item) => (
+              {!hasVisibleContent ? (
                 <div
-                  key={item.id}
-                  className="flex items-baseline gap-[1.2mm] leading-tight"
+                  className="min-w-0 invisible select-none"
+                  aria-hidden="true"
                 >
-                  <span
-                    className="text-slate-500 shrink-0 w-[16mm] truncate"
+                  <p
+                    className="leading-none"
                     style={{ fontSize: `${labelSizePt}pt` }}
                   >
-                    {fieldLabelFor(item.id)}
-                  </span>
-                  <span
-                    className={`truncate ${
-                      item.id === 'numInscription' ||
-                      item.id === 'reference' ||
-                      item.id === 'numeroCin'
-                        ? 'font-mono font-semibold'
-                        : 'font-semibold'
-                    }`}
-                  >
-                    {item.value}
-                  </span>
+                    &nbsp;
+                  </p>
+                  <p>&nbsp;</p>
                 </div>
-              ))}
+              ) : (
+                row.cellsByCol.map((cell) => {
+                  const cellItems = forceShowFields
+                    ? cell.items
+                    : cell.items.filter((item) => !item.empty);
+                  return (
+                    <div
+                      key={`${sideMode}-cell-${row.rowNumber}-${cell.col}`}
+                      className="min-w-0 space-y-[0.4mm]"
+                    >
+                      {cellItems.map((item) => (
+                        <div key={item.id} className="min-w-0">
+                          <p
+                            className="uppercase text-slate-500 leading-none truncate"
+                            style={{ fontSize: `${labelSizePt}pt` }}
+                          >
+                            {fieldLabelFor(item.id)}
+                          </p>
+                          <p
+                            className={`truncate ${
+                              item.empty
+                                ? 'text-slate-400 font-mono italic'
+                                : item.id === 'numInscription' ||
+                                  item.id === 'reference' ||
+                                  item.id === 'numeroCin'
+                                  ? 'font-mono font-semibold'
+                                  : item.id === 'niveau' ||
+                                      item.id === 'mention' ||
+                                      sideMode === 'back'
+                                    ? 'font-semibold'
+                                    : ''
+                            }`}
+                          >
+                            {item.empty ? '—' : item.value}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })
+              )}
             </div>
           );
-        }
-
-        return (
-          <div
-            key={`${sideMode}-row-${row.rowNumber}`}
-            className="grid gap-x-[2mm] gap-y-[0.5mm] leading-tight"
-            style={{
-              gridTemplateColumns: `repeat(${row.columnCount}, minmax(0, 1fr))`,
-            }}
-          >
-            {!hasVisibleContent ? (
-              <div
-                className="min-w-0 invisible select-none"
-                aria-hidden="true"
-              >
-                <p
-                  className="leading-none"
-                  style={{ fontSize: `${labelSizePt}pt` }}
-                >
-                  &nbsp;
-                </p>
-                <p>&nbsp;</p>
-              </div>
-            ) : (
-              row.cellsByCol.map((cell) => (
-                <div
-                  key={`${sideMode}-cell-${row.rowNumber}-${cell.col}`}
-                  className="min-w-0 space-y-[0.4mm]"
-                >
-                  {cell.items
-                    .filter((item) => !item.empty)
-                    .map((item) => (
-                      <div key={item.id} className="min-w-0">
-                        <p
-                          className="uppercase text-slate-500 leading-none truncate"
-                          style={{ fontSize: `${labelSizePt}pt` }}
-                        >
-                          {fieldLabelFor(item.id)}
-                        </p>
-                        <p
-                          className={`truncate ${
-                            item.id === 'numInscription' ||
-                            item.id === 'reference' ||
-                            item.id === 'numeroCin'
-                              ? 'font-mono font-semibold'
-                              : item.id === 'niveau' ||
-                                  item.id === 'mention' ||
-                                  sideMode === 'back'
-                                ? 'font-semibold'
-                                : ''
-                          }`}
-                        >
-                          {item.value}
-                        </p>
-                      </div>
-                    ))}
-                </div>
-              ))
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
+        })}
+      </div>
+    );
+  };
 
   const footerLeftText = card.footerText?.trim()
     ? card.footerText
@@ -1180,6 +1194,8 @@ export function StudentCardDocument({
                       ? 'uppercase'
                       : undefined,
                     textAlign: footerCustom.align || 'left',
+                    textAlignLast:
+                      footerCustom.align === 'justify' ? 'justify' : undefined,
                   }}
                   className="flex-1 min-w-0 bg-white/90 text-slate-900 rounded px-[0.8mm] outline-none"
                 />
@@ -1202,6 +1218,8 @@ export function StudentCardDocument({
                       ? 'uppercase'
                       : undefined,
                     textAlign: footerCustom.align || 'left',
+                    textAlignLast:
+                      footerCustom.align === 'justify' ? 'justify' : undefined,
                   }}
                 >
                   {footerLeftText}
@@ -1402,6 +1420,8 @@ export function StudentCardDocument({
                           ? 'uppercase'
                           : undefined,
                         textAlign: backNoteCustom.align || 'left',
+                        textAlignLast:
+                          backNoteCustom.align === 'justify' ? 'justify' : undefined,
                       }}
                       className="w-full bg-white/90 text-slate-700 leading-tight outline-none resize-none rounded px-[0.6mm]"
                     />
@@ -1424,6 +1444,8 @@ export function StudentCardDocument({
                           ? 'uppercase'
                           : undefined,
                         textAlign: backNoteCustom.align || 'left',
+                        textAlignLast:
+                          backNoteCustom.align === 'justify' ? 'justify' : undefined,
                       }}
                     >
                       {card.backNote}
@@ -1663,6 +1685,8 @@ export function StudentCardDocument({
                       ? 'uppercase'
                       : undefined,
                     textAlign: legalCustom.align || 'center',
+                    textAlignLast:
+                      legalCustom.align === 'justify' ? 'justify' : undefined,
                   }}
                   className="w-full bg-white/90 text-slate-700 leading-tight outline-none rounded px-[0.6mm]"
                 />
@@ -1685,6 +1709,8 @@ export function StudentCardDocument({
                       ? 'uppercase'
                       : undefined,
                     textAlign: legalCustom.align || 'center',
+                    textAlignLast:
+                      legalCustom.align === 'justify' ? 'justify' : undefined,
                   }}
                 >
                   {texts.legalMention}

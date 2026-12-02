@@ -849,11 +849,16 @@ export function CertificateTemplateEditor({
                     />
                   </Field>
                 </div>
-                <div className="pt-1 pb-1 border-b border-slate-100">
+                <div className="pt-1 pb-1 border-b border-slate-100 grid grid-cols-1 gap-2">
                   <Switch
                     label="Afficher Nom et prénom(s)"
                     checked={template.card.showStudentName !== false}
                     onChange={(v) => patchSection('card', { showStudentName: v })}
+                  />
+                  <Switch
+                    label="Forcer le remplissage / affichage des champs (affiche « — » si non renseigné)"
+                    checked={template.card.showEmptyFields !== false}
+                    onChange={(v) => patchSection('card', { showEmptyFields: v })}
                   />
                 </div>
                 <CardFieldListEditor
@@ -1325,11 +1330,16 @@ export function CertificateTemplateEditor({
                     })
                   }
                 />
-                <div className="pt-2 border-t border-slate-100">
+                <div className="pt-2 border-t border-slate-100 grid grid-cols-1 gap-2">
                   <Switch
                     label="Afficher la filiation (père / mère)"
                     checked={template.blocks.filiation}
                     onChange={(v) => patchSection('blocks', { filiation: v })}
+                  />
+                  <Switch
+                    label="Forcer le remplissage / affichage des champs (affiche « — » si non renseigné)"
+                    checked={template.card.showEmptyFields !== false}
+                    onChange={(v) => patchSection('card', { showEmptyFields: v })}
                   />
                 </div>
               </EditorSection>
