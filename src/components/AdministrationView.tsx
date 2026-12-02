@@ -13,6 +13,8 @@ import {
   Undo2,
   Upload,
   UserCheck,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   DEFAULT_DOCUMENT_TEMPLATES,
@@ -91,6 +93,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
   );
   const [kind, setKind] = useState<DocumentKind>('certificat');
   const [zoom, setZoom] = useState(0.85);
+  const [cardZoom, setCardZoom] = useState(1);
   const [cardSide, setCardSide] = useState<'front' | 'back'>('front');
   const [showPrintSheets, setShowPrintSheets] = useState(false);
   const [activeZone, setActiveZone] = useState<DocumentZoneTarget | null>('header');
@@ -477,6 +480,10 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     const layout = template.layout ?? DEFAULT_DOCUMENT_TEMPLATES.certificat.layout;
     const custom = layout.elementStyles?.[zoneKey];
     const baseFontSize = template.appearance.fontSize || 13;
+    const boxSize = {
+      width: custom?.width,
+      height: custom?.height,
+    };
 
     switch (zoneKey) {
       case 'reference':
@@ -493,6 +500,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           align: custom?.align ?? 'left',
           offsetX: custom?.offsetX ?? 0,
           offsetY: custom?.offsetY ?? 0,
+          ...boxSize,
         };
       case 'title':
         return {
@@ -508,6 +516,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           align: custom?.align ?? layout.titleAlign ?? 'center',
           offsetX: custom?.offsetX ?? 0,
           offsetY: custom?.offsetY ?? 0,
+          ...boxSize,
         };
       case 'body': {
         const bodyStyle =
@@ -530,6 +539,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           align: custom?.align ?? bodyStyle.align ?? 'justify',
           offsetX: custom?.offsetX ?? 0,
           offsetY: custom?.offsetY ?? 0,
+          ...boxSize,
         };
       }
       case 'signature':
@@ -546,6 +556,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           align: custom?.align ?? layout.signatureAlign ?? 'center',
           offsetX: custom?.offsetX ?? 0,
           offsetY: custom?.offsetY ?? 0,
+          ...boxSize,
         };
       case 'qr':
         return {
@@ -558,6 +569,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           align: 'center',
           offsetX: custom?.offsetX ?? 0,
           offsetY: custom?.offsetY ?? 0,
+          ...boxSize,
         };
       case 'footer':
         return {
@@ -573,6 +585,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           align: custom?.align ?? 'left',
           offsetX: custom?.offsetX ?? 0,
           offsetY: custom?.offsetY ?? 0,
+          ...boxSize,
         };
       case 'legalMention':
         return {
@@ -588,6 +601,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           align: custom?.align ?? 'center',
           offsetX: custom?.offsetX ?? 0,
           offsetY: custom?.offsetY ?? 0,
+          ...boxSize,
         };
     }
   };
@@ -988,6 +1002,8 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
       align: custom?.align ?? base.align,
       offsetX: custom?.offsetX ?? 0,
       offsetY: custom?.offsetY ?? 0,
+      width: custom?.width,
+      height: custom?.height,
     };
   };
 
@@ -1085,6 +1101,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           positionControls: {
             x: line.offsetX ?? 0,
             y: line.offsetY ?? 0,
+            hasCustomSize: Boolean((line.width ?? 0) > 0 || (line.height ?? 0) > 0),
             onChange: (x: number, y: number) =>
               handleUpdateCardTitleLine(pageSelection.side, line.id, {
                 offsetX: Math.round(x),
@@ -1094,6 +1111,8 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
               handleUpdateCardTitleLine(pageSelection.side, line.id, {
                 offsetX: 0,
                 offsetY: 0,
+                width: 0,
+                height: 0,
               }),
           },
           onUpdate: (typoPatch: Partial<ElementTypography>) => {
@@ -1124,13 +1143,19 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           positionControls: {
             x: line.offsetX ?? 0,
             y: line.offsetY ?? 0,
+            hasCustomSize: Boolean((line.width ?? 0) > 0 || (line.height ?? 0) > 0),
             onChange: (x: number, y: number) =>
               handleUpdateCardExtraLine(line.id, {
                 offsetX: Math.round(x),
                 offsetY: Math.round(y),
               }),
             onReset: () =>
-              handleUpdateCardExtraLine(line.id, { offsetX: 0, offsetY: 0 }),
+              handleUpdateCardExtraLine(line.id, {
+                offsetX: 0,
+                offsetY: 0,
+                width: 0,
+                height: 0,
+              }),
           },
           onUpdate: (typoPatch: Partial<ElementTypography>) => {
             handleUpdateCardExtraLine(line.id, typoPatch);
@@ -1156,6 +1181,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
           positionControls: {
             x: typo.offsetX ?? 0,
             y: typo.offsetY ?? 0,
+            hasCustomSize: Boolean((typo.width ?? 0) > 0 || (typo.height ?? 0) > 0),
             onChange: (x: number, y: number) =>
               handleUpdateCardZoneStyle(pageSelection.zone, {
                 offsetX: Math.round(x),
@@ -1165,6 +1191,8 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
               handleUpdateCardZoneStyle(pageSelection.zone, {
                 offsetX: 0,
                 offsetY: 0,
+                width: 0,
+                height: 0,
               }),
           },
           onUpdate: meta.hasTypography
@@ -1255,9 +1283,18 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
         positionControls: {
           x: qrTypo.offsetX ?? 0,
           y: qrTypo.offsetY ?? 0,
+          hasCustomSize: Boolean(
+            (qrTypo.width ?? 0) > 0 || (qrTypo.height ?? 0) > 0
+          ),
           onChange: (x: number, y: number) =>
             handleUpdateZonePosition('qr', x, y),
-          onReset: () => handleUpdateZonePosition('qr', 0, 0),
+          onReset: () =>
+            handleUpdateZoneTypography('qr', {
+              offsetX: 0,
+              offsetY: 0,
+              width: 0,
+              height: 0,
+            }),
         },
         onMove: (delta: -1 | 1) => handleMoveSection('signatureQr', delta),
         onDelete: () => {
@@ -1293,9 +1330,18 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
         positionControls: {
           x: zoneTypo.offsetX ?? 0,
           y: zoneTypo.offsetY ?? 0,
+          hasCustomSize: Boolean(
+            (zoneTypo.width ?? 0) > 0 || (zoneTypo.height ?? 0) > 0
+          ),
           onChange: (x: number, y: number) =>
             handleUpdateZonePosition(zoneKey, x, y),
-          onReset: () => handleUpdateZonePosition(zoneKey, 0, 0),
+          onReset: () =>
+            handleUpdateZoneTypography(zoneKey, {
+              offsetX: 0,
+              offsetY: 0,
+              width: 0,
+              height: 0,
+            }),
         },
         onUpdate: (typoPatch: Partial<ElementTypography>) =>
           handleUpdateZoneTypography(zoneKey, typoPatch),
@@ -1395,10 +1441,15 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
             <button
               type="button"
               onClick={handleReset}
+              title={
+                kind === 'certificat'
+                  ? 'Charger le certificat complet par défaut (vous pourrez ensuite retirer ce qui ne vous sert pas)'
+                  : 'Revenir au modèle de carte par défaut'
+              }
               className="px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Réinitialiser
+              {kind === 'certificat' ? 'Certificat par défaut' : 'Modèle par défaut'}
             </button>
           </div>
         </div>
@@ -1650,21 +1701,65 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                     </div>
                   )}
 
-                  <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
-                    <input
-                      type="range"
-                      min={50}
-                      max={110}
-                      step={5}
-                      value={Math.round(zoom * 100)}
-                      onChange={(e) => setZoom(Number(e.target.value) / 100)}
-                      aria-label="Zoom de l'aperçu"
-                      className="w-20 accent-blue-600"
-                    />
-                    <span className="font-mono tabular-nums w-9 text-right">
-                      {Math.round(zoom * 100)}%
-                    </span>
-                  </div>
+                  {(() => {
+                    const isCardSingle = kind === 'carte' && !showPrintSheets;
+                    const activeZoom = isCardSingle ? cardZoom : zoom;
+                    const minZoom = isCardSingle ? 0.4 : 0.5;
+                    const maxZoom = isCardSingle ? 1.8 : 1.2;
+                    const step = isCardSingle ? 0.1 : 0.05;
+                    const applyZoom = (next: number) => {
+                      const clamped = Math.max(
+                        minZoom,
+                        Math.min(maxZoom, Math.round(next * 100) / 100)
+                      );
+                      if (isCardSingle) setCardZoom(clamped);
+                      else setZoom(clamped);
+                    };
+                    return (
+                      <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-slate-200 bg-slate-50 text-[11px] text-slate-700">
+                        <button
+                          type="button"
+                          onClick={() => applyZoom(activeZoom - step)}
+                          disabled={activeZoom <= minZoom + 0.001}
+                          title="Dézoomer"
+                          aria-label="Dézoomer l'aperçu"
+                          className="p-1 rounded hover:bg-white hover:text-slate-900 disabled:opacity-35 transition-colors"
+                        >
+                          <ZoomOut className="w-3.5 h-3.5" />
+                        </button>
+                        <input
+                          type="range"
+                          min={Math.round(minZoom * 100)}
+                          max={Math.round(maxZoom * 100)}
+                          step={5}
+                          value={Math.round(activeZoom * 100)}
+                          onChange={(e) =>
+                            applyZoom(Number(e.target.value) / 100)
+                          }
+                          aria-label="Zoom de l'aperçu"
+                          className="w-16 sm:w-20 accent-blue-600"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => applyZoom(activeZoom + step)}
+                          disabled={activeZoom >= maxZoom - 0.001}
+                          title="Zoomer"
+                          aria-label="Zoomer l'aperçu"
+                          className="p-1 rounded hover:bg-white hover:text-slate-900 disabled:opacity-35 transition-colors"
+                        >
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyZoom(isCardSingle ? 1 : 0.85)}
+                          title="Réinitialiser le zoom"
+                          className="font-mono tabular-nums px-1 py-0.5 rounded hover:bg-white text-[11px] min-w-[38px] text-center"
+                        >
+                          {Math.round(activeZoom * 100)}%
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   <button
                     type="button"
@@ -1870,6 +1965,26 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                           patchSection('texts', { legalMention })
                         }
                         onUpdateZonePosition={handleUpdateZonePosition}
+                        onUpdateZoneBox={(zoneKey, patch) =>
+                          handleUpdateZoneTypography(zoneKey, patch)
+                        }
+                        onUpdateFreeZoneBox={(zoneId, patch) =>
+                          updateTemplate((current) => {
+                            const curLayout =
+                              current.layout ??
+                              DEFAULT_DOCUMENT_TEMPLATES.certificat.layout;
+                            return {
+                              ...current,
+                              layout: {
+                                ...curLayout,
+                                freeZones: (curLayout.freeZones ?? []).map(
+                                  (z) =>
+                                    z.id === zoneId ? { ...z, ...patch } : z
+                                ),
+                              },
+                            };
+                          })
+                        }
                         onRestoreSection={handleRestoreSection}
                       />
                     )
@@ -1893,10 +2008,14 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                   ) : (
                     (() => {
                       const targetWidth =
-                        canvasWidth > 0 ? canvasWidth - 48 : 680;
+                        canvasWidth > 0 ? canvasWidth - 48 : 520;
+                      const fitCardScale = Math.max(
+                        0.85,
+                        Math.min(1.55, targetWidth / 324)
+                      );
                       const cardScale = Math.max(
-                        1,
-                        Math.min(3.5, targetWidth / 324)
+                        0.55,
+                        Math.min(2.8, fitCardScale * cardZoom)
                       );
                       return (
                         <div
@@ -1927,6 +2046,9 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                                 offsetY: y,
                               })
                             }
+                            onUpdateCardTitleLineBox={(side, id, patch) =>
+                              handleUpdateCardTitleLine(side, id, patch)
+                            }
                             onAddCardTitleLine={handleAddCardTitleLine}
                             onUpdateCardExtraLineText={(id, text) =>
                               handleUpdateCardExtraLine(id, { text })
@@ -1937,12 +2059,18 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                                 offsetY: y,
                               })
                             }
+                            onUpdateCardExtraLineBox={(id, patch) =>
+                              handleUpdateCardExtraLine(id, patch)
+                            }
                             onAddCardExtraLine={handleAddCardExtraLine}
                             onUpdateCardZonePosition={(zone, x, y) =>
                               handleUpdateCardZoneStyle(zone, {
                                 offsetX: x,
                                 offsetY: y,
                               })
+                            }
+                            onUpdateCardZoneBox={(zone, patch) =>
+                              handleUpdateCardZoneStyle(zone, patch)
                             }
                             onUpdateCardZoneText={(zone, text) => {
                               if (zone === 'footer') {

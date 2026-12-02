@@ -63,6 +63,25 @@ interface AccueilViewProps {
 }
 
 const CERT_CHUNK_SIZE = 150;
+const SELECTED_INSCRIPTIONS_STORAGE_KEY =
+  'portail_scolarite_uu_selected_inscriptions_v1';
+
+function loadStoredSelectedIds(): Set<number> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.sessionStorage.getItem(SELECTED_INSCRIPTIONS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(
+      parsed.filter(
+        (id): id is number => typeof id === 'number' && Number.isFinite(id)
+      )
+    );
+  } catch {
+    return new Set();
+  }
+}
 
 export type QuickFilterMode =
   | 'all'
@@ -104,8 +123,28 @@ export function AccueilView({
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(25);
 
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() =>
+    loadStoredSelectedIds()
+  );
+  const [showSelectedList, setShowSelectedList] = useState<boolean>(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const ids = Array.from(selectedIds);
+      if (ids.length === 0) {
+        window.sessionStorage.removeItem(SELECTED_INSCRIPTIONS_STORAGE_KEY);
+      } else {
+        window.sessionStorage.setItem(
+          SELECTED_INSCRIPTIONS_STORAGE_KEY,
+          JSON.stringify(ids)
+        );
+      }
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }, [selectedIds]);
 
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [editingRow, setEditingRow] = useState<EnrichedInscription | null>(null);
@@ -377,8 +416,22 @@ export function AccueilView({
   }, [filteredRows, safePage, pageSize]);
 
   const selectedRows = useMemo(
-    () => filteredRows.filter((r) => selectedIds.has(r.idInscription)),
+    () => allEnriched.filter((r) => selectedIds.has(r.idInscription)),
+    [allEnriched, selectedIds]
+  );
+
+  const selectedInFilteredCount = useMemo(
+    () =>
+      filteredRows.reduce(
+        (count, r) => count + (selectedIds.has(r.idInscription) ? 1 : 0),
+        0
+      ),
     [filteredRows, selectedIds]
+  );
+
+  const selectedOutsideFilterCount = Math.max(
+    0,
+    selectedRows.length - selectedInFilteredCount
   );
 
   const allPageSelected =
@@ -408,7 +461,6 @@ export function AccueilView({
     setSelectedParcours('');
     setQuickFilter('all');
     setSearchQuery('');
-    setSelectedIds(new Set());
     setPage(1);
   };
 
@@ -434,10 +486,17 @@ export function AccueilView({
   };
 
   const selectAllFiltered = () => {
-    setSelectedIds(new Set(filteredRows.map((r) => r.idInscription)));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      filteredRows.forEach((r) => next.add(r.idInscription));
+      return next;
+    });
   };
 
-  const clearSelection = () => setSelectedIds(new Set());
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+    setShowSelectedList(false);
+  };
 
   const confirmDelete = () => {
     if (!deleteTarget) return;
@@ -1063,83 +1122,123 @@ export function AccueilView({
 
         {/* Bulk Selection Bar */}
         {selectedRows.length > 0 && (
-          <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3 text-xs text-blue-900">
-              <span className="font-semibold tabular-nums">
-                {selectedRows.length} inscription(s) sélectionnée(s)
-              </span>
-              <span className="hidden sm:inline text-[11px] text-blue-700/80">
-                Cartes : {cardPerSheetLabel}
-              </span>
-              {selectedRows.length < filteredRows.length && (
+          <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs text-blue-900">
+                <span className="font-semibold tabular-nums">
+                  {selectedRows.length} inscription(s) sélectionnée(s)
+                </span>
+                {selectedOutsideFilterCount > 0 && (
+                  <span className="px-2 py-0.5 text-[11px] font-medium bg-white/90 text-blue-800 border border-blue-200 rounded-full tabular-nums">
+                    dont {selectedOutsideFilterCount} hors recherche/filtre
+                  </span>
+                )}
+                <span className="hidden sm:inline text-[11px] text-blue-700/80">
+                  Cartes : {cardPerSheetLabel}
+                </span>
                 <button
                   type="button"
-                  onClick={selectAllFiltered}
+                  onClick={() => setShowSelectedList((v) => !v)}
                   className="text-blue-700 font-medium hover:underline"
                 >
-                  Tout sélectionner ({filteredRows.length})
+                  {showSelectedList
+                    ? 'Masquer la liste'
+                    : `Voir la sélection (${selectedRows.length})`}
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={clearSelection}
-                className="text-slate-600 hover:text-slate-900 hover:underline"
-              >
-                Désélectionner
-              </button>
+                {selectedInFilteredCount < filteredRows.length && (
+                  <button
+                    type="button"
+                    onClick={selectAllFiltered}
+                    className="text-blue-700 font-medium hover:underline"
+                  >
+                    Ajouter les {filteredRows.length} résultats
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={clearSelection}
+                  className="text-slate-600 hover:text-slate-900 hover:underline"
+                >
+                  Désélectionner tout
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {!isMobile && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handlePrintCertificates(selectedRows)}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Imprimer certificats ({selectedRows.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePrintCards(selectedRows)}
+                      title="Imprimer les cartes étudiantes (plusieurs cartes par feuille A4, recto / verso)"
+                      className="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 inline-flex items-center gap-1.5"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      Cartes ({Math.min(selectedRows.length, 200)})
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setBatchReinscribeOpen(true)}
+                  className="px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-100 border border-emerald-300 rounded-md hover:bg-emerald-200 inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Réinscrire en lot
+                </button>
+                {!isMobile && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setPendingExcelExportRows(selectedRows)}
+                      className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Exporter sélection
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBulkDeleteOpen(true)}
+                      className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 inline-flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Supprimer
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {!isMobile && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handlePrintCertificates(selectedRows)}
-                    className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5"
+            {showSelectedList && (
+              <div className="pt-2 border-t border-blue-200/80 flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                {selectedRows.map((row) => (
+                  <span
+                    key={row.idInscription}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] bg-white border border-blue-200 text-slate-800 rounded-full"
                   >
-                    <Printer className="w-3.5 h-3.5" />
-                    Imprimer certificats ({selectedRows.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handlePrintCards(selectedRows)}
-                    title="Imprimer les cartes étudiantes (plusieurs cartes par feuille A4, recto / verso)"
-                    className="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 inline-flex items-center gap-1.5"
-                  >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    Cartes ({Math.min(selectedRows.length, 200)})
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => setBatchReinscribeOpen(true)}
-                className="px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-100 border border-emerald-300 rounded-md hover:bg-emerald-200 inline-flex items-center gap-1.5"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Réinscrire en lot
-              </button>
-              {!isMobile && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setPendingExcelExportRows(selectedRows)}
-                    className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Exporter sélection
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBulkDeleteOpen(true)}
-                    className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 inline-flex items-center gap-1.5"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Supprimer
-                  </button>
-                </>
-              )}
-            </div>
+                    <span className="font-semibold">{row.nom}</span>
+                    <span>{row.prenom}</span>
+                    <span className="text-slate-500">· {row.niveau}</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleSelectRow(row.idInscription)}
+                      title={`Retirer ${row.nom} ${row.prenom} de la sélection`}
+                      aria-label={`Retirer ${row.nom} ${row.prenom}`}
+                      className="text-slate-400 hover:text-red-600 transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -1342,22 +1441,6 @@ export function AccueilView({
                       </button>
                       <button
                         type="button"
-                        onClick={() => openCertificate(row)}
-                        className="px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 inline-flex items-center gap-1"
-                      >
-                        <FileCheck2 className="w-3.5 h-3.5" />
-                        Certificat
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handlePrintSingleCard(row)}
-                        className="px-2.5 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 inline-flex items-center gap-1"
-                      >
-                        <CreditCard className="w-3.5 h-3.5" />
-                        Carte
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => {
                           setEditingRow(row);
                           setReinscribeId(null);
@@ -1368,16 +1451,6 @@ export function AccueilView({
                         <Pencil className="w-3.5 h-3.5" />
                         Modifier
                       </button>
-                      {!isMobile && (
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(row)}
-                          aria-label={`Supprimer ${row.nom} ${row.prenom}`}
-                          className="p-1.5 text-red-600 bg-red-50/70 border border-red-200 rounded-md hover:bg-red-100"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
                     </div>
                   </div>
                 );

@@ -4766,4 +4766,84 @@ describe('Paramétrage Carte étudiant Recto / Verso (grille 2 par ligne & donn�
   });
 });
 
+describe('Redimensionnement des zones (width / height)', () => {
+  it('conserve les dimensions personnalisées des zones de la carte et du certificat après fusion', () => {
+    const mergedCard = mergeDocumentTemplate('carte', {
+      card: {
+        ...DEFAULT_DOCUMENT_TEMPLATES.carte.card,
+        elementStyles: {
+          signature: {
+            offsetX: -12,
+            offsetY: 4,
+            width: 148,
+            height: 62,
+          },
+          photo: {
+            width: 96,
+            height: 118,
+          },
+        },
+        extraLines: [
+          {
+            id: 'extra_1',
+            text: 'Mention spéciale',
+            side: 'back',
+            fontFamily: 'Arial',
+            fontSize: 7,
+            bold: false,
+            italic: false,
+            underline: false,
+            uppercase: false,
+            align: 'left',
+            offsetX: 6,
+            offsetY: -2,
+            width: 160,
+            height: 24,
+          },
+        ],
+      },
+    });
+
+    assert.equal(mergedCard.card.elementStyles?.signature?.width, 148);
+    assert.equal(mergedCard.card.elementStyles?.signature?.height, 62);
+    assert.equal(mergedCard.card.elementStyles?.signature?.offsetX, -12);
+    assert.equal(mergedCard.card.elementStyles?.photo?.width, 96);
+    assert.equal(mergedCard.card.elementStyles?.photo?.height, 118);
+    assert.equal(mergedCard.card.extraLines?.[0]?.width, 160);
+    assert.equal(mergedCard.card.extraLines?.[0]?.height, 24);
+
+    const mergedCert = mergeDocumentTemplate('certificat', {
+      layout: {
+        ...DEFAULT_DOCUMENT_TEMPLATES.certificat.layout,
+        elementStyles: {
+          signature: {
+            offsetX: -20,
+            offsetY: 10,
+            width: 310,
+            height: 145,
+          },
+        },
+        freeZones: [
+          {
+            id: 'fz_1',
+            label: 'Note libre',
+            text: 'Texte test',
+            position: 'body',
+            align: 'left',
+            enabled: true,
+            width: 420,
+            height: 90,
+          },
+        ],
+      },
+    });
+
+    assert.equal(mergedCert.layout.elementStyles?.signature?.width, 310);
+    assert.equal(mergedCert.layout.elementStyles?.signature?.height, 145);
+    assert.equal(mergedCert.layout.freeZones?.[0]?.width, 420);
+    assert.equal(mergedCert.layout.freeZones?.[0]?.height, 90);
+  });
+});
+
+
 

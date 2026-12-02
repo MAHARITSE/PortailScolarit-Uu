@@ -31,6 +31,7 @@ interface PageElementToolbarProps {
   positionControls?: {
     x: number;
     y: number;
+    hasCustomSize?: boolean;
     onChange: (x: number, y: number) => void;
     onReset: () => void;
   };
@@ -95,7 +96,8 @@ export function PageElementToolbar({
   const hasOffset =
     Boolean(positionControls) &&
     (Math.round(positionControls?.x ?? 0) !== 0 ||
-      Math.round(positionControls?.y ?? 0) !== 0);
+      Math.round(positionControls?.y ?? 0) !== 0 ||
+      Boolean(positionControls?.hasCustomSize));
 
   const hasPrimaryControls = Boolean((value && onUpdate) || qrControls);
 
@@ -273,7 +275,7 @@ export function PageElementToolbar({
               <button
                 type="button"
                 onClick={positionControls.onReset}
-                title="Réinitialiser la position (0, 0)"
+                title="Réinitialiser la position et la taille"
                 className={actionBtnClass}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
