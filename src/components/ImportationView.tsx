@@ -263,43 +263,22 @@ export function ImportationView({
   );
 
   return (
-    <div className="space-y-4 sm:space-y-6 min-w-0">
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-6 space-y-4 sm:space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 rounded-lg bg-blue-50 text-blue-700 shrink-0">
-              <FileSpreadsheet className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-semibold text-slate-900 font-display">
-                Importation Excel
-              </h2>
-              <p className="text-xs text-slate-500">
-                Support multi-feuilles, détection automatique des colonnes (y compris les photos intégrées dans la colonne Photo) et cohérence multi-années (5–10 ans) anti-doublons
-              </p>
-            </div>
-          </div>
+    <div className="space-y-4 min-w-0">
+      <div className="bg-white border border-slate-200/90 rounded-lg p-3.5 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-slate-500 min-w-0">
+            Import multi-feuilles avec détection des colonnes, photos intégrées et anti-doublons multi-années · Année active :{' '}
+            <strong className="font-mono text-slate-700">{anneeActive || '—'}</strong>
+          </p>
 
           <button
             type="button"
             onClick={downloadExcelTemplate}
-            className="w-full sm:w-auto justify-center px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5"
+            className="w-full sm:w-auto justify-center px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 shrink-0"
           >
-            <Download className="w-4 h-4 shrink-0" />
-            Télécharger le modèle Excel ({EXCEL_IMPORT_FIELDS.length} colonnes)
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            Modèle Excel ({EXCEL_IMPORT_FIELDS.length} col.)
           </button>
-        </div>
-
-        <div className="flex items-start gap-2 px-3 sm:px-3.5 py-2.5 bg-blue-50 border border-blue-200 rounded-md text-xs text-blue-900">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <p className="min-w-0 break-words">
-            Année de travail en cours :{' '}
-            <strong className="font-mono tabular-nums">{anneeActive || '—'}</strong>.
-            Les inscriptions importées conservent l&apos;année indiquée dans la
-            colonne <span className="font-mono">Année Universitaire</span> ;
-            utilisez le sélecteur d&apos;année de l&apos;en-tête pour consulter
-            une autre année.
-          </p>
         </div>
 
         {/* Upload Zone */}

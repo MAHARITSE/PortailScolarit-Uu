@@ -1,8 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  BarChart3,
-  CalendarRange,
   CheckCircle2,
   Layers,
   ShieldCheck,
@@ -52,31 +50,7 @@ export function DashboardView({
   const maxFaculteTotal = Math.max(1, ...stats.byFaculte.map((f) => f.total));
 
   return (
-    <div className="space-y-4 sm:space-y-6 min-w-0">
-      {/* Header & Year Selector */}
-      <div className="bg-white border border-slate-200 rounded-lg px-3.5 sm:px-5 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="p-2 rounded-lg bg-blue-50 text-blue-700 shrink-0">
-            <BarChart3 className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-semibold text-slate-900 font-display">
-              Tableau de Bord &amp; Contrôle Qualité
-            </h2>
-            <p className="text-xs text-slate-500">
-              Indicateurs d&apos;effectifs, répartition académique et audit d&apos;intégrité
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 border border-blue-200 rounded-md">
-          <CalendarRange className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-          <span className="text-xs font-medium text-blue-900">
-            Année universitaire {anneeActive || '—'}
-          </span>
-        </div>
-      </div>
-
+    <div className="space-y-4 min-w-0">
       {/* Top KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-5 space-y-1.5 sm:space-y-2 min-w-0">

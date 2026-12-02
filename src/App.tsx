@@ -9,14 +9,12 @@ import {
   LayoutTemplate,
   Loader2,
   Mail,
-  Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Phone,
   Plus,
   RefreshCw,
   Table2,
-  X,
 } from 'lucide-react';
 import { AccueilView, QuickFilterMode } from './components/AccueilView';
 import { AdministrationView } from './components/AdministrationView';
@@ -109,7 +107,6 @@ export default function App() {
       setActiveView('accueil');
     }
   }, [isMobile, activeView]);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [sidebarVisible, setSidebarVisible] = useState<boolean>(() =>
     loadSidebarVisible()
   );
@@ -153,7 +150,6 @@ export default function App() {
     setWampServer(null);
     setWampSyncing(false);
     setWampRefreshing(false);
-    setMobileMenuOpen(false);
     setNewYearModalOpen(false);
     setWampStatus('unavailable');
   }, [wampMode]);
@@ -401,7 +397,6 @@ export default function App() {
   const handleJumpToStudents = useCallback((filter: QuickFilterMode) => {
     setPendingQuickFilter(filter);
     setActiveView('accueil');
-    setMobileMenuOpen(false);
   }, []);
 
   const anneeOptions = useMemo(() => sortAnneesDesc(db.annees), [db.annees]);
@@ -440,20 +435,6 @@ export default function App() {
   const currentNav =
     NAV_ITEMS.find((item) => item.key === activeView) ?? NAV_ITEMS[0];
 
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileMenuOpen(false);
-    };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [mobileMenuOpen]);
-
   // En mode serveur distant, bloque tout accès tant que la connexion au serveur n'est pas active
   if (wampMode && wampStatus !== 'connected') {
     return (
@@ -467,74 +448,51 @@ export default function App() {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 flex print:block print:min-h-0 print:overflow-visible print:bg-white">
-      {/* Mobile Drawer Backdrop */}
-      {mobileMenuOpen && (
-        <div
-          className="no-print fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-[1px] lg:hidden"
-          onClick={() => setMobileMenuOpen(false)}
-        />
-      )}
-
-      {/* Sidebar (256px desktop rétractable / drawer mobile) */}
+      {/* Sidebar desktop rétractable (masquée sur téléphone/tablette où une seule vue est active) */}
       <aside
         id="main-sidebar"
-        className={`no-print fixed lg:sticky top-0 left-0 z-50 lg:z-40 h-[100dvh] lg:h-screen w-72 max-w-[85vw] shrink-0 bg-white border-r border-slate-200 transition-[transform,width,visibility] duration-200 ease-in-out shadow-xl lg:shadow-none lg:overflow-hidden ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-        } lg:translate-x-0 ${
+        className={`no-print hidden lg:block lg:sticky top-0 left-0 z-40 h-screen shrink-0 bg-white border-r border-slate-200 transition-[width,visibility] duration-200 ease-in-out overflow-hidden ${
           sidebarVisible
-            ? 'lg:w-64 lg:border-r lg:visible'
+            ? 'lg:w-60 lg:border-r lg:visible'
             : 'lg:w-0 lg:border-r-0 lg:invisible lg:pointer-events-none'
         }`}
       >
-        <div className="w-full lg:w-64 h-full flex flex-col">
+        <div className="w-60 h-full flex flex-col">
           {/* Brand Block */}
-          <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <img
-                src={resolveAssetUrl('/assets/logo-uu.jpg')}
-                alt="Logo Université de Toliara"
-                referrerPolicy="no-referrer"
-                className="w-10 h-10 object-contain shrink-0 rounded border border-slate-200 bg-white p-0.5"
-              />
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-900 truncate font-display">
-                  Portail Scolarité Uu
-                </div>
-                <div className="text-[11px] text-slate-500 truncate">
-                  Université de Toliara
-                </div>
+          <div className="px-4 py-3.5 border-b border-slate-200/80 flex items-center gap-3">
+            <img
+              src={resolveAssetUrl('/assets/logo-uu.jpg')}
+              alt="Logo Université de Toliara"
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 object-contain shrink-0 rounded border border-slate-200 bg-white p-0.5"
+            />
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-900 truncate font-display">
+                Portail Scolarité Uu
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">
+                Université de Toliara
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(false)}
-              className="lg:hidden p-2 -mr-1 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-md"
-              aria-label="Fermer le menu"
-            >
-              <X className="w-5 h-5" />
-            </button>
           </div>
 
           {/* Navigation Links */}
-          <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-            {(isMobile ? NAV_ITEMS.filter((item) => item.key === 'accueil') : NAV_ITEMS).map((item) => {
+          <nav className="flex-1 px-2.5 py-3 space-y-0.5 overflow-y-auto">
+            {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = activeView === item.key;
               return (
                 <button
                   key={item.key}
                   type="button"
-                  onClick={() => {
-                    setActiveView(item.key);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
+                  onClick={() => setActiveView(item.key)}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
                     isActive
                       ? 'bg-blue-50 text-blue-700'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
-                  <span className="flex items-center gap-3 min-w-0">
+                  <span className="flex items-center gap-2.5 min-w-0">
                     <Icon
                       className={`w-4 h-4 shrink-0 ${
                         isActive ? 'text-blue-600' : 'text-slate-400'
@@ -553,19 +511,16 @@ export default function App() {
           </nav>
 
           {/* Institutional Footer */}
-          <div className="px-4 py-3.5 pb-safe border-t border-slate-200 flex items-center gap-2.5 text-xs text-slate-500">
+          <div className="px-4 py-3 border-t border-slate-200/80 flex items-center gap-2.5 text-xs text-slate-500">
             <img
               src={resolveAssetUrl('/assets/phoenix-logo.png')}
               alt="Phoenix"
               referrerPolicy="no-referrer"
-              className="w-6 h-6 object-contain shrink-0"
+              className="w-5 h-5 object-contain shrink-0"
             />
             <div className="min-w-0">
-              <p className="font-medium text-slate-700 truncate">
-                Scolarité Centrale
-              </p>
-              <p className="text-[11px] text-slate-400 truncate">
-                DSIN · Université de Toliara
+              <p className="font-medium text-slate-700 truncate text-[11px]">
+                Scolarité Centrale · DSIN
               </p>
             </div>
           </div>
@@ -575,23 +530,15 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 max-w-full flex flex-col print:block print:max-w-none">
         {/* Top Bar */}
-        <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-1 text-slate-600 hover:bg-slate-100 rounded-md shrink-0"
-              aria-label="Ouvrir le menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
+        <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80 px-3 sm:px-5 py-2 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={handleToggleSidebar}
-              className={`hidden lg:inline-flex items-center gap-1.5 px-2 py-1.5 -ml-1 text-xs font-medium rounded-md border transition-colors shrink-0 ${
+              className={`hidden lg:inline-flex items-center justify-center p-1.5 -ml-1 rounded-md transition-colors shrink-0 ${
                 sidebarVisible
-                  ? 'text-slate-600 bg-white border-slate-200 hover:text-slate-900 hover:bg-slate-100'
-                  : 'text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100'
+                  ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                  : 'text-blue-700 bg-blue-50 hover:bg-blue-100'
               }`}
               title={
                 sidebarVisible
@@ -607,26 +554,14 @@ export default function App() {
               aria-controls="main-sidebar"
             >
               {sidebarVisible ? (
-                <>
-                  <PanelLeftClose className="w-4 h-4 shrink-0" />
-                  <span className="hidden xl:inline">Masquer le menu</span>
-                </>
+                <PanelLeftClose className="w-4 h-4 shrink-0" />
               ) : (
-                <>
-                  <PanelLeftOpen className="w-4 h-4 shrink-0" />
-                  <span>Afficher le menu</span>
-                </>
+                <PanelLeftOpen className="w-4 h-4 shrink-0" />
               )}
             </button>
-            <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-slate-400 hidden sm:inline whitespace-nowrap">
-                Portail Scolarité Uu
-              </span>
-              <span className="text-slate-300 hidden sm:inline">/</span>
-              <h1 className="font-semibold text-slate-900 truncate font-display text-[13px] sm:text-sm">
-                {currentNav.label}
-              </h1>
-            </div>
+            <h1 className="font-semibold text-slate-900 truncate font-display text-sm sm:text-[15px]">
+              {currentNav.label}
+            </h1>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -636,7 +571,7 @@ export default function App() {
                 onClick={() => void syncFromWampIfChanged({ force: true, manual: true })}
                 disabled={wampSyncing || wampRefreshing}
                 title="Actualiser les données"
-                className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-[11px] font-medium rounded-md border bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-75 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-medium rounded-md border bg-white border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-75 transition-colors whitespace-nowrap"
               >
                 {wampSyncing || wampRefreshing ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-600 shrink-0" />
@@ -652,18 +587,13 @@ export default function App() {
                 </span>
               </button>
             )}
-            <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md">
+            <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-md">
               <CalendarRange className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <label
-                htmlFor="annee-active"
-                className="text-[11px] font-medium text-slate-500 hidden sm:inline whitespace-nowrap"
-              >
-                Année
-              </label>
               <select
                 id="annee-active"
                 value={anneeActive}
                 onChange={(e) => handleAnneeChange(e.target.value)}
+                aria-label="Année universitaire de travail"
                 title="Année universitaire de travail"
                 className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer max-w-[92px] sm:max-w-none"
               >
@@ -682,34 +612,21 @@ export default function App() {
                 onClick={() => setNewYearModalOpen(true)}
                 title="Créer une nouvelle année universitaire"
                 aria-label="Créer une nouvelle année universitaire"
-                className="ml-0.5 p-1 sm:px-1.5 sm:py-0.5 text-[11px] font-semibold text-blue-700 bg-blue-100/80 hover:bg-blue-200/80 rounded inline-flex items-center gap-1 transition-colors"
+                className="ml-0.5 p-1 text-blue-700 hover:bg-blue-100/80 rounded inline-flex items-center transition-colors"
               >
-                <Plus className="w-3 h-3" />
-                <span className="hidden md:inline">Nouvelle</span>
+                <Plus className="w-3.5 h-3.5" />
               </button>
             </div>
-            {!isMobile && activeView !== 'dashboard' && anomalyCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setActiveView('dashboard')}
-                className="hidden lg:inline-flex px-2.5 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100 items-center gap-1.5 whitespace-nowrap"
-              >
-                <span>{anomalyCount} anomalies qualité</span>
-              </button>
-            )}
           </div>
         </header>
 
         {/* Viewport */}
-        <main className="flex-1 p-3 sm:p-6 pb-20 lg:pb-6 w-full max-w-full min-w-0 print:block print:p-0 print:max-w-none">
+        <main className="flex-1 p-3 sm:p-5 pb-16 lg:pb-5 w-full max-w-full min-w-0 print:block print:p-0 print:max-w-none">
           {activeView === 'accueil' && (
             <AccueilView
               db={db}
               anneeActive={anneeActive}
               onUpdateDb={handleUpdateDb}
-              onOpenTemplates={
-                isMobile ? undefined : () => setActiveView('administration')
-              }
               initialQuickFilter={pendingQuickFilter}
               onClearInitialFilter={() => setPendingQuickFilter('all')}
             />

@@ -203,9 +203,7 @@ type CertificateEditorSectionId =
   | 'qr'
   | 'footer'
   | 'order'
-  | 'themes'
-  | 'colors'
-  | 'typography'
+  | 'appearance'
   | 'print';
 
 const CERT_ZONE_TO_SECTION: Partial<
@@ -1619,7 +1617,7 @@ export function CertificateTemplateEditor({
                   title="Champs du verso"
                   fields={template.card.backFields ?? DEFAULT_CARD_BACK_FIELDS}
                   positions={template.card.backFieldPositions}
-                  layout={template.card.backLayout ?? '2col'}
+                  layout={template.card.backLayout ?? '1col'}
                   onChange={(nextFields, nextPositions) =>
                     patchSection('card', {
                       backFields: nextFields,
@@ -3022,95 +3020,85 @@ export function CertificateTemplateEditor({
           </EditorSection>
 
           <EditorSection
-            title="Thèmes rapides"
-            description="Appliquez un style prédéfini puis ajustez-le librement"
+            title="Apparence, couleurs & typographie"
+            description="Thèmes rapides, palette, police et marges"
             icon={<Palette className="w-4 h-4" />}
-            {...certSectionProps('themes')}
+            {...certSectionProps('appearance')}
           >
-                <div className="grid grid-cols-1 gap-2">
-                  {presets.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        const next = mergeDocumentTemplate(kind, {
-                          ...template,
-                          ...preset.patch,
-                          header: template.header,
-                          signature: template.signature,
-                          footer: template.footer,
-                          fields: template.fields,
-                          rows: template.rows,
-                        });
-                        replaceTemplate(next);
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-1.5">
+                {presets.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      const next = mergeDocumentTemplate(kind, {
+                        ...template,
+                        ...preset.patch,
+                        header: template.header,
+                        signature: template.signature,
+                        footer: template.footer,
+                        fields: template.fields,
+                        rows: template.rows,
+                      });
+                      replaceTemplate(next);
+                    }}
+                    className="w-full text-left px-3 py-1.5 border border-slate-200 rounded-md hover:border-blue-400 hover:bg-blue-50/40 transition-colors flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-800">
+                        {preset.name}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {preset.description}
+                      </p>
+                    </div>
+                    <span
+                      className="w-4 h-4 rounded-full border border-slate-200 shrink-0"
+                      style={{
+                        backgroundColor:
+                          preset.patch.card?.headerColor ||
+                          preset.patch.appearance?.accentColor ||
+                          '#0f172a',
                       }}
-                      className="w-full text-left px-3 py-2 border border-slate-200 rounded-md hover:border-blue-400 hover:bg-blue-50/40 transition-colors flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-800">
-                          {preset.name}
-                        </p>
-                        <p className="text-[11px] text-slate-500 truncate">
-                          {preset.description}
-                        </p>
-                      </div>
-                      <span
-                        className="w-5 h-5 rounded-full border border-slate-200 shrink-0"
-                        style={{
-                          backgroundColor:
-                            preset.patch.card?.headerColor ||
-                            preset.patch.appearance?.accentColor ||
-                            '#0f172a',
-                        }}
-                      />
-                    </button>
-                  ))}
-                </div>
-              </EditorSection>
+                    />
+                  </button>
+                ))}
+              </div>
 
-          <EditorSection
-            title="Couleurs & surface"
-            icon={<Palette className="w-4 h-4" />}
-            {...certSectionProps('colors')}
-          >
-                <div className="grid grid-cols-2 gap-2">
-                  <ColorField
-                    label="Couleur d’accent"
-                    value={template.appearance.accentColor}
-                    onChange={(v) =>
-                      patchSection('appearance', { accentColor: v })
-                    }
-                  />
-                  <ColorField
-                    label="Couleur du texte"
-                    value={template.appearance.textColor}
-                    onChange={(v) => patchSection('appearance', { textColor: v })}
-                  />
-                  <ColorField
-                    label="Fond du document"
-                    value={layout.backgroundColor || '#ffffff'}
-                    onChange={(v) =>
-                      patchSection('layout', { backgroundColor: v })
-                    }
-                  />
-                  <ColorField
-                    label="Trait d’en-tête"
-                    value={
-                      layout.headerDividerColor ||
-                      template.appearance.accentColor
-                    }
-                    onChange={(v) =>
-                      patchSection('layout', { headerDividerColor: v })
-                    }
-                  />
-                </div>
-              </EditorSection>
+              <div className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-2">
+                <ColorField
+                  label="Couleur d’accent"
+                  value={template.appearance.accentColor}
+                  onChange={(v) =>
+                    patchSection('appearance', { accentColor: v })
+                  }
+                />
+                <ColorField
+                  label="Couleur du texte"
+                  value={template.appearance.textColor}
+                  onChange={(v) => patchSection('appearance', { textColor: v })}
+                />
+                <ColorField
+                  label="Fond du document"
+                  value={layout.backgroundColor || '#ffffff'}
+                  onChange={(v) =>
+                    patchSection('layout', { backgroundColor: v })
+                  }
+                />
+                <ColorField
+                  label="Trait d’en-tête"
+                  value={
+                    layout.headerDividerColor ||
+                    template.appearance.accentColor
+                  }
+                  onChange={(v) =>
+                    patchSection('layout', { headerDividerColor: v })
+                  }
+                />
+              </div>
 
-          <EditorSection
-            title="Marges & typographie"
-            icon={<Type className="w-4 h-4" />}
-            {...certSectionProps('typography')}
-          >
+              <div className="pt-3 border-t border-slate-100 space-y-3">
                 <Field label="Police globale">
                   <select
                     value={template.appearance.fontFamily}
@@ -3206,7 +3194,9 @@ export function CertificateTemplateEditor({
                     </>
                   )}
                 </div>
-              </EditorSection>
+              </div>
+            </div>
+          </EditorSection>
 
           <EditorSection
             title="Impression & format"

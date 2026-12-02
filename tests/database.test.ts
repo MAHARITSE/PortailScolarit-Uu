@@ -4459,9 +4459,11 @@ describe('Paramétrage Carte étudiant Recto / Verso (grille 2 par ligne & donn�
   it('fournit les réglages par défaut recto/verso et respecte l’ordre exact ligne.colonne', () => {
     const tpl = mergeDocumentTemplate('carte', {});
     assert.equal(tpl.card.frontLayout, '2col');
-    assert.equal(tpl.card.backLayout, '2col');
+    assert.equal(tpl.card.backLayout, '1col');
     assert.deepEqual(tpl.card.frontFields, DEFAULT_CARD_FRONT_FIELDS);
     assert.deepEqual(tpl.card.backFields, DEFAULT_CARD_BACK_FIELDS);
+    assert.ok(tpl.card.frontFields.length >= 8);
+    assert.ok(tpl.card.backFields.length >= 9);
 
     const db = getSeedDatabase();
     const record = {

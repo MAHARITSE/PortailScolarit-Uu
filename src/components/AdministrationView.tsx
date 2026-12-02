@@ -4,8 +4,6 @@ import {
   Download,
   Eye,
   FileBadge,
-  LayoutTemplate,
-  Plus,
   Printer,
   Redo2,
   RotateCcw,
@@ -55,7 +53,6 @@ import { CertificatePrintSheets } from './CertificatePrintSheets';
 import { CertificateTemplateEditor } from './CertificateTemplateEditor';
 import { PageElementToolbar } from './PageElementToolbar';
 import { StudentCardDocument } from './StudentCardDocument';
-import { StudentCardPreview } from './StudentCardPreview';
 import { StudentCardPrintSheets } from './StudentCardPrintSheets';
 
 const BODY_TO_TOOLBAR_FONT: Record<BodyFontFamily, string> = {
@@ -1373,90 +1370,11 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     : Math.min(zoom, autoFitZoom);
 
   return (
-    <div className="space-y-4 min-w-0 print:space-y-0">
-      <div className="no-print space-y-4 min-w-0">
-        {/* Barre supérieure du Studio */}
-        <div className="bg-white border border-slate-200 rounded-lg px-3.5 sm:px-5 py-3 sm:py-3.5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 rounded-lg bg-blue-50 text-blue-700 shrink-0">
-              <LayoutTemplate className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-base font-semibold text-slate-900 font-display truncate">
-                Studio de Modèles
-              </h2>
-              <p className="text-xs text-slate-500 truncate">
-                En-tête, texte, styles et mise en page
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Annuler / Rétablir */}
-            <div className="inline-flex items-center border border-slate-300 rounded-md overflow-hidden bg-white">
-              <button
-                type="button"
-                disabled={undoStack[kind].length === 0}
-                onClick={handleUndo}
-                title="Annuler la dernière modification"
-                className="px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-35 inline-flex items-center gap-1 border-r border-slate-200 whitespace-nowrap shrink-0"
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-                Annuler
-              </button>
-              <button
-                type="button"
-                disabled={redoStack[kind].length === 0}
-                onClick={handleRedo}
-                title="Rétablir"
-                className="px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-35 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-              >
-                <Redo2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleExport}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Exporter
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Importer
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json,.json"
-              onChange={handleImport}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={handleReset}
-              title={
-                kind === 'certificat'
-                  ? 'Charger le certificat complet par défaut (vous pourrez ensuite retirer ce qui ne vous sert pas)'
-                  : 'Revenir au modèle de carte par défaut'
-              }
-              className="px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              {kind === 'certificat' ? 'Certificat par défaut' : 'Modèle par défaut'}
-            </button>
-          </div>
-        </div>
-
-        {/* Sélecteur de document */}
-        <div className="bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-full sm:w-auto overflow-x-auto no-scrollbar">
+    <div className="space-y-3 min-w-0 print:space-y-0">
+      <div className="no-print space-y-3 min-w-0">
+        {/* Barre supérieure unifiée du Studio (Sélecteur + Actions) */}
+        <div className="bg-white border border-slate-200/90 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-md w-full sm:w-auto overflow-x-auto no-scrollbar">
             {(
               [
                 {
@@ -1504,9 +1422,9 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                       );
                     }
                   }}
-                  className={`flex-1 sm:flex-none justify-center px-3 py-1.5 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                  className={`flex-1 sm:flex-none justify-center px-3 py-1.5 rounded text-xs font-medium transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-white text-slate-900 shadow-sm'
+                      ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -1519,6 +1437,70 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 </button>
               );
             })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Annuler / Rétablir */}
+            <div className="inline-flex items-center border border-slate-200 rounded-md overflow-hidden bg-white">
+              <button
+                type="button"
+                disabled={undoStack[kind].length === 0}
+                onClick={handleUndo}
+                title="Annuler la dernière modification"
+                className="px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-35 inline-flex items-center gap-1 border-r border-slate-200 whitespace-nowrap shrink-0"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Annuler</span>
+              </button>
+              <button
+                type="button"
+                disabled={redoStack[kind].length === 0}
+                onClick={handleRedo}
+                title="Rétablir"
+                className="px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-35 inline-flex items-center whitespace-nowrap shrink-0"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleExport}
+              title="Exporter les modèles (JSON)"
+              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Exporter</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Importer des modèles (JSON)"
+              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Importer</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleImport}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={handleReset}
+              title={
+                kind === 'certificat'
+                  ? 'Charger le certificat complet par défaut (vous pourrez ensuite retirer ce qui ne vous sert pas)'
+                  : 'Revenir au modèle de carte par défaut'
+              }
+              className="px-2.5 py-1.5 text-xs font-medium text-amber-800 bg-amber-50/90 border border-amber-200 rounded-md hover:bg-amber-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              {kind === 'certificat' ? 'Certificat par défaut' : 'Par défaut'}
+            </button>
           </div>
         </div>
 
@@ -1565,63 +1547,12 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
 
         {/* Espace principal : Inspecteur 440px + Aperçu interactif */}
         <div className="grid grid-cols-1 xl:grid-cols-[440px_minmax(0,1fr)] gap-5 items-start">
-          {/* Panneau de réglages : aperçu de la carte en haut, réglages défilants en dessous */}
+          {/* Panneau de réglages */}
           <div
             className={`${
               mobilePane === 'editor' ? 'block' : 'hidden xl:block'
-            } min-w-0 xl:sticky xl:top-4 space-y-3 xl:max-h-[calc(100dvh-2rem)] xl:flex xl:flex-col`}
+            } min-w-0 xl:sticky xl:top-4 space-y-2.5 xl:max-h-[calc(100dvh-2rem)] xl:flex xl:flex-col`}
           >
-            {kind === 'carte' && (
-              <div className="shrink-0 rounded-lg border border-slate-200 bg-white p-2.5">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
-                    <CreditCard className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                    Aperçu de la carte
-                    <span className="font-normal text-slate-500">· temps réel</span>
-                  </div>
-                  <div className="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => selectCardFace('front')}
-                      className={`px-2 py-0.5 rounded font-medium transition-colors ${
-                        cardSide === 'front'
-                          ? 'bg-white text-blue-700 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Recto
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectCardFace('back')}
-                      className={`px-2 py-0.5 rounded font-medium transition-colors ${
-                        cardSide === 'back'
-                          ? 'bg-white text-blue-700 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Verso
-                    </button>
-                  </div>
-                </div>
-                <div className="rounded bg-slate-100/80 p-2">
-                  <StudentCardPreview
-                    record={sample}
-                    template={template}
-                    showBack
-                    maxHeightPx={180}
-                    activeSide={cardSide}
-                    onSelectSide={selectCardFace}
-                  />
-                </div>
-                <p className="mt-1.5 text-[10px] text-slate-500">
-                  {cardSide === 'front'
-                    ? 'Face active : Recto · Réglages du recto affichés ci-dessous'
-                    : 'Face active : Verso · Réglages du verso affichés ci-dessous'}
-                </p>
-              </div>
-            )}
-
             <div className="min-w-0 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
               <CertificateTemplateEditor
                 kind={kind}
@@ -1646,17 +1577,33 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
             } xl:sticky xl:top-4 space-y-3 min-w-0`}
           >
             <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-              {/* Barre d'outils aperçu */}
-              <div className="px-3 sm:px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-                  <Eye className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>Aperçu en direct</span>
-                  <span className="font-normal text-slate-500">
-                    · {anneeActive || sample.annee}
-                  </span>
+              {/* Barre d'outils aperçu (compacte, avec sélecteur d'étudiant intégré) */}
+              <div className="px-3 py-2 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <UserCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <select
+                    value={sampleId}
+                    onChange={(e) =>
+                      setSampleId(
+                        e.target.value === 'auto' ? 'auto' : Number(e.target.value)
+                      )
+                    }
+                    aria-label="Étudiant affiché dans l'aperçu"
+                    title="Données d’essai affichées dans l’aperçu"
+                    className="min-w-0 max-w-[180px] sm:max-w-[220px] px-2 py-1 text-[11px] border border-slate-200 rounded bg-slate-50/80 text-slate-700"
+                  >
+                    <option value="auto">
+                      Aperçu : {defaultSample.nom} {defaultSample.prenom}
+                    </option>
+                    {allEnriched.slice(0, 80).map((stu) => (
+                      <option key={stu.idInscription} value={stu.idInscription}>
+                        {stu.nom} {stu.prenom} · {stu.niveau} ({stu.sexeNormalized})
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setShowPrintSheets((v) => !v)}
@@ -1772,39 +1719,10 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                 </div>
               </div>
 
-              {/* Sélecteur d'étudiant de test */}
-              <div className="px-3 sm:px-4 py-2 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
-                  <UserCheck className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  <span className="text-[11px] font-medium text-slate-600 shrink-0 hidden sm:inline">
-                    Données d’essai :
-                  </span>
-                  <select
-                    value={sampleId}
-                    onChange={(e) =>
-                      setSampleId(
-                        e.target.value === 'auto' ? 'auto' : Number(e.target.value)
-                      )
-                    }
-                    aria-label="Étudiant affiché dans l'aperçu"
-                    className="flex-1 sm:flex-none min-w-0 max-w-full sm:max-w-[260px] px-2 py-1 text-[11px] border border-slate-300 rounded bg-white"
-                  >
-                    <option value="auto">
-                      Par défaut ({defaultSample.nom} {defaultSample.prenom})
-                    </option>
-                    {allEnriched.slice(0, 80).map((stu) => (
-                      <option key={stu.idInscription} value={stu.idInscription}>
-                        {stu.nom} {stu.prenom} · {stu.niveau} ({stu.sexeNormalized})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
               {/* Canevas du document */}
               <div
                 ref={previewCanvasRef}
-                className="p-4 sm:p-6 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px] bg-slate-100/70 overflow-auto max-h-[78vh] min-h-[420px] space-y-3"
+                className="p-4 sm:p-6 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px] bg-slate-100/70 overflow-auto max-h-[82vh] min-h-[420px] space-y-3"
                 onClick={() => {
                   setActiveZone(null);
                   setPageSelection(null);
@@ -1816,28 +1734,21 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                   </div>
                 )}
 
-                {!showPrintSheets && kind === 'carte' && (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="max-w-[794px] mx-auto flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-white/90 border border-slate-200 rounded-xl text-[11px]"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleAddCardTitleLine(cardSide)}
-                        className="px-2.5 py-1 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/50 text-emerald-700 font-medium hover:bg-emerald-50 inline-flex items-center gap-1"
-                      >
-                        <Plus className="w-3 h-3" /> Ligne d’en-tête ({cardSide === 'front' ? 'Recto' : 'Verso'})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleAddCardExtraLine(cardSide)}
-                        className="px-2.5 py-1 rounded-lg border border-dashed border-blue-300 bg-blue-50/50 text-blue-700 font-medium hover:bg-blue-50 inline-flex items-center gap-1"
-                      >
-                        <Plus className="w-3 h-3" /> Ligne modifiable ({cardSide === 'front' ? 'Recto' : 'Verso'})
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1">
+                {!showPrintSheets &&
+                  kind === 'carte' &&
+                  (!template.blocks.header ||
+                    (cardSide === 'front' &&
+                      (template.card.showStudentName === false ||
+                        template.card.showHeaderYear === false ||
+                        template.card.showFooter === false)) ||
+                    (cardSide === 'back' &&
+                      (template.card.showBackId === false ||
+                        template.card.showBackNote === false))) && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="max-w-[794px] mx-auto flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 bg-white/90 border border-slate-200 rounded-lg text-[11px]"
+                    >
+                      <span className="text-slate-500 mr-1">Zones masquées :</span>
                       {!template.blocks.header && (
                         <button
                           type="button"
@@ -1893,8 +1804,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                         </button>
                       )}
                     </div>
-                  </div>
-                )}
+                  )}
 
                 <div
                   style={{
