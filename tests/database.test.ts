@@ -40,6 +40,10 @@ import { scheduleWampSettingSave } from '../src/services/wampMySqlClient';
 import {
   MOBILE_SCREEN_MEDIA_QUERY,
   computeIsMobileScreen,
+  isWindowPrinting,
+  lockPrintViewport,
+  resetPrintViewportLockForTests,
+  schedulePrintViewportUnlock,
 } from '../src/utils/mobileViewport';
 import {
   CERTIFICATE_VARIABLES,
@@ -5179,10 +5183,44 @@ describe("Optimisation des requêtes réseau et SQL (suppression des requêtes i
       path.resolve(process.cwd(), 'src/components/AccueilView.tsx'),
       'utf8'
     );
+    const adminSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/AdministrationView.tsx'),
+      'utf8'
+    );
+    const tablesSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/TablesSaisieView.tsx'),
+      'utf8'
+    );
     assert.ok(appSrc.includes('useIsMobileScreen'));
+    assert.ok(appSrc.includes("const effectiveView: NavigationView = isMobile ? 'accueil' : activeView;"));
+    assert.ok(appSrc.includes('if (isWindowPrinting()) return;'));
+    assert.doesNotMatch(appSrc, /if \(isMobile\)[\s\S]{0,120}setActiveView\('accueil'\)/);
     assert.ok(accueilSrc.includes('useIsMobileScreen'));
+    assert.ok(adminSrc.includes('triggerWindowPrint'));
+    assert.ok(tablesSrc.includes('triggerWindowPrint'));
+    assert.doesNotMatch(adminSrc, /window\.print\(/);
+    assert.doesNotMatch(tablesSrc, /window\.print\(/);
     assert.doesNotMatch(appSrc, /matchMedia\(['"]\(max-width:\s*1023px\)['"]\)/);
     assert.doesNotMatch(accueilSrc, /matchMedia\(['"]\(max-width:\s*1023px\)['"]\)/);
+  });
+
+  it("maintient le verrou d'impression actif pendant la période de stabilisation post-afterprint", async () => {
+    try {
+      resetPrintViewportLockForTests();
+      assert.equal(isWindowPrinting(), false);
+
+      lockPrintViewport();
+      assert.equal(isWindowPrinting(), true);
+
+      schedulePrintViewportUnlock(45);
+      // Immédiatement après afterprint, le verrou reste actif (évite le flash 794px -> 1440px de Chrome)
+      assert.equal(isWindowPrinting(), true);
+
+      await new Promise((resolve) => setTimeout(resolve, 90));
+      assert.equal(isWindowPrinting(), false);
+    } finally {
+      resetPrintViewportLockForTests();
+    }
   });
 });
 

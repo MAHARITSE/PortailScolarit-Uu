@@ -25,7 +25,7 @@ import { SauvegardeView } from './components/SauvegardeView';
 import { ServerUnavailablePage } from './components/ServerUnavailablePage';
 import { TablesSaisieView } from './components/TablesSaisieView';
 import { ToastContainer, ToastItem } from './components/Toast';
-import { useIsMobileScreen } from './utils/mobileViewport';
+import { isWindowPrinting, useIsMobileScreen } from './utils/mobileViewport';
 import {
   SERVER_HEARTBEAT_TIMEOUT_MS,
   SERVER_MONITOR_INTERVAL_MS,
@@ -91,15 +91,13 @@ export default function App() {
     loadActiveAnnee(db.annees)
   );
   const [activeView, setActiveView] = useState<NavigationView>('accueil');
+  const effectiveView: NavigationView = isMobile ? 'accueil' : activeView;
 
   useEffect(() => {
     if (isMobile) {
-      if (activeView !== 'accueil') {
-        setActiveView('accueil');
-      }
       setNewYearModalOpen(false);
     }
-  }, [isMobile, activeView]);
+  }, [isMobile]);
   const [sidebarVisible, setSidebarVisible] = useState<boolean>(() =>
     loadSidebarVisible()
   );
@@ -199,6 +197,7 @@ export default function App() {
   const syncFromWampIfChanged = useCallback(
     async (options?: { force?: boolean; manual?: boolean }) => {
       if (!wampMode || wampStatus !== 'connected') return;
+      if (isWindowPrinting()) return;
       if (remoteCheckInFlightRef.current || pendingWritesRef.current > 0) return;
 
       const now = Date.now();
@@ -448,7 +447,7 @@ export default function App() {
   );
 
   const currentNav =
-    NAV_ITEMS.find((item) => item.key === activeView) ?? NAV_ITEMS[0];
+    NAV_ITEMS.find((item) => item.key === effectiveView) ?? NAV_ITEMS[0];
 
   // En mode serveur distant, bloque tout accès tant que la connexion au serveur n'est pas active
   if (wampMode && wampStatus !== 'connected') {
@@ -495,7 +494,7 @@ export default function App() {
           <nav className="flex-1 px-2.5 py-3 space-y-0.5 overflow-y-auto">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
-              const isActive = activeView === item.key;
+              const isActive = effectiveView === item.key;
               return (
                 <button
                   key={item.key}
@@ -639,7 +638,7 @@ export default function App() {
 
         {/* Viewport */}
         <main className="flex-1 p-3 sm:p-5 pb-16 lg:pb-5 w-full max-w-full min-w-0 print:block print:p-0 print:max-w-none">
-          {activeView === 'accueil' && (
+          {effectiveView === 'accueil' && (
             <AccueilView
               db={db}
               anneeActive={anneeActive}
@@ -648,7 +647,7 @@ export default function App() {
               onClearInitialFilter={() => setPendingQuickFilter('all')}
             />
           )}
-          {activeView === 'dashboard' && (
+          {effectiveView === 'dashboard' && (
             <DashboardView
               db={db}
               anneeActive={anneeActive}
@@ -656,24 +655,24 @@ export default function App() {
               onJumpToStudents={handleJumpToStudents}
             />
           )}
-          {activeView === 'administration' && (
+          {effectiveView === 'administration' && (
             <AdministrationView db={db} anneeActive={anneeActive} />
           )}
-          {activeView === 'importation' && (
+          {effectiveView === 'importation' && (
             <ImportationView
               db={db}
               anneeActive={anneeActive}
               onUpdateDb={handleUpdateDb}
             />
           )}
-          {activeView === 'tables' && (
+          {effectiveView === 'tables' && (
             <TablesSaisieView
               db={db}
               onUpdateDb={handleUpdateDb}
               onOpenCreateYear={() => setNewYearModalOpen(true)}
             />
           )}
-          {activeView === 'sauvegarde' && (
+          {effectiveView === 'sauvegarde' && (
             <SauvegardeView
               db={db}
               anneeActive={anneeActive}

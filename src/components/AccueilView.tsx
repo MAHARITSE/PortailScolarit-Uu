@@ -42,7 +42,10 @@ import {
   ScolariteDatabase,
 } from '../types/scolarite';
 import { CertificateDocument } from './CertificateDocument';
-import { useIsMobileScreen } from '../utils/mobileViewport';
+import {
+  triggerWindowPrint,
+  useIsMobileScreen,
+} from '../utils/mobileViewport';
 import { CertificatePrintSheets } from './CertificatePrintSheets';
 import { LoadingWaitModal, nextAnimationFrame } from './LoadingWaitModal';
 import { ResponsiveDocumentFrame } from './ResponsiveDocumentFrame';
@@ -584,7 +587,7 @@ export function AccueilView({
     setPrintLoading(null);
     await nextAnimationFrame();
     if (printJobIdRef.current !== jobId) return;
-    window.print();
+    triggerWindowPrint();
   };
 
   const handlePrintCards = async (records: EnrichedInscription[]) => {
@@ -633,7 +636,7 @@ export function AccueilView({
     setPrintLoading(null);
     await nextAnimationFrame();
     if (printJobIdRef.current !== jobId) return;
-    window.print();
+    triggerWindowPrint();
   };
 
   const handlePrintSingleCard = async (record: EnrichedInscription) => {
@@ -652,9 +655,9 @@ export function AccueilView({
       await nextAnimationFrame();
       setPrintLoading(null);
       await nextAnimationFrame();
-      window.print();
+      triggerWindowPrint();
     } else {
-      setTimeout(() => window.print(), 40);
+      setTimeout(() => triggerWindowPrint(), 40);
     }
   };
 
@@ -1941,7 +1944,7 @@ export function AccueilView({
                     setBatchCertRecords([rec]);
                     setBatchPrintActive(true);
                     setCertificateRow(null);
-                    setTimeout(() => window.print(), 80);
+                    setTimeout(() => triggerWindowPrint(), 80);
                   }}
                   className="px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
