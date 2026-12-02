@@ -43,7 +43,6 @@ import {
   NEW_INSCRIPTION_OPTIONAL_FIELDS,
   STANDARD_FIELD_DEFINITIONS,
   auditDatabase,
-  batchReinscribe,
   buildAuditReportRows,
   buildStudentsExcelBuffer,
   DEFAULT_CERTIFICATE_PHRASE,
@@ -1309,7 +1308,7 @@ describe('Audit, Nettoyage & Statistiques sur seedData.json', () => {
   });
 });
 
-describe('Intégrité référentielle & Réinscription par lot', () => {
+describe('Intégrité référentielle & Création d’année universitaire', () => {
   it('bloque la suppression d’entités référencées et autorise les entités libres', () => {
     const db = getSeedDatabase();
     const yearDep = getDependencyInfo(db, 'annees', 20);
@@ -1321,32 +1320,19 @@ describe('Intégrité référentielle & Réinscription par lot', () => {
     assert.equal(freeYearDep.count, 0);
   });
 
-  it('réinscrit un lot d’étudiants sur une nouvelle année sans doublonner', () => {
-    const db = getSeedDatabase();
-    const sampleIds = db.etudiants.slice(0, 5).map((e) => e.id);
-    const res1 = batchReinscribe(db, {
-      studentIds: sampleIds,
-      idAnnee: 19, // 2023-2024
-      idMention: db.mentions[0].id,
-      idNiveau: db.niveaux[0].id,
-      idParcours: null,
-      autoGenerateNumbers: true,
-    });
-    assert.equal(res1.createdCount, 5);
-    assert.equal(res1.skippedCount, 0);
-    assert.equal(res1.nextDb.inscriptions.length, 732);
-
-    // Re-running same batch must skip all 5
-    const res2 = batchReinscribe(res1.nextDb, {
-      studentIds: sampleIds,
-      idAnnee: 19,
-      idMention: db.mentions[0].id,
-      idNiveau: db.niveaux[0].id,
-      idParcours: null,
-      autoGenerateNumbers: true,
-    });
-    assert.equal(res2.createdCount, 0);
-    assert.equal(res2.skippedCount, 5);
+  it('ne propose jamais de réinscription en lot dans l’application', () => {
+    const accueilSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/AccueilView.tsx'),
+      'utf8'
+    );
+    assert.equal(
+      fs.existsSync(
+        path.resolve(process.cwd(), 'src/components/BatchReinscriptionModal.tsx')
+      ),
+      false,
+      'BatchReinscriptionModal.tsx ne doit plus exister'
+    );
+    assert.doesNotMatch(accueilSrc, /Réinscrire en lot|BatchReinscriptionModal/i);
   });
 
   it('crée une nouvelle année universitaire vide sans dupliquer une année existante', () => {
@@ -2461,7 +2447,7 @@ describe('Paquet de déploiement WAMP', () => {
   });
 });
 
-describe('Gestion complète des étudiants en double filière (Import Excel, Audit, Stats & Réinscription par lot)', () => {
+describe('Gestion complète des étudiants en double filière (Import Excel, Audit & Stats)', () => {
   it('importe une double filière Excel (étudiant existant et double filière dans le même fichier) sans doublonner db.etudiants', () => {
     const db = getSeedDatabase();
     const existingEnriched = enrichInscriptions(db)[0];
@@ -2611,46 +2597,6 @@ describe('Gestion complète des étudiants en double filière (Import Excel, Aud
       audit.duplicateNumInscriptions.some((d) => d.value === 'mat-conflit-99'),
       true
     );
-  });
-
-  it('autorise la réinscription par lot sur un second parcours dans la même année et bloque le doublon exact', () => {
-    const db = getSeedDatabase();
-    const sample = db.inscriptions[0];
-    const nextParId = Math.max(0, ...db.parcours.map((p) => p.id)) + 1;
-    const withParcours: typeof db = {
-      ...db,
-      parcours: [
-        ...db.parcours,
-        {
-          id: nextParId,
-          parcours: 'Parcours Spécialisé B',
-          idMention: sample.idMention,
-          idNiveau: sample.idNiveau,
-        },
-      ],
-    };
-
-    const resNewParcours = batchReinscribe(withParcours, {
-      studentIds: [sample.idEtudiant],
-      idAnnee: sample.idAnnee,
-      idMention: sample.idMention,
-      idNiveau: sample.idNiveau,
-      idParcours: nextParId,
-      autoGenerateNumbers: true,
-    });
-    assert.equal(resNewParcours.createdCount, 1);
-
-    // Même parcours re-soumis -> ignoré
-    const resDup = batchReinscribe(resNewParcours.nextDb, {
-      studentIds: [sample.idEtudiant],
-      idAnnee: sample.idAnnee,
-      idMention: sample.idMention,
-      idNiveau: sample.idNiveau,
-      idParcours: nextParId,
-      autoGenerateNumbers: true,
-    });
-    assert.equal(resDup.createdCount, 0);
-    assert.equal(resDup.skippedCount, 1);
   });
 });
 
@@ -5041,18 +4987,18 @@ describe("Capture photo native sur téléphone (caméra arrière / dos et selfie
     );
   });
 
-  it("expose à la fois la caméra arrière (capture='environment') et selfie (capture='user') sans modale webcam sur téléphone", () => {
+  it("expose un seul bouton 'Prendre une photo' ouvrant directement l'appareil photo natif (dos/selfie gérés dans l'application système) sans modale webcam sur téléphone", () => {
     const src = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/StudentPhotoField.tsx'),
       'utf8'
     );
     assert.ok(
       src.includes('capture="environment"'),
-      "StudentPhotoField doit proposer l'appareil photo arrière (dos)"
+      "StudentPhotoField doit ouvrir directement l'appareil photo natif du système"
     );
     assert.ok(
-      src.includes('capture="user"'),
-      "StudentPhotoField doit proposer l'appareil photo avant (selfie)"
+      !src.includes('<span>Selfie</span>'),
+      'Un seul bouton Prendre une photo doit être affiché (le choix dos/selfie est dans l’application appareil photo)'
     );
     assert.ok(
       src.includes('{!useNativeCamera && webcamOpen && ('),

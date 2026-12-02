@@ -14,7 +14,6 @@ import {
   Pencil,
   Plus,
   Printer,
-  RefreshCw,
   RotateCcw,
   Search,
   Settings2,
@@ -44,7 +43,6 @@ import {
   EnrichedInscription,
   ScolariteDatabase,
 } from '../types/scolarite';
-import { BatchReinscriptionModal } from './BatchReinscriptionModal';
 import { CertificateDocument } from './CertificateDocument';
 import { CertificatePrintSheets } from './CertificatePrintSheets';
 import { LoadingWaitModal, nextAnimationFrame } from './LoadingWaitModal';
@@ -149,7 +147,6 @@ export function AccueilView({
   const [editingRow, setEditingRow] = useState<EnrichedInscription | null>(null);
   const [reinscribeId, setReinscribeId] = useState<number | null>(null);
   const [detailStudentId, setDetailStudentId] = useState<number | null>(null);
-  const [batchReinscribeOpen, setBatchReinscribeOpen] = useState<boolean>(false);
 
   const [certificateRow, setCertificateRow] = useState<EnrichedInscription | null>(null);
   const [batchPrintActive, setBatchPrintActive] = useState<boolean>(false);
@@ -1148,14 +1145,6 @@ export function AccueilView({
                     </button>
                   </>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setBatchReinscribeOpen(true)}
-                  className="px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-100 border border-emerald-300 rounded-md hover:bg-emerald-200 inline-flex items-center gap-1.5"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Réinscrire en lot
-                </button>
                 {!isMobile && (
                   <>
                     <button
@@ -2031,30 +2020,6 @@ export function AccueilView({
               setModalOpen(false);
               setEditingRow(null);
               setReinscribeId(null);
-            }
-          }}
-        />
-      )}
-
-      {/* Batch Reinscription Modal */}
-      {batchReinscribeOpen && selectedRows.length > 0 && (
-        <BatchReinscriptionModal
-          db={db}
-          selectedStudentIds={selectedRows.map((r) => r.idEtudiant)}
-          onClose={() => setBatchReinscribeOpen(false)}
-          onConfirm={(nextDb, created, skipped) => {
-            const addedIds = findAddedInscriptionIds(db, nextDb);
-            onUpdateDb(
-              nextDb,
-              `${created} réinscription(s) créée(s)${
-                skipped > 0 ? `, ${skipped} déjà inscrit(s) ignoré(s)` : ''
-              }.`
-            );
-            setBatchReinscribeOpen(false);
-            if (addedIds.length > 0) {
-              setSelectedIds((prev) =>
-                mergeSelectedInscriptionIds(prev, addedIds)
-              );
             }
           }}
         />

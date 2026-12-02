@@ -58,8 +58,7 @@ export function StudentPhotoField({
   const [webcamSwitching, setWebcamSwitching] = useState(false);
   const [webcamStreamVersion, setWebcamStreamVersion] = useState(0);
 
-  const rearCameraInputRef = useRef<HTMLInputElement | null>(null);
-  const frontCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const webcamVideoRef = useRef<HTMLVideoElement | null>(null);
   const webcamStreamRef = useRef<MediaStream | null>(null);
   const activeCameraDeviceIdRef = useRef<string | undefined>(undefined);
@@ -117,12 +116,8 @@ export function StudentPhotoField({
     });
   }, [webcamOpen, webcamStreamVersion]);
 
-  const triggerNativeCameraInput = (facing: CameraFacingMode) => {
-    const input =
-      facing === 'user'
-        ? frontCameraInputRef.current
-        : rearCameraInputRef.current;
-    input?.click();
+  const triggerNativeCameraInput = () => {
+    cameraInputRef.current?.click();
   };
 
   const acquireCameraStream = async (
@@ -187,12 +182,12 @@ export function StudentPhotoField({
     // Sur téléphone / tablette, ouvrir directement l'application Appareil photo
     // native de l'appareil (jamais la petite fenêtre webcam intégrée).
     if (shouldUseNativeCameraCapture()) {
-      triggerNativeCameraInput(facing);
+      triggerNativeCameraInput();
       return;
     }
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      triggerNativeCameraInput(facing);
+      triggerNativeCameraInput();
       return;
     }
 
@@ -225,7 +220,7 @@ export function StudentPhotoField({
         stopWebcam();
       } else {
         stopWebcam();
-        triggerNativeCameraInput(facing);
+        triggerNativeCameraInput();
       }
     } finally {
       if (isSwitching) {
@@ -423,89 +418,46 @@ export function StudentPhotoField({
                 </label>
 
                 {useNativeCamera ? (
-                  <div className="inline-flex items-stretch rounded-md border border-slate-300 bg-white overflow-hidden">
-                    <label
-                      title="Ouvrir l'appareil photo arrière (dos)"
-                      aria-label="Prendre une photo avec l'appareil photo arrière (dos)"
-                      className={`px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 transition-colors ${
-                        busy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
-                      }`}
-                    >
-                      <Camera className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <span>Prendre une photo (Dos)</span>
-                      <input
-                        ref={rearCameraInputRef}
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        onChange={handleInputChange}
-                        disabled={busy}
-                        className="sr-only"
-                      />
-                    </label>
-                    <label
-                      title="Ouvrir l'appareil photo avant (selfie)"
-                      aria-label="Prendre une photo en selfie (caméra avant)"
-                      className={`px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 border-l border-slate-300 inline-flex items-center gap-1.5 transition-colors ${
-                        busy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
-                      }`}
-                    >
-                      <SwitchCamera className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <span>Selfie</span>
-                      <input
-                        ref={frontCameraInputRef}
-                        type="file"
-                        accept="image/*"
-                        capture="user"
-                        onChange={handleInputChange}
-                        disabled={busy}
-                        className="sr-only"
-                      />
-                    </label>
-                  </div>
-                ) : (
-                  <>
-                    <div className="inline-flex items-stretch rounded-md border border-slate-300 bg-white overflow-hidden">
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenDesktopWebcam('environment')}
-                        disabled={busy}
-                        title="Prendre une photo avec la caméra arrière (dos)"
-                        aria-label="Prendre une photo avec la caméra arrière (dos)"
-                        className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <Camera className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                        <span>Prendre une photo (Dos)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenDesktopWebcam('user')}
-                        disabled={busy}
-                        title="Prendre une photo en selfie (caméra avant)"
-                        aria-label="Prendre une photo en selfie (caméra avant)"
-                        className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 border-l border-slate-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <SwitchCamera className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                        <span>Selfie</span>
-                      </button>
-                    </div>
+                  <label
+                    title="Ouvrir l'appareil photo du téléphone (dos / selfie)"
+                    aria-label="Prendre une photo avec l'appareil photo du téléphone"
+                    className={`px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md inline-flex items-center gap-1.5 transition-colors ${
+                      busy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                    }`}
+                  >
+                    <Camera className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Prendre une photo</span>
                     <input
-                      ref={rearCameraInputRef}
+                      ref={cameraInputRef}
                       type="file"
                       accept="image/*"
                       capture="environment"
                       onChange={handleInputChange}
                       disabled={busy}
-                      className="hidden"
+                      className="sr-only"
                     />
+                  </label>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenDesktopWebcam('environment')}
+                      disabled={busy}
+                      title="Prendre une photo avec la caméra (dos / selfie)"
+                      aria-label="Prendre une photo"
+                      className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Camera className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>Prendre une photo</span>
+                    </button>
                     <input
-                      ref={frontCameraInputRef}
+                      ref={cameraInputRef}
                       type="file"
                       accept="image/*"
-                      capture="user"
+                      capture="environment"
                       onChange={handleInputChange}
                       disabled={busy}
-                      className="hidden"
+                      className="sr-only"
                     />
                   </>
                 )}
