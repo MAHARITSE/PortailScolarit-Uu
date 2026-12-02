@@ -4989,6 +4989,33 @@ describe("Capture photo native sur téléphone (caméra arrière / dos et selfie
       true
     );
 
+    // Smartphone Android avec UA réduit (Client Hints navigator.userAgentData.mobile = true)
+    assert.equal(
+      shouldUseNativeCameraCapture({
+        userAgent:
+          'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        userAgentDataMobile: true,
+        maxTouchPoints: 0,
+        coarsePointer: false,
+        viewportWidth: 980,
+      }),
+      true
+    );
+
+    // Smartphone en mode desktop avec souris Bluetooth (any-pointer: coarse + écran < 1024)
+    assert.equal(
+      shouldUseNativeCameraCapture({
+        userAgent:
+          'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        userAgentDataMobile: false,
+        maxTouchPoints: 0,
+        coarsePointer: false,
+        anyCoarsePointer: true,
+        viewportWidth: 980,
+      }),
+      true
+    );
+
     // PC de bureau / portable Windows classique (souris / pavé tactile)
     assert.equal(
       shouldUseNativeCameraCapture({

@@ -11,8 +11,11 @@ export type CameraFacingMode = 'environment' | 'user';
 
 export interface CameraDeviceEnv {
   userAgent?: string;
+  userAgentDataMobile?: boolean;
   maxTouchPoints?: number;
   coarsePointer?: boolean;
+  anyCoarsePointer?: boolean;
+  hasTouchStart?: boolean;
   viewportWidth?: number;
 }
 
@@ -22,33 +25,54 @@ export interface CameraDeviceEnv {
  * plutôt que l'aperçu webcam intégré dans le navigateur.
  *
  * Vrai sur téléphones et tablettes (Android, iOS, iPadOS — y compris en mode
- * « Version ordinateur » grâce au pointeur tactile grossier).
+ * « Version ordinateur » ou avec un périphérique Bluetooth connecté).
  * Faux sur ordinateurs de bureau/portables (souris / pavé tactile).
  */
 export function shouldUseNativeCameraCapture(env?: CameraDeviceEnv): boolean {
-  const userAgent =
-    env?.userAgent ??
-    (typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
-  const maxTouchPoints =
-    env?.maxTouchPoints ??
-    (typeof navigator !== 'undefined' ? navigator.maxTouchPoints ?? 0 : 0);
+  const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+  const win = typeof window !== 'undefined' ? window : undefined;
+
+  const userAgent = env?.userAgent ?? (nav?.userAgent || '');
+  const userAgentDataMobile =
+    env?.userAgentDataMobile ??
+    Boolean(
+      (
+        nav as
+          | (Navigator & { userAgentData?: { mobile?: boolean } })
+          | undefined
+      )?.userAgentData?.mobile
+    );
+  const maxTouchPoints = env?.maxTouchPoints ?? (nav?.maxTouchPoints ?? 0);
   const coarsePointer =
     env?.coarsePointer ??
-    (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(pointer: coarse)').matches
+    (typeof win?.matchMedia === 'function'
+      ? win.matchMedia('(pointer: coarse)').matches
       : false);
-  const viewportWidth =
-    env?.viewportWidth ??
-    (typeof window !== 'undefined' ? window.innerWidth : 1280);
+  const anyCoarsePointer =
+    env?.anyCoarsePointer ??
+    (typeof win?.matchMedia === 'function'
+      ? win.matchMedia('(any-pointer: coarse)').matches
+      : false);
+  const hasTouchStart =
+    env?.hasTouchStart ?? (win ? 'ontouchstart' in win : false);
+  const viewportWidth = env?.viewportWidth ?? (win ? win.innerWidth : 1280);
 
   const isMobileUa =
-    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet|MIUI|XiaoMi|Redmi|Huawei|SamsungBrowser/i.test(
       userAgent
     );
   const isIpadOs = /Macintosh/i.test(userAgent) && maxTouchPoints > 1;
-  const isCompactTouchViewport = viewportWidth < 1024 && maxTouchPoints > 0;
+  const isCompactTouchViewport =
+    viewportWidth < 1024 &&
+    (maxTouchPoints > 0 || anyCoarsePointer || hasTouchStart);
 
-  return isMobileUa || isIpadOs || coarsePointer || isCompactTouchViewport;
+  return (
+    userAgentDataMobile ||
+    isMobileUa ||
+    isIpadOs ||
+    coarsePointer ||
+    isCompactTouchViewport
+  );
 }
 
 const IMAGE_EXTENSION_RE = /\.(jpe?g|png|webp|gif|bmp|avif)$/i;
