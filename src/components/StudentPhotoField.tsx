@@ -5,11 +5,16 @@ import {
   Crop,
   ImagePlus,
   Loader2,
+  SwitchCamera,
   Trash2,
   User,
   X,
 } from 'lucide-react';
-import { prepareStudentPhotoForCrop } from '../services/studentPhoto';
+import {
+  CameraFacingMode,
+  prepareStudentPhotoForCrop,
+  shouldUseNativeCameraCapture,
+} from '../services/studentPhoto';
 import { StudentPhotoCropModal } from './StudentPhotoCropModal';
 
 interface StudentPhotoFieldProps {
@@ -44,13 +49,39 @@ export function StudentPhotoField({
   const [lastOriginalSource, setLastOriginalSource] =
     useState<PendingCropImage | null>(null);
   const [lastCroppedValue, setLastCroppedValue] = useState<string>('');
+  const [useNativeCamera, setUseNativeCamera] = useState<boolean>(() =>
+    shouldUseNativeCameraCapture()
+  );
   const [webcamOpen, setWebcamOpen] = useState(false);
+  const [webcamFacing, setWebcamFacing] =
+    useState<CameraFacingMode>('environment');
+  const [webcamSwitching, setWebcamSwitching] = useState(false);
+  const [webcamStreamVersion, setWebcamStreamVersion] = useState(0);
 
-  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const rearCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const frontCameraInputRef = useRef<HTMLInputElement | null>(null);
   const webcamVideoRef = useRef<HTMLVideoElement | null>(null);
   const webcamStreamRef = useRef<MediaStream | null>(null);
+  const activeCameraDeviceIdRef = useRef<string | undefined>(undefined);
 
-  const stopWebcam = () => {
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncDeviceMode = () => {
+      setUseNativeCamera(shouldUseNativeCameraCapture());
+    };
+    const coarseMedia =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(pointer: coarse)')
+        : null;
+    window.addEventListener('resize', syncDeviceMode);
+    coarseMedia?.addEventListener?.('change', syncDeviceMode);
+    return () => {
+      window.removeEventListener('resize', syncDeviceMode);
+      coarseMedia?.removeEventListener?.('change', syncDeviceMode);
+    };
+  }, []);
+
+  const stopStreamTracks = () => {
     if (webcamStreamRef.current) {
       for (const track of webcamStreamRef.current.getTracks()) {
         track.stop();
@@ -60,38 +91,146 @@ export function StudentPhotoField({
     if (webcamVideoRef.current) {
       webcamVideoRef.current.srcObject = null;
     }
+  };
+
+  const stopWebcam = () => {
+    stopStreamTracks();
+    activeCameraDeviceIdRef.current = undefined;
+    setWebcamSwitching(false);
     setWebcamOpen(false);
   };
 
   useEffect(() => {
     return () => {
-      stopWebcam();
+      stopStreamTracks();
     };
   }, []);
 
-  const handleTakePhotoClick = async () => {
+  useEffect(() => {
+    if (!webcamOpen) return;
+    const video = webcamVideoRef.current;
+    const stream = webcamStreamRef.current;
+    if (!video || !stream) return;
+    video.srcObject = stream;
+    void video.play().catch(() => {
+      // Certains navigateurs nécessitent une interaction supplémentaire pour play()
+    });
+  }, [webcamOpen, webcamStreamVersion]);
+
+  const triggerNativeCameraInput = (facing: CameraFacingMode) => {
+    const input =
+      facing === 'user'
+        ? frontCameraInputRef.current
+        : rearCameraInputRef.current;
+    input?.click();
+  };
+
+  const acquireCameraStream = async (
+    facing: CameraFacingMode,
+    switchFromDeviceId?: string
+  ): Promise<MediaStream> => {
+    const mediaDevices = navigator.mediaDevices;
+
+    if (switchFromDeviceId) {
+      // 1. Essayer le mode exact demandé (dos / selfie) si le matériel le déclare
+      try {
+        const exactStream = await mediaDevices.getUserMedia({
+          video: { facingMode: { exact: facing } },
+          audio: false,
+        });
+        const exactDeviceId = exactStream
+          .getVideoTracks()[0]
+          ?.getSettings?.().deviceId;
+        if (!exactDeviceId || exactDeviceId !== switchFromDeviceId) {
+          return exactStream;
+        }
+        for (const track of exactStream.getTracks()) track.stop();
+      } catch {
+        // Continuer vers la sélection par deviceId si plusieurs webcams existent
+      }
+
+      // 2. Sur PC avec plusieurs caméras sans facingMode, basculer vers la caméra suivante
+      if (typeof mediaDevices.enumerateDevices === 'function') {
+        const devices = await mediaDevices.enumerateDevices();
+        const videoInputs = devices.filter(
+          (device) => device.kind === 'videoinput' && device.deviceId
+        );
+        if (videoInputs.length > 1) {
+          const currentIndex = videoInputs.findIndex(
+            (device) => device.deviceId === switchFromDeviceId
+          );
+          const nextDevice =
+            videoInputs[(currentIndex + 1) % videoInputs.length];
+          if (nextDevice && nextDevice.deviceId !== switchFromDeviceId) {
+            return mediaDevices.getUserMedia({
+              video: { deviceId: { exact: nextDevice.deviceId } },
+              audio: false,
+            });
+          }
+        }
+      }
+    }
+
+    return mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: facing } },
+      audio: false,
+    });
+  };
+
+  const handleOpenDesktopWebcam = async (
+    facing: CameraFacingMode,
+    options?: { switching?: boolean }
+  ) => {
     if (disabled || busy) return;
     setError('');
-    if (!navigator.mediaDevices?.getUserMedia) {
-      cameraInputRef.current?.click();
+
+    // Sur téléphone / tablette, ouvrir directement l'application Appareil photo
+    // native de l'appareil (jamais la petite fenêtre webcam intégrée).
+    if (shouldUseNativeCameraCapture()) {
+      triggerNativeCameraInput(facing);
       return;
     }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      triggerNativeCameraInput(facing);
+      return;
+    }
+
+    const isSwitching = Boolean(options?.switching);
+    const previousDeviceId = isSwitching
+      ? activeCameraDeviceIdRef.current
+      : undefined;
+
+    if (isSwitching) {
+      setWebcamSwitching(true);
+    }
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'user' } },
-        audio: false,
-      });
+      // Sur certains appareils Windows/Linux, une caméra déjà ouverte bloque
+      // l'ouverture de l'autre caméra tant que le flux courant n'est pas arrêté.
+      stopStreamTracks();
+      const stream = await acquireCameraStream(facing, previousDeviceId);
       webcamStreamRef.current = stream;
+      activeCameraDeviceIdRef.current = stream
+        .getVideoTracks()[0]
+        ?.getSettings?.().deviceId;
+      setWebcamFacing(facing);
       setWebcamOpen(true);
-      requestAnimationFrame(() => {
-        const video = webcamVideoRef.current;
-        if (!video) return;
-        video.srcObject = stream;
-        void video.play();
-      });
+      setWebcamStreamVersion((v) => v + 1);
     } catch {
-      stopWebcam();
-      cameraInputRef.current?.click();
+      if (isSwitching) {
+        setError(
+          "Impossible de basculer vers l'autre caméra sur cet appareil."
+        );
+        stopWebcam();
+      } else {
+        stopWebcam();
+        triggerNativeCameraInput(facing);
+      }
+    } finally {
+      if (isSwitching) {
+        setWebcamSwitching(false);
+      }
     }
   };
 
@@ -283,24 +422,93 @@ export function StudentPhotoField({
                   />
                 </label>
 
-                <button
-                  type="button"
-                  onClick={() => void handleTakePhotoClick()}
-                  disabled={busy}
-                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Camera className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span>Prendre une photo</span>
-                </button>
-                <input
-                  ref={cameraInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="user"
-                  onChange={handleInputChange}
-                  disabled={busy}
-                  className="hidden"
-                />
+                {useNativeCamera ? (
+                  <div className="inline-flex items-stretch rounded-md border border-slate-300 bg-white overflow-hidden">
+                    <label
+                      title="Ouvrir l'appareil photo arrière (dos)"
+                      aria-label="Prendre une photo avec l'appareil photo arrière (dos)"
+                      className={`px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 transition-colors ${
+                        busy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                      }`}
+                    >
+                      <Camera className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>Prendre une photo (Dos)</span>
+                      <input
+                        ref={rearCameraInputRef}
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={handleInputChange}
+                        disabled={busy}
+                        className="hidden"
+                      />
+                    </label>
+                    <label
+                      title="Ouvrir l'appareil photo avant (selfie)"
+                      aria-label="Prendre une photo en selfie (caméra avant)"
+                      className={`px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 border-l border-slate-300 inline-flex items-center gap-1.5 transition-colors ${
+                        busy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                      }`}
+                    >
+                      <SwitchCamera className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>Selfie</span>
+                      <input
+                        ref={frontCameraInputRef}
+                        type="file"
+                        accept="image/*"
+                        capture="user"
+                        onChange={handleInputChange}
+                        disabled={busy}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                ) : (
+                  <>
+                    <div className="inline-flex items-stretch rounded-md border border-slate-300 bg-white overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenDesktopWebcam('environment')}
+                        disabled={busy}
+                        title="Prendre une photo avec la caméra arrière (dos)"
+                        aria-label="Prendre une photo avec la caméra arrière (dos)"
+                        className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Camera className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <span>Prendre une photo (Dos)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenDesktopWebcam('user')}
+                        disabled={busy}
+                        title="Prendre une photo en selfie (caméra avant)"
+                        aria-label="Prendre une photo en selfie (caméra avant)"
+                        className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 border-l border-slate-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <SwitchCamera className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <span>Selfie</span>
+                      </button>
+                    </div>
+                    <input
+                      ref={rearCameraInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handleInputChange}
+                      disabled={busy}
+                      className="hidden"
+                    />
+                    <input
+                      ref={frontCameraInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="user"
+                      onChange={handleInputChange}
+                      disabled={busy}
+                      className="hidden"
+                    />
+                  </>
+                )}
 
                 {value && (
                   <button
@@ -342,7 +550,7 @@ export function StudentPhotoField({
         </div>
       </div>
 
-      {webcamOpen && (
+      {!useNativeCamera && webcamOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
           onClick={stopWebcam}
@@ -351,47 +559,76 @@ export function StudentPhotoField({
             className="bg-white rounded-lg shadow-xl max-w-md w-full border border-slate-200 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Camera className="w-4 h-4 text-blue-600" />
-                <h3 className="text-sm font-semibold text-slate-900">
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Camera className="w-4 h-4 text-blue-600 shrink-0" />
+                <h3 className="text-sm font-semibold text-slate-900 truncate">
                   Prendre une photo
                 </h3>
+                <span className="px-1.5 py-0.5 text-[10px] font-medium rounded-full bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                  {webcamFacing === 'user' ? 'Selfie (Avant)' : 'Caméra arrière (Dos)'}
+                </span>
               </div>
               <button
                 type="button"
                 onClick={stopWebcam}
-                className="p-1 rounded hover:bg-slate-100 text-slate-500"
+                className="p-1 rounded hover:bg-slate-100 text-slate-500 shrink-0"
                 aria-label="Fermer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-4 space-y-3">
-              <div className="rounded-lg overflow-hidden border border-slate-300 bg-slate-950 aspect-video flex items-center justify-center">
+              <div className="relative rounded-lg overflow-hidden border border-slate-300 bg-slate-950 aspect-video flex items-center justify-center">
                 <video
                   ref={webcamVideoRef}
                   playsInline
                   muted
                   className="w-full h-full object-cover"
                 />
+                {webcamSwitching && (
+                  <div className="absolute inset-0 bg-slate-950/60 flex items-center justify-center">
+                    <Loader2 className="w-6 h-6 text-white animate-spin" />
+                  </div>
+                )}
               </div>
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={stopWebcam}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+                  disabled={webcamSwitching}
+                  onClick={() =>
+                    void handleOpenDesktopWebcam(
+                      webcamFacing === 'user' ? 'environment' : 'user',
+                      { switching: true }
+                    )
+                  }
+                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-300 rounded-md hover:bg-slate-100 inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  Annuler
+                  <SwitchCamera className="w-3.5 h-3.5 text-blue-600" />
+                  <span>
+                    {webcamFacing === 'user'
+                      ? 'Caméra arrière (Dos)'
+                      : 'Passer en Selfie'}
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleCaptureWebcam}
-                  className="px-3.5 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  Capturer la photo
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={stopWebcam}
+                    className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="button"
+                    disabled={webcamSwitching}
+                    onClick={handleCaptureWebcam}
+                    className="px-3.5 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    Capturer la photo
+                  </button>
+                </div>
               </div>
             </div>
           </div>

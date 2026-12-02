@@ -7,6 +7,50 @@ export const STUDENT_PHOTO_CROP_MIN_ZOOM = 1;
 export const STUDENT_PHOTO_CROP_MAX_ZOOM = 3.5;
 export const STUDENT_PHOTO_EDITOR_MAX_SIDE_PX = 1200;
 
+export type CameraFacingMode = 'environment' | 'user';
+
+export interface CameraDeviceEnv {
+  userAgent?: string;
+  maxTouchPoints?: number;
+  coarsePointer?: boolean;
+  viewportWidth?: number;
+}
+
+/**
+ * Détermine si l'appareil doit ouvrir directement l'application Appareil photo
+ * native du système (`<input type="file" accept="image/*" capture="...">`)
+ * plutôt que l'aperçu webcam intégré dans le navigateur.
+ *
+ * Vrai sur téléphones et tablettes (Android, iOS, iPadOS — y compris en mode
+ * « Version ordinateur » grâce au pointeur tactile grossier).
+ * Faux sur ordinateurs de bureau/portables (souris / pavé tactile).
+ */
+export function shouldUseNativeCameraCapture(env?: CameraDeviceEnv): boolean {
+  const userAgent =
+    env?.userAgent ??
+    (typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
+  const maxTouchPoints =
+    env?.maxTouchPoints ??
+    (typeof navigator !== 'undefined' ? navigator.maxTouchPoints ?? 0 : 0);
+  const coarsePointer =
+    env?.coarsePointer ??
+    (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(pointer: coarse)').matches
+      : false);
+  const viewportWidth =
+    env?.viewportWidth ??
+    (typeof window !== 'undefined' ? window.innerWidth : 1280);
+
+  const isMobileUa =
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(
+      userAgent
+    );
+  const isIpadOs = /Macintosh/i.test(userAgent) && maxTouchPoints > 1;
+  const isCompactTouchViewport = viewportWidth < 1024 && maxTouchPoints > 0;
+
+  return isMobileUa || isIpadOs || coarsePointer || isCompactTouchViewport;
+}
+
 const IMAGE_EXTENSION_RE = /\.(jpe?g|png|webp|gif|bmp|avif)$/i;
 
 export interface PhotoFileMeta {
