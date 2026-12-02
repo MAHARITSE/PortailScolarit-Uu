@@ -1991,6 +1991,17 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
                                 patchSection('texts', { legalMention: text });
                               }
                             }}
+                            onUpdateCardFieldLabel={(fieldId, label) => {
+                              const nextLabels = {
+                                ...(template.card.fieldLabels ?? {}),
+                              };
+                              if (label.trim()) {
+                                nextLabels[fieldId] = label.trim();
+                              } else {
+                                delete nextLabels[fieldId];
+                              }
+                              patchSection('card', { fieldLabels: nextLabels });
+                            }}
                           />
                         </div>
                       );
