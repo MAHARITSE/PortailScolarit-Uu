@@ -1791,7 +1791,7 @@ export function CertificateTemplateEditor({
                           <p className="text-[10px] text-slate-500">
                             {yearNom || yearSig
                               ? 'Prioritaire selon l’année d’inscription de chaque étudiant.'
-                              : 'Renseignez dans Tables de saisie → Années (ou utilisez le repli ci-dessous).'}
+                              : 'Renseignez dans Tables de saisie → Années.'}
                           </p>
                         </div>
                         {(yearSig || resolved.imageUrl) && (
@@ -1805,82 +1805,6 @@ export function CertificateTemplateEditor({
                     </div>
                   );
                 })()}
-                <Field label="Fonction du signataire">
-                  <input
-                    type="text"
-                    value={template.signature.title}
-                    onChange={(e) =>
-                      patchSection('signature', { title: e.target.value })
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-                <Field
-                  label="Nom du signataire (repli optionnel)"
-                  hint="Utilisé uniquement si l’année universitaire n’a pas de nom dans Tables de saisie → Années."
-                >
-                  <input
-                    type="text"
-                    value={template.signature.name}
-                    onChange={(e) =>
-                      patchSection('signature', { name: e.target.value })
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-                <Field
-                  label="Image de signature ou cachet (repli optionnel)"
-                  hint="Utilisée uniquement si l’année universitaire n’a pas de signature dans Tables de saisie → Années."
-                >
-                  <div className="flex items-center gap-2">
-                    {template.signature.imageUrl ? (
-                      <img
-                        src={resolveAssetUrl(template.signature.imageUrl)}
-                        alt="Signature"
-                        className="h-10 w-20 object-contain border border-slate-200 rounded bg-white"
-                      />
-                    ) : (
-                      <span className="h-10 w-20 border border-dashed border-slate-300 rounded flex items-center justify-center text-[10px] text-slate-400">
-                        Aucune
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => signatureInputRef.current?.click()}
-                      className="px-2 py-1.5 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 inline-flex items-center gap-1"
-                    >
-                      <Upload className="w-3 h-3" /> Importer
-                    </button>
-                    {template.signature.imageUrl && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          patchSection('signature', { imageUrl: '' })
-                        }
-                        className="px-2 py-1.5 text-[11px] font-medium text-red-700 bg-white border border-red-200 rounded hover:bg-red-50"
-                      >
-                        Retirer
-                      </button>
-                    )}
-                    <input
-                      ref={signatureInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file)
-                          readImage(file, (url) =>
-                            patchSection('signature', {
-                              imageUrl: url,
-                              showImage: true,
-                            })
-                          );
-                        e.target.value = '';
-                      }}
-                    />
-                  </div>
-                </Field>
               </EditorSection>
 
               <EditorSection

@@ -629,6 +629,8 @@ export interface DocumentTemplate {
     footerText: string;
     frontFields: string[];
     backFields: string[];
+    /** Libellés personnalisés des champs de la carte (ex. studentName, dateNaissance, headerYearLabel...) */
+    fieldLabels?: Record<string, string>;
     frontFieldPositions?: Record<string, string>;
     backFieldPositions?: Record<string, string>;
     frontLayout?: '2col' | '1col';

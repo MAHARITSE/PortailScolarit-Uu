@@ -1836,6 +1836,10 @@ describe('Masque téléphone 037 43 001 41, nationalité MALAGASY majuscules et 
     // Accepte le collage au format international malgache
     assert.equal(formatPhoneMask('+261 37 43 001 41'), '037 43 001 41');
     assert.equal(normalizePhone('+261374300141'), '037 43 001 41');
+    assert.equal(normalizePhone('00261 38 54 175 70'), '038 54 175 70');
+    assert.equal(normalizePhone('+261 034 12 345 67'), '034 12 345 67');
+    assert.equal(normalizePhone('10341234567'), '034 12 345 67');
+    assert.equal(normalizePhone(261341234567), '034 12 345 67');
     assert.equal(normalizePhone('374300141'), '037 43 001 41');
     assert.equal(normalizePhone('0374300141'), '037 43 001 41');
   });
@@ -4845,6 +4849,20 @@ describe('Redimensionnement des zones (width / height)', () => {
     assert.equal(mergedCert.layout.elementStyles?.signature?.height, 145);
     assert.equal(mergedCert.layout.freeZones?.[0]?.width, 420);
     assert.equal(mergedCert.layout.freeZones?.[0]?.height, 90);
+
+    const mergedCardLabels = mergeDocumentTemplate('carte', {
+      card: {
+        ...DEFAULT_DOCUMENT_TEMPLATES.carte.card,
+        fieldLabels: {
+          studentName: 'Nom & Prénoms',
+          dateNaissance: 'Né(e) le',
+          headerYearLabel: 'A.U.',
+        },
+      },
+    });
+    assert.equal(mergedCardLabels.card.fieldLabels?.studentName, 'Nom & Prénoms');
+    assert.equal(mergedCardLabels.card.fieldLabels?.dateNaissance, 'Né(e) le');
+    assert.equal(mergedCardLabels.card.fieldLabels?.headerYearLabel, 'A.U.');
   });
 });
 

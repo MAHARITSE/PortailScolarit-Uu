@@ -79,6 +79,8 @@ interface StudentCardDocumentProps {
     zone: 'footer' | 'backNote' | 'legalMention',
     text: string
   ) => void;
+  /** Modification directe d'un libellé de champ sur la carte (Nom et prénom(s), Date de naissance, etc.) */
+  onUpdateCardFieldLabel?: (fieldId: string, label: string) => void;
   /**
    * Facteur d'échelle appliqué à la carte (1 = taille réelle CR80).
    * Utilisé pour faire tenir plusieurs cartes sur une même feuille A4.
@@ -115,6 +117,7 @@ export function StudentCardDocument({
   onUpdateCardZonePosition,
   onUpdateCardZoneBox,
   onUpdateCardZoneText,
+  onUpdateCardFieldLabel,
   scale = 1,
 }: StudentCardDocumentProps) {
   const tpl = template ?? DEFAULT_DOCUMENT_TEMPLATES.carte;
@@ -126,6 +129,102 @@ export function StudentCardDocument({
     x: number;
     y: number;
   } | null>(null);
+  const [editingLabelKey, setEditingLabelKey] = useState<string | null>(null);
+  const [editingLabelDraft, setEditingLabelDraft] = useState<string>('');
+
+  const defaultFieldLabelFor = (id: string): string => {
+    if (id === 'studentName') return 'Nom et prénom(s)';
+    if (id === 'headerYearLabel') return 'Année';
+    const custom = tpl.fields.find((f) => f.id === id);
+    if (custom) return custom.label;
+    const row = tpl.rows.find((r) => r.id === id);
+    if (row) return row.label;
+    return CARD_FRONT_FIELD_OPTIONS.find((o) => o.id === id)?.label ?? id;
+  };
+
+  const fieldLabelFor = (id: string): string => {
+    const override = card.fieldLabels?.[id];
+    if (typeof override === 'string' && override.trim().length > 0) {
+      return override;
+    }
+    return defaultFieldLabelFor(id);
+  };
+
+  const commitCardLabelEdit = (fieldId: string, rawValue: string) => {
+    onUpdateCardFieldLabel?.(fieldId, rawValue.trim());
+    setEditingLabelKey(null);
+  };
+
+  const renderEditableLabel = (
+    editKey: string,
+    fieldId: string,
+    className: string,
+    style?: CSSProperties,
+    options?: { inline?: boolean; lightOnDark?: boolean }
+  ) => {
+    const labelText = fieldLabelFor(fieldId);
+    const canEdit = Boolean(isStudioInteractive && onUpdateCardFieldLabel);
+    const isEditing = canEdit && editingLabelKey === editKey;
+    const Tag = options?.inline ? 'span' : 'p';
+
+    if (isEditing) {
+      return (
+        <input
+          type="text"
+          autoFocus
+          data-card-label-edit="true"
+          value={editingLabelDraft}
+          placeholder={defaultFieldLabelFor(fieldId)}
+          onChange={(e) => setEditingLabelDraft(e.target.value)}
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          onBlur={() => commitCardLabelEdit(fieldId, editingLabelDraft)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commitCardLabelEdit(fieldId, editingLabelDraft);
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              setEditingLabelKey(null);
+            }
+          }}
+          style={style}
+          className={`${className} bg-white text-slate-900 rounded-[0.4mm] px-[0.6mm] py-0 outline-none ring-1 ring-emerald-500 ${
+            options?.inline ? 'inline-block min-w-[24mm]' : 'block w-full'
+          }`}
+        />
+      );
+    }
+
+    if (!canEdit) {
+      return (
+        <Tag className={className} style={style}>
+          {labelText}
+        </Tag>
+      );
+    }
+
+    return (
+      <Tag
+        data-card-label-edit="true"
+        title="Cliquer pour modifier ce libellé"
+        onClick={(e) => {
+          e.stopPropagation();
+          setEditingLabelKey(editKey);
+          setEditingLabelDraft(labelText);
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+        className={`${className} cursor-text rounded-[0.4mm] transition-colors ${
+          options?.lightOnDark
+            ? 'hover:bg-white/20 hover:outline hover:outline-1 hover:outline-white/50'
+            : 'hover:bg-emerald-100/80 hover:text-emerald-900 hover:outline hover:outline-1 hover:outline-emerald-400/70'
+        }`}
+        style={style}
+      >
+        {labelText}
+      </Tag>
+    );
+  };
   const [resizePreview, setResizePreview] = useState<{
     targetKey: string;
     x: number;
@@ -151,7 +250,12 @@ export function StudentCardDocument({
   ) => {
     if (!isStudioInteractive || e.button !== 0) return;
     const targetEl = e.target as HTMLElement | null;
-    if (targetEl?.closest('[data-resize-handle="true"]')) return;
+    if (
+      targetEl?.closest('[data-resize-handle="true"]') ||
+      targetEl?.closest('[data-card-label-edit="true"]')
+    ) {
+      return;
+    }
     if (ignoreInputs) {
       if (targetEl?.closest('input, textarea, select, button')) return;
     }
@@ -891,7 +995,9 @@ export function StudentCardDocument({
               anchorRight: true,
               minWidth: 28,
             })}
-          <p>Année</p>
+          {renderEditableLabel('headerYearLabel', 'headerYearLabel', '', undefined, {
+            lightOnDark: !isMinimalHeader,
+          })}
           <p
             className="font-bold text-[6.5pt]"
             style={isMinimalHeader ? { color: card.headerColor } : undefined}
@@ -982,14 +1088,6 @@ export function StudentCardDocument({
     </div>
   );
 
-  const fieldLabelFor = (id: string): string => {
-    const custom = tpl.fields.find((f) => f.id === id);
-    if (custom) return custom.label;
-    const row = tpl.rows.find((r) => r.id === id);
-    if (row) return row.label;
-    return CARD_FRONT_FIELD_OPTIONS.find((o) => o.id === id)?.label ?? id;
-  };
-
   const renderFieldGridRows = (
     rows: CardGridRow[],
     layoutMode: '2col' | '1col',
@@ -1038,12 +1136,13 @@ export function StudentCardDocument({
                     key={item.id}
                     className="flex items-baseline gap-[1.2mm] leading-[1.2]"
                   >
-                    <span
-                      className="text-slate-500 shrink-0 w-[16mm] truncate"
-                      style={{ fontSize: `${labelSizePt}pt` }}
-                    >
-                      {fieldLabelFor(item.id)}
-                    </span>
+                    {renderEditableLabel(
+                      `${sideMode}-1col-${item.id}`,
+                      item.id,
+                      'text-slate-500 shrink-0 w-[16mm] truncate',
+                      { fontSize: `${labelSizePt}pt` },
+                      { inline: true }
+                    )}
                     <span
                       className={`truncate ${
                         item.empty
@@ -1096,12 +1195,12 @@ export function StudentCardDocument({
                     >
                       {cellItems.map((item) => (
                         <div key={item.id} className="min-w-0">
-                          <p
-                            className="uppercase text-slate-500 leading-none truncate"
-                            style={{ fontSize: `${labelSizePt}pt` }}
-                          >
-                            {fieldLabelFor(item.id)}
-                          </p>
+                          {renderEditableLabel(
+                            `${sideMode}-2col-${item.id}`,
+                            item.id,
+                            'uppercase text-slate-500 leading-none truncate',
+                            { fontSize: `${labelSizePt}pt` }
+                          )}
                           <p
                             className={`leading-[1.1] truncate ${
                               item.empty
@@ -1281,9 +1380,11 @@ export function StudentCardDocument({
                 >
                   {studentNameSelected &&
                     renderDragHandle('studentName', studentNameOffset)}
-                  <p className="text-[5pt] uppercase tracking-wide text-slate-500 leading-none">
-                    Nom et prénom(s)
-                  </p>
+                  {renderEditableLabel(
+                    'studentName',
+                    'studentName',
+                    'text-[5pt] uppercase tracking-wide text-slate-500 leading-none'
+                  )}
                   <p
                     className={`text-[8.6pt] font-bold leading-[1.1] ${
                       studentNameCustom.align === 'justify' ? 'w-full' : 'truncate'

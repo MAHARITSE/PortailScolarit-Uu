@@ -398,9 +398,10 @@ export function normalizePhone(raw: unknown): string {
   const s = String(raw ?? '').trim();
   if (!s) return '';
   const digits = s.replace(/\D+/g, '');
-  // Format international malgache (+261 37 43 001 41 -> 037 43 001 41)
-  if (digits.length === 12 && digits.startsWith('261') && digits[3] === '3') {
-    return formatPhoneMask(`0${digits.slice(3)}`);
+  // Si le numéro dépasse 10 chiffres (ex. +261..., 00261..., préfixe ou chiffres en trop),
+  // on prend uniquement les 9 derniers chiffres et on ajoute un 0 devant selon le masque 3-2-3-2.
+  if (digits.length > 10) {
+    return formatPhoneMask(`0${digits.slice(-9)}`);
   }
   // Excel often strips leading zero from 10-digit Madagascar numbers (373024156 -> 0373024156)
   if (digits.length === 9 && digits.startsWith('3')) {
