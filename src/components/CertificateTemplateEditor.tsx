@@ -15,7 +15,6 @@ import {
   Printer,
   QrCode,
   RotateCcw,
-  Trash2,
   Type,
   Upload,
   Users,
@@ -243,6 +242,7 @@ function resolveCardSectionFromClick(
   if (pageSelection?.kind === 'cardZone') {
     switch (pageSelection.zone) {
       case 'headerYear':
+      case 'primaryLogo':
       case 'facultyLogo':
       case 'photo':
         return 'frontHeader';
@@ -890,8 +890,6 @@ export function CertificateTemplateEditor({
 }: TemplateInspectorProps) {
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const signatureInputRef = useRef<HTMLInputElement | null>(null);
-  const logoInputRef = useRef<HTMLInputElement | null>(null);
-  const secondaryLogoInputRef = useRef<HTMLInputElement | null>(null);
   const certSectionRefs = useRef<
     Partial<Record<CertificateEditorSectionId, HTMLElement | null>>
   >({});
@@ -1197,11 +1195,6 @@ export function CertificateTemplateEditor({
                     onChange={(v) => patchSection('blocks', { header: v })}
                   />
                   <Switch
-                    label="Afficher le logo"
-                    checked={template.header.showLogo}
-                    onChange={(v) => patchSection('header', { showLogo: v })}
-                  />
-                  <Switch
                     label="Afficher l’année (bandeau)"
                     checked={template.card.showHeaderYear !== false}
                     onChange={(v) => patchSection('card', { showHeaderYear: v })}
@@ -1294,218 +1287,44 @@ export function CertificateTemplateEditor({
                     className={inputClass}
                   />
                 </Field>
-                <Field label="Logo principal">
-                  <div
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const file = e.dataTransfer.files?.[0];
-                      if (file && file.type.startsWith('image/')) {
-                        readImage(file, (url) =>
-                          patchSection('header', { logoUrl: url, showLogo: true })
-                        );
-                      }
-                    }}
-                    className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2"
-                  >
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => logoInputRef.current?.click()}
-                        title="Cliquer pour choisir le logo principal"
-                        className="h-11 w-11 shrink-0 rounded-md border border-slate-200 bg-white flex items-center justify-center overflow-hidden hover:border-blue-400 transition-colors"
-                      >
-                        {template.header.logoUrl ? (
-                          <img
-                            src={resolveAssetUrl(template.header.logoUrl)}
-                            alt="Logo principal"
-                            className="h-full w-full object-contain p-1"
-                          />
-                        ) : (
-                          <ImageIcon className="w-5 h-5 text-slate-300" />
-                        )}
-                      </button>
-                      <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => logoInputRef.current?.click()}
-                          className="px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 inline-flex items-center gap-1.5 shrink-0 transition-colors"
-                        >
-                          <Upload className="w-3.5 h-3.5" />
-                          {template.header.logoUrl ? 'Changer' : 'Ajouter'}
-                        </button>
-                        {template.header.logoUrl && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              patchSection('header', { logoUrl: '' })
-                            }
-                            className="px-2 py-1.5 text-[11px] font-medium text-red-700 bg-white border border-red-200 rounded-md hover:bg-red-50 inline-flex items-center gap-1 shrink-0 transition-colors"
-                          >
-                            <Trash2 className="w-3 h-3" /> Retirer
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <input
-                      type="text"
-                      value={template.header.logoUrl}
-                      onChange={(e) =>
-                        patchSection('header', { logoUrl: e.target.value })
-                      }
-                      placeholder="URL du logo ou glissez-déposez une image..."
-                      className={`${inputClass} font-mono text-[11px]`}
+                <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                  <div className="grid grid-cols-2 gap-x-3">
+                    <Switch
+                      label="Logo principal"
+                      checked={template.header.showLogo}
+                      onChange={(v) => patchSection('header', { showLogo: v })}
                     />
-                    <input
-                      ref={logoInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file)
-                          readImage(file, (url) =>
-                            patchSection('header', { logoUrl: url, showLogo: true })
-                          );
-                        e.target.value = '';
-                      }}
+                    <Switch
+                      label="Logo de la faculté"
+                      checked={Boolean(template.card.showFacultyLogo)}
+                      onChange={(v) =>
+                        patchSection('card', { showFacultyLogo: v })
+                      }
                     />
                   </div>
-                </Field>
-                <div className="pt-2 border-t border-slate-100 space-y-2">
-                  <Switch
-                    label="Afficher le logo de la faculté"
-                    checked={Boolean(template.card.showFacultyLogo)}
-                    onChange={(v) =>
-                      patchSection('card', { showFacultyLogo: v })
-                    }
-                  />
-                  <Field
-                    label="Logo de la faculté (secours si non défini dans Tables de saisie)"
-                    hint="Chaque faculté utilise automatiquement son propre logo défini dans Tables de saisie → Facultés. Ajoutez un logo ici pour le forcer ou servir de repli."
-                  >
-                    <div
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        const file = e.dataTransfer.files?.[0];
-                        if (file && file.type.startsWith('image/')) {
-                          readImage(file, (url) =>
-                            replaceTemplate({
-                              ...template,
-                              header: {
-                                ...template.header,
-                                secondaryLogoUrl: url,
-                                showSecondaryLogo: true,
-                              },
-                              card: {
-                                ...template.card,
-                                showFacultyLogo: true,
-                              },
-                            })
-                          );
-                        }
-                      }}
-                      className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2"
-                    >
-                      <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => secondaryLogoInputRef.current?.click()}
-                          title="Cliquer pour choisir le logo de la faculté"
-                          className="h-11 w-11 shrink-0 rounded-md border border-slate-200 bg-white flex items-center justify-center overflow-hidden hover:border-blue-400 transition-colors"
-                        >
-                          {template.header.secondaryLogoUrl ? (
-                            <img
-                              src={resolveAssetUrl(
-                                template.header.secondaryLogoUrl
-                              )}
-                              alt="Logo de la faculté"
-                              className="h-full w-full object-contain p-1"
-                            />
-                          ) : (
-                            <ImageIcon className="w-5 h-5 text-slate-300" />
-                          )}
-                        </button>
-                        <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => secondaryLogoInputRef.current?.click()}
-                            className="px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 inline-flex items-center gap-1.5 shrink-0 transition-colors"
-                          >
-                            <Upload className="w-3.5 h-3.5" />
-                            {template.header.secondaryLogoUrl
-                              ? 'Changer'
-                              : 'Ajouter'}
-                          </button>
-                          {template.header.secondaryLogoUrl && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                patchSection('header', {
-                                  secondaryLogoUrl: '',
-                                })
-                              }
-                              className="px-2 py-1.5 text-[11px] font-medium text-red-700 bg-white border border-red-200 rounded-md hover:bg-red-50 inline-flex items-center gap-1 shrink-0 transition-colors"
-                            >
-                              <Trash2 className="w-3 h-3" /> Retirer
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block">
+                      <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Taille logo 1 ({template.card.primaryLogoSizeMm ?? 7} mm)
+                      </span>
                       <input
-                        type="text"
-                        value={template.header.secondaryLogoUrl}
+                        type="range"
+                        min={4}
+                        max={14}
+                        step={0.5}
+                        value={template.card.primaryLogoSizeMm ?? 7}
                         onChange={(e) =>
-                          replaceTemplate({
-                            ...template,
-                            header: {
-                              ...template.header,
-                              secondaryLogoUrl: e.target.value,
-                            },
-                            card: {
-                              ...template.card,
-                              showFacultyLogo:
-                                e.target.value.trim().length > 0
-                                  ? true
-                                  : template.card.showFacultyLogo,
-                            },
+                          patchSection('card', {
+                            primaryLogoSizeMm: Number(e.target.value),
                           })
                         }
-                        placeholder="URL du logo de la faculté ou glissez-déposez une image..."
-                        className={`${inputClass} font-mono text-[11px]`}
+                        className="w-full accent-blue-600"
                       />
-                      <input
-                        ref={secondaryLogoInputRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file)
-                            readImage(file, (url) =>
-                              replaceTemplate({
-                                ...template,
-                                header: {
-                                  ...template.header,
-                                  secondaryLogoUrl: url,
-                                  showSecondaryLogo: true,
-                                },
-                                card: {
-                                  ...template.card,
-                                  showFacultyLogo: true,
-                                },
-                              })
-                            );
-                          e.target.value = '';
-                        }}
-                      />
-                    </div>
-                  </Field>
-                  {template.card.showFacultyLogo && (
-                    <Field
-                      label={`Taille du logo de la faculté (${template.card.facultyLogoSizeMm ?? 7} mm)`}
-                    >
+                    </label>
+                    <label className="block">
+                      <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Taille logo 2 ({template.card.facultyLogoSizeMm ?? 7} mm)
+                      </span>
                       <input
                         type="range"
                         min={4}
@@ -1519,8 +1338,8 @@ export function CertificateTemplateEditor({
                         }
                         className="w-full accent-blue-600"
                       />
-                    </Field>
-                  )}
+                    </label>
+                  </div>
                 </div>
                 <div className="pt-2 border-t border-slate-100 space-y-2">
                   <Switch
@@ -2306,177 +2125,6 @@ export function CertificateTemplateEditor({
                   />
                 </div>
 
-                <Field label="Logo principal">
-                  <div
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const file = e.dataTransfer.files?.[0];
-                      if (file && file.type.startsWith('image/')) {
-                        readImage(file, (url) =>
-                          patchSection('header', { logoUrl: url, showLogo: true })
-                        );
-                      }
-                    }}
-                    className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2"
-                  >
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => logoInputRef.current?.click()}
-                        title="Cliquer pour choisir le logo principal"
-                        className="h-12 w-12 shrink-0 rounded-md border border-slate-200 bg-white flex items-center justify-center overflow-hidden hover:border-blue-400 transition-colors"
-                      >
-                        {template.header.logoUrl ? (
-                          <img
-                            src={resolveAssetUrl(template.header.logoUrl)}
-                            alt="Logo principal"
-                            className="h-full w-full object-contain p-1"
-                          />
-                        ) : (
-                          <ImageIcon className="w-5 h-5 text-slate-300" />
-                        )}
-                      </button>
-                      <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => logoInputRef.current?.click()}
-                          className="px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 inline-flex items-center gap-1.5 shrink-0 transition-colors"
-                        >
-                          <Upload className="w-3.5 h-3.5" />
-                          {template.header.logoUrl
-                            ? 'Changer le logo'
-                            : 'Ajouter un logo'}
-                        </button>
-                        {template.header.logoUrl && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              patchSection('header', { logoUrl: '' })
-                            }
-                            title="Retirer le logo principal"
-                            className="px-2 py-1.5 text-[11px] font-medium text-red-700 bg-white border border-red-200 rounded-md hover:bg-red-50 inline-flex items-center gap-1 shrink-0 transition-colors"
-                          >
-                            <Trash2 className="w-3 h-3" /> Retirer
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <input
-                      type="text"
-                      value={template.header.logoUrl}
-                      onChange={(e) =>
-                        patchSection('header', { logoUrl: e.target.value })
-                      }
-                      placeholder="URL du logo ou glissez-déposez une image..."
-                      className={`${inputClass} font-mono text-[11px]`}
-                    />
-                    <input
-                      ref={logoInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file)
-                          readImage(file, (url) =>
-                            patchSection('header', { logoUrl: url, showLogo: true })
-                          );
-                        e.target.value = '';
-                      }}
-                    />
-                  </div>
-                </Field>
-
-                <Field label="Logo de la faculté (secours si la faculté n’a pas de logo)">
-                  <div
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const file = e.dataTransfer.files?.[0];
-                      if (file && file.type.startsWith('image/')) {
-                        readImage(file, (url) =>
-                          patchSection('header', {
-                            secondaryLogoUrl: url,
-                            showSecondaryLogo: true,
-                          })
-                        );
-                      }
-                    }}
-                    className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2"
-                  >
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => secondaryLogoInputRef.current?.click()}
-                        title="Cliquer pour choisir le logo de la faculté"
-                        className="h-12 w-12 shrink-0 rounded-md border border-slate-200 bg-white flex items-center justify-center overflow-hidden hover:border-blue-400 transition-colors"
-                      >
-                        {template.header.secondaryLogoUrl ? (
-                          <img
-                            src={resolveAssetUrl(template.header.secondaryLogoUrl)}
-                            alt="Logo faculté"
-                            className="h-full w-full object-contain p-1"
-                          />
-                        ) : (
-                          <ImageIcon className="w-5 h-5 text-slate-300" />
-                        )}
-                      </button>
-                      <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => secondaryLogoInputRef.current?.click()}
-                          className="px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 inline-flex items-center gap-1.5 shrink-0 transition-colors"
-                        >
-                          <Upload className="w-3.5 h-3.5" />
-                          {template.header.secondaryLogoUrl
-                            ? 'Changer le logo'
-                            : 'Ajouter un logo'}
-                        </button>
-                        {template.header.secondaryLogoUrl && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              patchSection('header', { secondaryLogoUrl: '' })
-                            }
-                            title="Retirer le logo secondaire"
-                            className="px-2 py-1.5 text-[11px] font-medium text-red-700 bg-white border border-red-200 rounded-md hover:bg-red-50 inline-flex items-center gap-1 shrink-0 transition-colors"
-                          >
-                            <Trash2 className="w-3 h-3" /> Retirer
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <input
-                      type="text"
-                      value={template.header.secondaryLogoUrl}
-                      onChange={(e) =>
-                        patchSection('header', {
-                          secondaryLogoUrl: e.target.value,
-                        })
-                      }
-                      placeholder="URL du logo ou glissez-déposez une image..."
-                      className={`${inputClass} font-mono text-[11px]`}
-                    />
-                    <input
-                      ref={secondaryLogoInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file)
-                          readImage(file, (url) =>
-                            patchSection('header', {
-                              secondaryLogoUrl: url,
-                              showSecondaryLogo: true,
-                            })
-                          );
-                        e.target.value = '';
-                      }}
-                    />
-                  </div>
-                </Field>
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block">
                     <span className="block text-[11px] font-medium text-slate-600 mb-1">

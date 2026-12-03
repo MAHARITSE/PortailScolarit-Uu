@@ -20,6 +20,7 @@ import {
   DEFAULT_SECTION_ORDER,
   QR_PIXEL_SIZES,
   enrichInscriptions,
+  getPrimaryLogoUrl,
   getResolvedCardTitleLines,
   getResolvedHeaderLines,
   getSampleInscription,
@@ -211,7 +212,15 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     }));
 
   const handleReset = () => {
-    const fresh = resetDocumentTemplate(kind);
+    const currentPrimaryLogo = getPrimaryLogoUrl(templates);
+    const freshBase = resetDocumentTemplate(kind);
+    const fresh: DocumentTemplate = {
+      ...freshBase,
+      header: {
+        ...freshBase.header,
+        logoUrl: currentPrimaryLogo,
+      },
+    };
     replaceTemplate(fresh);
     const firstId =
       kind === 'certificat' ? getResolvedHeaderLines(fresh.header)[0]?.id : undefined;
@@ -859,6 +868,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     { title: string; hasTypography: boolean }
   > = {
     headerYear: { title: 'Année universitaire (bandeau)', hasTypography: true },
+    primaryLogo: { title: 'Logo principal', hasTypography: false },
     facultyLogo: { title: 'Logo de la faculté', hasTypography: false },
     studentName: { title: 'Nom et prénom(s)', hasTypography: true },
     footer: { title: 'Pied de carte (Recto)', hasTypography: true },
@@ -884,6 +894,17 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
         underline: false,
         uppercase: false,
         align: 'right',
+        offsetX: 0,
+        offsetY: 0,
+      },
+      primaryLogo: {
+        fontFamily: 'Arial',
+        fontSize: 7,
+        bold: false,
+        italic: false,
+        underline: false,
+        uppercase: false,
+        align: 'center',
         offsetX: 0,
         offsetY: 0,
       },
@@ -1041,6 +1062,11 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
       switch (zone) {
         case 'headerYear':
           return { ...current, card: { ...current.card, showHeaderYear: false } };
+        case 'primaryLogo':
+          return {
+            ...current,
+            header: { ...current.header, showLogo: false },
+          };
         case 'facultyLogo':
           return {
             ...current,

@@ -59,6 +59,7 @@ import {
   buildAuditReportRows,
   buildStudentsExcelBuffer,
   DEFAULT_CERTIFICATE_PHRASE,
+  DEFAULT_PRIMARY_LOGO_URL,
   buildCertificateQrPayload,
   buildCertificateVariables,
   buildDocumentQrPayload,
@@ -89,6 +90,7 @@ import {
   getDocumentRowValue,
   getLatestAnneeLabel,
   getLatestBaseAnneeId,
+  getPrimaryLogoUrl,
   getQrPixelSize,
   getResolvedHeaderLines,
   getSampleInscription,
@@ -122,6 +124,7 @@ import {
   isEmptyDocumentValue,
   listAcademicYearSummaries,
   loadDatabase,
+  savePrimaryLogoUrl,
   loadDocumentTemplates,
   migrateCardPrintDefaults,
   mergeDocumentTemplate,
@@ -5346,11 +5349,16 @@ describe("Sauvegarde automatique avant importation (Excel & SQL) et logo de facu
       'data:image/png;base64,CARD_FAC'
     );
 
-    // 3. Fusion du modèle carte conserve showFacultyLogo et facultyLogoSizeMm
+    // 3. Fusion du modèle carte conserve primaryLogoSizeMm, showFacultyLogo et facultyLogoSizeMm
     const merged = mergeDocumentTemplate('carte', {
       header: { secondaryLogoUrl: 'data:image/png;base64,CARD_FAC' },
-      card: { showFacultyLogo: true, facultyLogoSizeMm: 9.5 },
+      card: {
+        primaryLogoSizeMm: 8.5,
+        showFacultyLogo: true,
+        facultyLogoSizeMm: 9.5,
+      },
     } as never);
+    assert.equal(merged.card.primaryLogoSizeMm, 8.5);
     assert.equal(merged.card.showFacultyLogo, true);
     assert.equal(merged.card.facultyLogoSizeMm, 9.5);
     assert.equal(merged.header.secondaryLogoUrl, 'data:image/png;base64,CARD_FAC');
@@ -5364,8 +5372,70 @@ describe("Sauvegarde automatique avant importation (Excel & SQL) et logo de facu
       'utf8'
     );
     assert.ok(cardDocSrc.includes('card.showFacultyLogo'));
+    assert.ok(cardDocSrc.includes("zone: 'primaryLogo'"));
     assert.ok(cardDocSrc.includes("zone: 'facultyLogo'"));
-    assert.ok(editorSrc.includes('Afficher le logo de la faculté'));
+    assert.ok(editorSrc.includes('Taille logo 1 ({template.card.primaryLogoSizeMm ?? 7} mm)'));
+    assert.ok(editorSrc.includes('Taille logo 2 ({template.card.facultyLogoSizeMm ?? 7} mm)'));
+    assert.ok(!editorSrc.includes('Logo de la faculté (secours'));
+    assert.ok(!editorSrc.includes('<Field label="Logo principal">'));
+  });
+
+  it("permet de configurer le logo principal dans Tables de saisie et le synchronise sur certificat, carte et portail", () => {
+    const store = new Map<string, string>();
+    const prevStorage = (globalThis as unknown as { localStorage?: Storage })
+      .localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+        clear: () => {
+          store.clear();
+        },
+      },
+    });
+
+    try {
+      assert.equal(getPrimaryLogoUrl(), DEFAULT_PRIMARY_LOGO_URL);
+
+      const customLogo = 'data:image/webp;base64,CUSTOM_PRIMARY_LOGO';
+      const updated = savePrimaryLogoUrl(customLogo);
+      assert.equal(updated.certificat.header.logoUrl, customLogo);
+      assert.equal(updated.carte.header.logoUrl, customLogo);
+      assert.equal(updated.certificat.header.showLogo, true);
+      assert.equal(updated.carte.header.showLogo, true);
+      assert.equal(getPrimaryLogoUrl(), customLogo);
+
+      const reloaded = loadDocumentTemplates();
+      assert.equal(reloaded.certificat.header.logoUrl, customLogo);
+      assert.equal(reloaded.carte.header.logoUrl, customLogo);
+
+      savePrimaryLogoUrl(DEFAULT_PRIMARY_LOGO_URL);
+      assert.equal(getPrimaryLogoUrl(), DEFAULT_PRIMARY_LOGO_URL);
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: prevStorage,
+      });
+    }
+
+    const tablesSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/TablesSaisieView.tsx'),
+      'utf8'
+    );
+    const appSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/App.tsx'),
+      'utf8'
+    );
+    assert.ok(tablesSrc.includes("setActiveTab('logoPrincipal')"));
+    assert.ok(tablesSrc.includes('savePrimaryLogoUrl'));
+    assert.ok(appSrc.includes('getPrimaryLogoUrl'));
+    assert.ok(appSrc.includes('PRIMARY_LOGO_UPDATED_EVENT'));
   });
 });
 
