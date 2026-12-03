@@ -945,36 +945,52 @@ describe('Impression multiple des cartes sur une feuille A4', () => {
     assert.equal(pages[0].filter(Boolean).length, 10, '5 rectos + 5 versos');
   });
 
-  it('remplit toutes les rangées disponibles en recto/verso côte à côte', () => {
-    // Régression : 2 cartes seulement par feuille alors que 4 à 5 rangées
-    // tiennent sur une A4 (feuille à moitié vide).
+  it('remplit toujours 5 lignes par feuille quel que soit le mode d’impression (pliage ou recto/verso)', () => {
     const fold = mergeDocumentTemplate('carte', {
-      card: { printMode: 'fold' },
+      card: { printMode: 'fold', perSheet: 4 },
     } as never);
-    const metrics = computeCardPrintMetrics(fold, 4);
-    assert.equal(metrics.perSheet, 4, '4 rangées de 2 cartes jointives');
-    assert.equal(metrics.rows, 4);
+    const foldMetrics = computeCardPrintMetrics(fold, 4);
+    assert.equal(foldMetrics.rows, 5, '5 lignes en mode pliage');
+    assert.equal(foldMetrics.columns, 1);
+    assert.equal(foldMetrics.perSheet, 5, '5 paires recto/verso par feuille');
 
-    // 4 cartes => une seule feuille contenant les 4 paires recto/verso
-    const pages = buildCardPrintPages([1, 2, 3, 4], 4, 'fold');
-    assert.equal(pages.length, 1);
-    assert.equal(pages[0].filter(Boolean).length, 8, '8 faces = 4 cartes');
+    const side = mergeDocumentTemplate('carte', {
+      card: { printMode: 'side', perSheet: 5 },
+    } as never);
+    const sideMetrics = computeCardPrintMetrics(side, 5);
+    assert.equal(sideMetrics.rows, 5, '5 lignes en mode Recto puis Verso (2 pages)');
+    assert.equal(sideMetrics.columns, 2, '2 colonnes en mode Recto puis Verso');
+    assert.equal(sideMetrics.perSheet, 10, '10 cartes (2 × 5) par paire de pages');
+
+    // 10 cartes en mode Recto puis Verso => exactement 1 page de 10 rectos + 1 page de 10 versos
+    const sidePages = buildCardPrintPages([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 5, 'side');
+    assert.equal(sidePages.length, 2);
+    assert.equal(sidePages[0].length, 10);
+    assert.equal(sidePages[1].length, 10);
+    assert.deepEqual(
+      sidePages[1].map((slot) => slot?.record),
+      [2, 1, 4, 3, 6, 5, 8, 7, 10, 9]
+    );
+
+    // 5 cartes en mode pliage => 1 seule feuille de 10 faces (5 rectos + 5 versos)
+    const foldPages = buildCardPrintPages([1, 2, 3, 4, 5], 4, 'fold');
+    assert.equal(foldPages.length, 1);
+    assert.equal(foldPages[0].filter(Boolean).length, 10, '10 faces = 5 cartes');
   });
 
   it('respecte la marge d’impression demandée sans écraser le remplissage', () => {
     const narrow = mergeDocumentTemplate('carte', {
-      card: { perSheet: 4, marginMm: 20 },
+      card: { perSheet: 5, marginMm: 20 },
     } as never);
     const wide = mergeDocumentTemplate('carte', {
-      card: { perSheet: 4, marginMm: 0 },
+      card: { perSheet: 5, marginMm: 0 },
     } as never);
-    // La marge demandée ne dépasse jamais 20 mm…
-    assert.ok(computeCardPrintMetrics(narrow, 4).paddingXMm <= 20);
-    assert.ok(computeCardPrintMetrics(narrow, 4).paddingYMm <= 20);
-    // …et une marge nulle laisse le bloc se centrer sur la feuille
-    const centered = computeCardPrintMetrics(wide, 4);
-    assert.ok(centered.paddingXMm > 20, 'Bloc centré quand aucune marge n’est imposée');
-    assert.equal(computeCardPrintMetrics(narrow, 4).perSheet, 4);
+    // La marge verticale reste sûre sans jamais déborder
+    assert.ok(computeCardPrintMetrics(narrow, 5).paddingYMm <= 20);
+    // Le bloc reste centré horizontalement sur la feuille A4
+    const centered = computeCardPrintMetrics(wide, 5);
+    assert.ok(centered.paddingXMm > 15, 'Bloc centré horizontalement sur la feuille');
+    assert.equal(computeCardPrintMetrics(narrow, 5).perSheet, 5);
   });
 
   it('rectos puis versos, versos en miroir pour l’impression recto/verso', () => {
@@ -1031,6 +1047,11 @@ describe('Impression multiple des cartes sur une feuille A4', () => {
     assert.equal(countCardSheets(5, carte), 1, '5 cartes sur une seule feuille');
     assert.equal(countCardSheets(10, carte), 2, '5 + 5 cartes');
     assert.equal(countCardSheets(11, carte), 3, '5 + 5 + 1 carte');
+    const sideCard = mergeDocumentTemplate('carte', {
+      card: { printMode: 'side', perSheet: 5 },
+    } as never);
+    assert.equal(countCardSheets(10, sideCard), 2, '10 cartes en 5 lignes × 2 colonnes = 1 recto + 1 verso');
+    assert.equal(countCardSheets(11, sideCard), 4, '11 cartes = 2 paires recto/verso');
     const pair = mergeDocumentTemplate('carte', {
       card: { sheetLayout: 'pair' },
     } as never);

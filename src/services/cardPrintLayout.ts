@@ -89,28 +89,30 @@ const MAX_CARD_ROWS = Math.max(
 );
 
 /**
+ * Nombre fixe de lignes de cartes par feuille A4, quel que soit le mode
+ * d'impression :
+ * - Pliage (`fold`) : 5 lignes × 1 paire recto/verso côte à côte = 5 cartes / feuille ;
+ * - Recto puis Verso (`side`) : 5 lignes × 2 colonnes = 10 cartes / paire de feuilles.
+ */
+export const FIXED_CARD_ROWS = 5;
+
+/**
  * Grille utilisée pour une planche : les cartes CR80 (85,6 mm) permettent au
- * maximum 2 colonnes sur une A4 portrait (2 × 85,6 + 5 = 176,2 mm).
+ * maximum 2 colonnes sur une A4 portrait (2 × 85,6 + 5 = 176,2 mm), sur
+ * exactement 5 lignes par feuille dans tous les modes d'impression.
  *
- * - `fold` : chaque carte occupe 2 colonnes jointives (recto | verso côte à
- *   côte), soit 1 carte par rangée en pleine largeur — 2 cartes par rangée
- *   sur les planches de 4 cartes et plus (2 paires recto/verso) ;
- * - `side` : les cartes sont réparties en 2 colonnes (1 colonne pour 2 cartes).
+ * - `fold` : chaque ligne accueille 1 paire recto/verso côte à côte (5 cartes / feuille) ;
+ * - `side` : 2 colonnes × 5 lignes (10 rectos sur la 1ʳᵉ page, 10 versos miroir sur la 2ᵉ).
  */
 export function computeCardSheetGrid(
-  perSheet: number,
+  _perSheet: number,
   printMode: CardPrintMode = 'side'
 ): CardSheetGrid {
-  const safe = clampCardPerSheet(perSheet);
+  const rows = Math.min(FIXED_CARD_ROWS, MAX_CARD_ROWS);
   if (printMode === 'fold') {
-    // Une seule paire recto/verso (2 × 85,6 mm = 171,2 mm) tient en largeur
-    // A4 : les cartes s'empilent donc en rangées, jusqu'à 5 par feuille.
-    return { columns: 1, rows: Math.min(safe, MAX_CARD_ROWS) };
+    return { columns: 1, rows };
   }
-  // 2 cartes = une seule colonne (les versos se retournent à l'horizontale) ;
-  // au-delà, 2 colonnes de cartes CR80 tiennent sur une A4 portrait.
-  const columns = safe <= 2 ? 1 : 2;
-  return { columns, rows: Math.min(Math.ceil(safe / columns), MAX_CARD_ROWS) };
+  return { columns: 2, rows };
 }
 
 
@@ -135,10 +137,11 @@ function verticalGapMm(
  */
 export function computeCardPrintMetrics(
   template: DocumentTemplate,
-  perSheet?: number
+  perSheet?: number,
+  printModeOverride?: CardPrintMode
 ): CardSheetMetrics {
   const card = template.card;
-  const printMode: CardPrintMode = card.printMode ?? 'fold';
+  const printMode: CardPrintMode = printModeOverride ?? card.printMode ?? 'fold';
   const count = clampCardPerSheet(perSheet ?? card.perSheet);
   const grid = computeCardSheetGrid(count, printMode);
   // Nombre réel de cartes tenables sur une feuille (les rangées sont limitées
