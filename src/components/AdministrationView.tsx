@@ -859,6 +859,7 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
     { title: string; hasTypography: boolean }
   > = {
     headerYear: { title: 'Année universitaire (bandeau)', hasTypography: true },
+    facultyLogo: { title: 'Logo de la faculté', hasTypography: false },
     studentName: { title: 'Nom et prénom(s)', hasTypography: true },
     footer: { title: 'Pied de carte (Recto)', hasTypography: true },
     backId: { title: 'Identifiant #étudiant (Verso)', hasTypography: true },
@@ -883,6 +884,17 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
         underline: false,
         uppercase: false,
         align: 'right',
+        offsetX: 0,
+        offsetY: 0,
+      },
+      facultyLogo: {
+        fontFamily: 'Arial',
+        fontSize: 7,
+        bold: false,
+        italic: false,
+        underline: false,
+        uppercase: false,
+        align: 'center',
         offsetX: 0,
         offsetY: 0,
       },
@@ -1029,6 +1041,11 @@ export function AdministrationView({ db, anneeActive }: AdministrationViewProps)
       switch (zone) {
         case 'headerYear':
           return { ...current, card: { ...current.card, showHeaderYear: false } };
+        case 'facultyLogo':
+          return {
+            ...current,
+            card: { ...current.card, showFacultyLogo: false },
+          };
         case 'studentName':
           return { ...current, card: { ...current.card, showStudentName: false } };
         case 'footer':

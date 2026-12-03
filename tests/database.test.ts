@@ -38,6 +38,10 @@ import {
 } from '../src/services/studentPhoto';
 import { scheduleWampSettingSave } from '../src/services/wampMySqlClient';
 import {
+  buildPreImportBackupArchive,
+  isPreImportArchive,
+} from '../src/services/yearArchiveStore';
+import {
   MOBILE_SCREEN_MEDIA_QUERY,
   computeIsMobileScreen,
   isWindowPrinting,
@@ -130,6 +134,7 @@ import {
   syncWampDatabase,
   loadActiveAnnee,
   renderCertificateBody,
+  resolveCardFacultyLogo,
   restoreAcademicYearSql,
   normalizeAllSexCodes,
   normalizeCin,
@@ -5244,6 +5249,123 @@ describe("Optimisation des requêtes réseau et SQL (suppression des requêtes i
     } finally {
       resetPrintViewportLockForTests();
     }
+  });
+});
+
+describe("Sauvegarde automatique avant importation (Excel & SQL) et logo de faculté sur la carte", () => {
+  it("crée une archive pré-importation complète (Excel/SQL) et permet une restauration rapide annulant tous les ajouts", () => {
+    const baseDb = getSeedDatabase();
+    const initialStudents = baseDb.etudiants.length;
+    const initialInscriptions = baseDb.inscriptions.length;
+
+    const excelArchive = buildPreImportBackupArchive(baseDb, {
+      kind: 'pre-import-excel',
+      sourceFileName: 'etudiants_L1_2025.xlsx',
+      anneeActive: '2025-2026',
+      now: new Date('2026-12-03T10:30:00Z'),
+    });
+    assert.equal(excelArchive.scope, 'full');
+    assert.equal(excelArchive.kind, 'pre-import-excel');
+    assert.equal(excelArchive.sourceLabel, 'etudiants_L1_2025.xlsx');
+    assert.equal(excelArchive.etudiantsCount, initialStudents);
+    assert.equal(excelArchive.inscriptionsCount, initialInscriptions);
+    assert.equal(isPreImportArchive(excelArchive), true);
+    assert.match(excelArchive.fileName, /^auto-avant-import-excel-.*\.sql$/);
+
+    const sqlArchive = buildPreImportBackupArchive(baseDb, {
+      kind: 'pre-import-sql',
+      sourceFileName: 'dump_externe.sql',
+      anneeActive: '2025-2026',
+    });
+    assert.equal(sqlArchive.scope, 'full');
+    assert.equal(sqlArchive.kind, 'pre-import-sql');
+    assert.equal(isPreImportArchive(sqlArchive), true);
+
+    // Simule l'ajout d'un étudiant importé par erreur puis la restauration rapide
+    const mutatedDb = {
+      ...baseDb,
+      etudiants: [
+        ...baseDb.etudiants,
+        {
+          id: 999999,
+          nom: 'IMPORT_ERREUR',
+          prenom: 'Test',
+          dateNaissance: '2004-01-01',
+          lieuNaissance: 'Toliara',
+          sexe: 'M',
+          telephone: '0340000000',
+          numeroCin: '',
+          dateCin: '',
+          lieuDelivrance: '',
+          nationalite: 'Malagasy',
+          nomPere: '',
+          nomMere: '',
+        },
+      ],
+    };
+    assert.equal(mutatedDb.etudiants.length, initialStudents + 1);
+
+    const restored = importDatabaseSql(excelArchive.sql);
+    assert.equal(restored.etudiants.length, initialStudents);
+    assert.equal(restored.inscriptions.length, initialInscriptions);
+    assert.equal(
+      restored.etudiants.some((e) => e.nom === 'IMPORT_ERREUR'),
+      false,
+      "L'étudiant ajouté par erreur doit disparaître d'un seul clic à la restauration"
+    );
+
+    const importViewSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/ImportationView.tsx'),
+      'utf8'
+    );
+    const saveViewSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/SauvegardeView.tsx'),
+      'utf8'
+    );
+    assert.ok(importViewSrc.includes("kind: 'pre-import-excel'"));
+    assert.ok(saveViewSrc.includes("kind: 'pre-import-sql'"));
+    assert.ok(saveViewSrc.includes('isPreImportArchive'));
+  });
+
+  it("permet d'afficher et personnaliser le logo de la faculté sur la carte étudiant", () => {
+    // 1. Logo spécifique défini sur la faculté dans Tables de saisie -> prioritaire
+    assert.equal(
+      resolveCardFacultyLogo(
+        { faculteLogo: 'data:image/png;base64,FAC_CUSTOM' },
+        { logoUrl: '/assets/logo-uu.jpg', secondaryLogoUrl: 'data:image/png;base64,FALLBACK' }
+      ),
+      'data:image/png;base64,FAC_CUSTOM'
+    );
+
+    // 2. Faculté sans logo propre (logo-uu par défaut) -> utilise le logo de secours du modèle carte
+    assert.equal(
+      resolveCardFacultyLogo(
+        { faculteLogo: '/assets/logo-uu.jpg' },
+        { logoUrl: '/assets/logo-uu.jpg', secondaryLogoUrl: 'data:image/png;base64,CARD_FAC' }
+      ),
+      'data:image/png;base64,CARD_FAC'
+    );
+
+    // 3. Fusion du modèle carte conserve showFacultyLogo et facultyLogoSizeMm
+    const merged = mergeDocumentTemplate('carte', {
+      header: { secondaryLogoUrl: 'data:image/png;base64,CARD_FAC' },
+      card: { showFacultyLogo: true, facultyLogoSizeMm: 9.5 },
+    } as never);
+    assert.equal(merged.card.showFacultyLogo, true);
+    assert.equal(merged.card.facultyLogoSizeMm, 9.5);
+    assert.equal(merged.header.secondaryLogoUrl, 'data:image/png;base64,CARD_FAC');
+
+    const cardDocSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/StudentCardDocument.tsx'),
+      'utf8'
+    );
+    const editorSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/CertificateTemplateEditor.tsx'),
+      'utf8'
+    );
+    assert.ok(cardDocSrc.includes('card.showFacultyLogo'));
+    assert.ok(cardDocSrc.includes("zone: 'facultyLogo'"));
+    assert.ok(editorSrc.includes('Afficher le logo de la faculté'));
   });
 });
 

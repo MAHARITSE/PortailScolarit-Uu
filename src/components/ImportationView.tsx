@@ -27,6 +27,7 @@ import {
   previewExcelReferentialsToCreate,
 } from '../services/database';
 import { ImportDuplicateMode, ScolariteDatabase } from '../types/scolarite';
+import { createAndSavePreImportBackup } from '../services/yearArchiveStore';
 import { LoadingWaitModal, nextAnimationFrame } from './LoadingWaitModal';
 
 interface ImportationViewProps {
@@ -230,9 +231,16 @@ export function ImportationView({
   const handleCommit = async () => {
     if (!actionableCount) return;
     setLoadingMessage(
-      `Importation de ${actionableCount.toLocaleString('fr-FR')} ligne(s) dans la base...`
+      `Sauvegarde préalable puis importation de ${actionableCount.toLocaleString('fr-FR')} ligne(s) dans la base...`
     );
     try {
+      await nextAnimationFrame();
+      // Sauvegarde automatique complète en arrière-plan avant l'importation Excel
+      await createAndSavePreImportBackup(db, {
+        kind: 'pre-import-excel',
+        sourceFileName: fileName,
+        anneeActive,
+      });
       await nextAnimationFrame();
       const result = commitExcelImport(db, rows, duplicateMode);
       onUpdateDb(result.nextDb);

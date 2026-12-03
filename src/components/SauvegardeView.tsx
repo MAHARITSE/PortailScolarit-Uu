@@ -29,8 +29,10 @@ import {
 } from '../services/database';
 import {
   YearBackupArchive,
+  createAndSavePreImportBackup,
   createYearArchiveId,
   deleteYearBackupArchive,
+  isPreImportArchive,
   listYearBackupArchives,
   saveYearBackupArchive,
 } from '../services/yearArchiveStore';
@@ -149,6 +151,12 @@ export function SauvegardeView({
 
       if (isJson) {
         const restored = importDatabaseJson(text);
+        await createAndSavePreImportBackup(db, {
+          kind: 'pre-import-sql',
+          sourceFileName: file.name,
+          anneeActive,
+        });
+        await refreshArchives();
         onUpdateDb(restored);
         setStatusMessage(null);
         return;
@@ -237,6 +245,8 @@ export function SauvegardeView({
         fileName: payload.fileName,
         sizeKB: payload.sizeKB,
         sql: payload.sql,
+        scope: 'year',
+        kind: 'year-manual',
       };
       await saveYearBackupArchive(archive);
       downloadSqlFile(payload.sql, payload.fileName);
@@ -284,6 +294,8 @@ export function SauvegardeView({
           fileName: payload.fileName,
           sizeKB: payload.sizeKB,
           sql: payload.sql,
+          scope: 'year',
+          kind: 'year-delete',
         };
         await saveYearBackupArchive(archive);
         downloadSqlFile(payload.sql, payload.fileName);
@@ -312,11 +324,19 @@ export function SauvegardeView({
     if (action.kind === 'sql-import') {
       const { sqlText, preview, mode } = action;
       setLoadingMessage(
-        `Importation SQL de "${preview.fileName}" avec cohérence multi-années...`
+        `Sauvegarde préalable puis importation SQL de "${preview.fileName}"...`
       );
       try {
         await nextAnimationFrame();
+        // Sauvegarde automatique complète en arrière-plan avant l'importation SQL
+        await createAndSavePreImportBackup(db, {
+          kind: 'pre-import-sql',
+          sourceFileName: preview.fileName,
+          anneeActive,
+        });
+        await nextAnimationFrame();
         const res = applySqlImport(db, sqlText, mode);
+        await refreshArchives();
         onUpdateDb(res.nextDb);
         setStatusMessage(null);
       } catch (err) {
@@ -335,13 +355,21 @@ export function SauvegardeView({
 
     if (action.kind === 'restore-archive') {
       const { archive } = action;
+      const isFullSnapshot = isPreImportArchive(archive);
       setLoadingMessage(
-        `Restauration de l'année ${archive.annee} depuis l'archive...`
+        isFullSnapshot
+          ? `Restauration rapide de l'état d'avant importation (${archive.annee})...`
+          : `Restauration de l'année ${archive.annee} depuis l'archive...`
       );
       try {
         await nextAnimationFrame();
-        const result = restoreAcademicYearSql(db, archive.sql);
-        onUpdateDb(result.nextDb);
+        if (isFullSnapshot) {
+          const restoredDb = importDatabaseSql(archive.sql);
+          onUpdateDb(restoredDb);
+        } else {
+          const result = restoreAcademicYearSql(db, archive.sql);
+          onUpdateDb(result.nextDb);
+        }
         setStatusMessage(null);
       } catch (err) {
         setStatusMessage({
@@ -349,7 +377,7 @@ export function SauvegardeView({
           text:
             err instanceof Error
               ? err.message
-              : "Impossible de restaurer cette archive d'année.",
+              : "Impossible de restaurer cette archive.",
         });
       } finally {
         setLoadingMessage(null);
@@ -656,19 +684,36 @@ export function SauvegardeView({
 
           {archives.length === 0 ? (
             <p className="text-xs text-slate-500">
-              Aucune archive locale enregistrée pour le moment. Chaque
-              suppression d&apos;année crée automatiquement une sauvegarde ici
-              ainsi qu&apos;un fichier <span className="font-mono">.sql</span>{' '}
-              téléchargé sur votre ordinateur.
+              Aucune archive locale enregistrée pour le moment. Une sauvegarde
+              automatique restaurable en un clic est créée ici avant chaque
+              importation (Excel ou SQL) ainsi qu&apos;avant chaque suppression
+              d&apos;année.
             </p>
           ) : (
             <div className="divide-y divide-slate-200 bg-white border border-slate-200 rounded-md overflow-hidden">
               {archives.map((archive) => {
-                const alreadyPresent = db.annees.some(
-                  (a) =>
-                    a.annee.trim().toLowerCase() ===
-                    archive.annee.trim().toLowerCase()
-                );
+                const isPreImport = isPreImportArchive(archive);
+                const alreadyPresent =
+                  !isPreImport &&
+                  db.annees.some(
+                    (a) =>
+                      a.annee.trim().toLowerCase() ===
+                      archive.annee.trim().toLowerCase()
+                  );
+                const originBadge =
+                  archive.kind === 'pre-import-excel'
+                    ? {
+                        label: 'Avant import Excel',
+                        className:
+                          'text-indigo-800 bg-indigo-50 border-indigo-200',
+                      }
+                    : archive.kind === 'pre-import-sql'
+                      ? {
+                          label: 'Avant import SQL',
+                          className:
+                            'text-amber-800 bg-amber-50 border-amber-200',
+                        }
+                      : null;
                 return (
                   <div
                     key={archive.id}
@@ -679,6 +724,13 @@ export function SauvegardeView({
                         <span className="px-2 py-0.5 font-mono font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded">
                           {archive.annee}
                         </span>
+                        {originBadge && (
+                          <span
+                            className={`px-1.5 py-0.5 text-[10px] font-semibold border rounded ${originBadge.className}`}
+                          >
+                            {originBadge.label}
+                          </span>
+                        )}
                         <span className="font-medium text-slate-800">
                           {archive.inscriptionsCount.toLocaleString('fr-FR')}{' '}
                           inscription(s) ·{' '}
@@ -693,8 +745,22 @@ export function SauvegardeView({
                       </div>
                       <p className="text-[11px] text-slate-500 truncate">
                         Sauvegardée le {formatArchiveDate(archive.createdAt)} ·{' '}
-                        {archive.sizeKB.toLocaleString('fr-FR')} Ko ·{' '}
-                        <span className="font-mono">{archive.fileName}</span>
+                        {archive.sizeKB.toLocaleString('fr-FR')} Ko
+                        {archive.sourceLabel ? (
+                          <>
+                            {' '}
+                            · Import :{' '}
+                            <span className="font-medium text-slate-700">
+                              {archive.sourceLabel}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            {' '}
+                            ·{' '}
+                            <span className="font-mono">{archive.fileName}</span>
+                          </>
+                        )}
                       </p>
                     </div>
 
@@ -1066,22 +1132,50 @@ export function SauvegardeView({
                     <RotateCcw className="w-5 h-5" />
                   </div>
                   <div className="space-y-1.5 text-xs">
-                    <h4 className="text-sm font-semibold text-slate-900">
-                      Restaurer l&apos;année {confirmModal.archive.annee} ?
-                    </h4>
-                    <p className="text-slate-600">
-                      Cette opération réintègre les{' '}
-                      {confirmModal.archive.inscriptionsCount.toLocaleString(
-                        'fr-FR'
-                      )}{' '}
-                      inscription(s) et{' '}
-                      {confirmModal.archive.etudiantsCount.toLocaleString(
-                        'fr-FR'
-                      )}{' '}
-                      étudiant(s) sauvegardés le{' '}
-                      {formatArchiveDate(confirmModal.archive.createdAt)} sans
-                      effacer les autres années déjà présentes.
-                    </p>
+                    {isPreImportArchive(confirmModal.archive) ? (
+                      <>
+                        <h4 className="text-sm font-semibold text-slate-900">
+                          Restauration rapide de l&apos;état d&apos;avant importation ?
+                        </h4>
+                        <p className="text-slate-600">
+                          Cette opération rétablit instantanément la base
+                          complète telle qu&apos;elle était le{' '}
+                          {formatArchiveDate(confirmModal.archive.createdAt)} (
+                          {confirmModal.archive.inscriptionsCount.toLocaleString(
+                            'fr-FR'
+                          )}{' '}
+                          inscription(s) ·{' '}
+                          {confirmModal.archive.etudiantsCount.toLocaleString(
+                            'fr-FR'
+                          )}{' '}
+                          étudiant(s)) et annule d&apos;un seul coup tous les
+                          ajouts effectués depuis cette importation
+                          {confirmModal.archive.sourceLabel
+                            ? ` (${confirmModal.archive.sourceLabel})`
+                            : ''}
+                          .
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <h4 className="text-sm font-semibold text-slate-900">
+                          Restaurer l&apos;année {confirmModal.archive.annee} ?
+                        </h4>
+                        <p className="text-slate-600">
+                          Cette opération réintègre les{' '}
+                          {confirmModal.archive.inscriptionsCount.toLocaleString(
+                            'fr-FR'
+                          )}{' '}
+                          inscription(s) et{' '}
+                          {confirmModal.archive.etudiantsCount.toLocaleString(
+                            'fr-FR'
+                          )}{' '}
+                          étudiant(s) sauvegardés le{' '}
+                          {formatArchiveDate(confirmModal.archive.createdAt)} sans
+                          effacer les autres années déjà présentes.
+                        </p>
+                      </>
+                    )}
                   </div>
                 </div>
                 <div className="flex justify-end gap-2 pt-2">
@@ -1097,7 +1191,9 @@ export function SauvegardeView({
                     onClick={handleConfirmAction}
                     className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-md hover:bg-emerald-700"
                   >
-                    Restaurer l&apos;année
+                    {isPreImportArchive(confirmModal.archive)
+                      ? 'Restaurer cet état'
+                      : "Restaurer l'année"}
                   </button>
                 </div>
               </>
