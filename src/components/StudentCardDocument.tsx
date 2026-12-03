@@ -14,6 +14,7 @@ import {
   getResolvedCardTitleLines,
   isEmptyDocumentValue,
   renderCertificateBody,
+  resolveCardFacultyLogo,
 } from '../services/database';
 import {
   CardEditableLine,
@@ -897,6 +898,20 @@ export function StudentCardDocument({
   const headerYearOffset = getZoneOffset('headerYear');
   const headerYearSize = getZoneSize('headerYear');
 
+  const facultyLogoSrc = resolveAssetUrl(
+    resolveCardFacultyLogo(record, header)
+  );
+  const facultyLogoSizeMm = Math.min(
+    14,
+    Math.max(4, card.facultyLogoSizeMm ?? 7)
+  );
+  const facultyLogoSelected =
+    isStudioInteractive &&
+    pageSelection?.kind === 'cardZone' &&
+    pageSelection.zone === 'facultyLogo';
+  const facultyLogoOffset = getZoneOffset('facultyLogo');
+  const facultyLogoSize = getZoneSize('facultyLogo');
+
   const headerBand = (
     <div
       onClick={(e) => {
@@ -1004,6 +1019,62 @@ export function StudentCardDocument({
           >
             {record.annee}
           </p>
+        </div>
+      )}
+      {card.showFacultyLogo && facultyLogoSrc && (
+        <div
+          onClick={(e) => {
+            if (!isStudioInteractive) return;
+            e.stopPropagation();
+            onSelectZone?.('header');
+            onSelectPageElement?.({ kind: 'cardZone', zone: 'facultyLogo' });
+          }}
+          onPointerDown={(e) => {
+            if (!facultyLogoSelected || !onUpdateCardZonePosition) return;
+            startCardDrag(
+              e,
+              'cardZone:facultyLogo',
+              facultyLogoOffset.x,
+              facultyLogoOffset.y,
+              (x, y) => onUpdateCardZonePosition('facultyLogo', x, y),
+              false
+            );
+          }}
+          style={{
+            width: facultyLogoSize.width
+              ? `${facultyLogoSize.width}px`
+              : `${facultyLogoSizeMm}mm`,
+            height: facultyLogoSize.height
+              ? `${facultyLogoSize.height}px`
+              : `${facultyLogoSizeMm}mm`,
+            ...zonePositionStyle(
+              facultyLogoOffset,
+              facultyLogoSelected,
+              facultyLogoSize
+            ),
+          }}
+          className={`shrink-0 rounded-[1mm] bg-white/90 p-[0.4mm] flex items-center justify-center ${
+            card.showHeaderYear === false ? 'ml-auto' : ''
+          } ${
+            facultyLogoSelected
+              ? 'ring-1 ring-emerald-300 cursor-grab active:cursor-grabbing'
+              : isStudioInteractive
+                ? 'hover:outline hover:outline-1 hover:outline-emerald-300/80 cursor-pointer'
+                : ''
+          }`}
+        >
+          {facultyLogoSelected &&
+            renderDragHandle('facultyLogo', facultyLogoOffset, {
+              anchorRight: true,
+              minWidth: 16,
+              minHeight: 16,
+            })}
+          <img
+            src={facultyLogoSrc}
+            alt={`Logo ${record.faculte || 'faculté'}`}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-contain pointer-events-none select-none"
+          />
         </div>
       )}
     </div>

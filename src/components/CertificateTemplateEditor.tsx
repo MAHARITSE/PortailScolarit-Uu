@@ -243,6 +243,7 @@ function resolveCardSectionFromClick(
   if (pageSelection?.kind === 'cardZone') {
     switch (pageSelection.zone) {
       case 'headerYear':
+      case 'facultyLogo':
       case 'photo':
         return 'frontHeader';
       case 'studentName':
@@ -1371,6 +1372,156 @@ export function CertificateTemplateEditor({
                     />
                   </div>
                 </Field>
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <Switch
+                    label="Afficher le logo de la faculté"
+                    checked={Boolean(template.card.showFacultyLogo)}
+                    onChange={(v) =>
+                      patchSection('card', { showFacultyLogo: v })
+                    }
+                  />
+                  <Field
+                    label="Logo de la faculté (secours si non défini dans Tables de saisie)"
+                    hint="Chaque faculté utilise automatiquement son propre logo défini dans Tables de saisie → Facultés. Ajoutez un logo ici pour le forcer ou servir de repli."
+                  >
+                    <div
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const file = e.dataTransfer.files?.[0];
+                        if (file && file.type.startsWith('image/')) {
+                          readImage(file, (url) =>
+                            replaceTemplate({
+                              ...template,
+                              header: {
+                                ...template.header,
+                                secondaryLogoUrl: url,
+                                showSecondaryLogo: true,
+                              },
+                              card: {
+                                ...template.card,
+                                showFacultyLogo: true,
+                              },
+                            })
+                          );
+                        }
+                      }}
+                      className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2"
+                    >
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => secondaryLogoInputRef.current?.click()}
+                          title="Cliquer pour choisir le logo de la faculté"
+                          className="h-11 w-11 shrink-0 rounded-md border border-slate-200 bg-white flex items-center justify-center overflow-hidden hover:border-blue-400 transition-colors"
+                        >
+                          {template.header.secondaryLogoUrl ? (
+                            <img
+                              src={resolveAssetUrl(
+                                template.header.secondaryLogoUrl
+                              )}
+                              alt="Logo de la faculté"
+                              className="h-full w-full object-contain p-1"
+                            />
+                          ) : (
+                            <ImageIcon className="w-5 h-5 text-slate-300" />
+                          )}
+                        </button>
+                        <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => secondaryLogoInputRef.current?.click()}
+                            className="px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            {template.header.secondaryLogoUrl
+                              ? 'Changer'
+                              : 'Ajouter'}
+                          </button>
+                          {template.header.secondaryLogoUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                patchSection('header', {
+                                  secondaryLogoUrl: '',
+                                })
+                              }
+                              className="px-2 py-1.5 text-[11px] font-medium text-red-700 bg-white border border-red-200 rounded-md hover:bg-red-50 inline-flex items-center gap-1 shrink-0 transition-colors"
+                            >
+                              <Trash2 className="w-3 h-3" /> Retirer
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={template.header.secondaryLogoUrl}
+                        onChange={(e) =>
+                          replaceTemplate({
+                            ...template,
+                            header: {
+                              ...template.header,
+                              secondaryLogoUrl: e.target.value,
+                            },
+                            card: {
+                              ...template.card,
+                              showFacultyLogo:
+                                e.target.value.trim().length > 0
+                                  ? true
+                                  : template.card.showFacultyLogo,
+                            },
+                          })
+                        }
+                        placeholder="URL du logo de la faculté ou glissez-déposez une image..."
+                        className={`${inputClass} font-mono text-[11px]`}
+                      />
+                      <input
+                        ref={secondaryLogoInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file)
+                            readImage(file, (url) =>
+                              replaceTemplate({
+                                ...template,
+                                header: {
+                                  ...template.header,
+                                  secondaryLogoUrl: url,
+                                  showSecondaryLogo: true,
+                                },
+                                card: {
+                                  ...template.card,
+                                  showFacultyLogo: true,
+                                },
+                              })
+                            );
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
+                  </Field>
+                  {template.card.showFacultyLogo && (
+                    <Field
+                      label={`Taille du logo de la faculté (${template.card.facultyLogoSizeMm ?? 7} mm)`}
+                    >
+                      <input
+                        type="range"
+                        min={4}
+                        max={14}
+                        step={0.5}
+                        value={template.card.facultyLogoSizeMm ?? 7}
+                        onChange={(e) =>
+                          patchSection('card', {
+                            facultyLogoSizeMm: Number(e.target.value),
+                          })
+                        }
+                        className="w-full accent-blue-600"
+                      />
+                    </Field>
+                  )}
+                </div>
                 <div className="pt-2 border-t border-slate-100 space-y-2">
                   <Switch
                     label="Afficher la photo de l’étudiant"

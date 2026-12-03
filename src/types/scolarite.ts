@@ -316,6 +316,7 @@ export type StyledZoneKey =
 
 export type CardStyledZoneKey =
   | 'headerYear'
+  | 'facultyLogo'
   | 'studentName'
   | 'footer'
   | 'backId'
@@ -646,6 +647,10 @@ export interface DocumentTemplate {
     extraLines?: CardEditableLine[];
     elementStyles?: Partial<Record<CardStyledZoneKey, Partial<ElementTypography>>>;
     showHeaderYear?: boolean;
+    /** Afficher le logo de la faculté sur la carte étudiant */
+    showFacultyLogo?: boolean;
+    /** Taille du logo de la faculté sur la carte (en mm, 4 à 14, défaut 7) */
+    facultyLogoSizeMm?: number;
     showStudentName?: boolean;
     showFooter?: boolean;
     showBackNote?: boolean;

@@ -1869,6 +1869,16 @@ export const DEFAULT_DOCUMENT_TEMPLATES: DocumentTemplates = {
   },
   carte: {
     ...baseDocumentTemplate('carte'),
+    header: {
+      ...baseDocumentTemplate('carte').header,
+      showSecondaryLogo: false,
+      secondaryLogoUrl: '',
+    },
+    card: {
+      ...baseDocumentTemplate('carte').card,
+      showFacultyLogo: false,
+      facultyLogoSizeMm: 7,
+    },
     texts: {
       title: 'Carte d’Étudiant',
       intro: '',
@@ -1904,6 +1914,29 @@ export const DEFAULT_DOCUMENT_TEMPLATES: DocumentTemplates = {
     },
   },
 };
+
+/**
+ * Résout l'image du logo de la faculté à afficher sur une carte étudiant :
+ * 1. Utilise en priorité le logo spécifique défini sur la faculté dans Tables de saisie ;
+ * 2. À défaut, utilise le logo de faculté de secours configuré dans le modèle de carte ;
+ * 3. Enfin, retombe sur le logo par défaut de la fiche si présent.
+ */
+export function resolveCardFacultyLogo(
+  record: Pick<EnrichedInscription, 'faculteLogo'>,
+  header: Pick<DocumentTemplate['header'], 'logoUrl' | 'secondaryLogoUrl'>
+): string {
+  const rawFacLogo = (record.faculteLogo || '').trim();
+  const primaryLogo = (header.logoUrl || '').trim();
+  const fallbackLogo = (header.secondaryLogoUrl || '').trim();
+  if (
+    rawFacLogo &&
+    rawFacLogo !== '/assets/logo-uu.jpg' &&
+    rawFacLogo !== primaryLogo
+  ) {
+    return rawFacLogo;
+  }
+  return fallbackLogo || rawFacLogo;
+}
 
 /**
  * Fusionne un modèle enregistré avec les valeurs par défaut (tolère les
