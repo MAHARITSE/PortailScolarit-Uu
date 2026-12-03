@@ -20,7 +20,6 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
-import { CARD_PER_SHEET_OPTIONS } from '../services/cardPrintLayout';
 import {
   CARD_FRONT_FIELD_OPTIONS,
   CERTIFICATE_VARIABLES,
@@ -2027,11 +2026,13 @@ export function CertificateTemplateEditor({
               <Field label="Mode d’impression">
                 <select
                   value={template.card.printMode ?? 'fold'}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextMode = e.target.value as CardPrintMode;
                     patchSection('card', {
-                      printMode: e.target.value as CardPrintMode,
-                    })
-                  }
+                      printMode: nextMode,
+                      perSheet: nextMode === 'side' ? 10 : 5,
+                    });
+                  }}
                   className={inputClass}
                 >
                   <option value="fold">Pliage (recto/verso côte à côte)</option>
@@ -2054,22 +2055,12 @@ export function CertificateTemplateEditor({
               </Field>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <Field label="Cartes par feuille A4">
-                <select
-                  value={template.card.perSheet ?? 5}
-                  onChange={(e) =>
-                    patchSection('card', {
-                      perSheet: Number(e.target.value),
-                    })
-                  }
-                  className={inputClass}
-                >
-                  {CARD_PER_SHEET_OPTIONS.map((n) => (
-                    <option key={n} value={n}>
-                      {n} cartes / feuille A4
-                    </option>
-                  ))}
-                </select>
+              <Field label="Lignes par feuille A4">
+                <div className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md text-slate-700 font-medium">
+                  {(template.card.printMode ?? 'fold') === 'side'
+                    ? '5 lignes (10 cartes · 2 × 5)'
+                    : '5 lignes (5 cartes · recto/verso)'}
+                </div>
               </Field>
               <Field label="Marge de feuille (mm)">
                 <input

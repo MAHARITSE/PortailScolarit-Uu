@@ -46,7 +46,7 @@ export function StudentCardPrintSheets({
   fillSheet = false,
 }: StudentCardPrintSheetsProps) {
   const printMode: CardPrintMode = mode ?? template.card.printMode ?? 'fold';
-  const metrics = computeCardPrintMetrics(template);
+  const metrics = computeCardPrintMetrics(template, undefined, printMode);
   const pairMode = metrics.sheetLayout === 'pair';
 
   const source = fillSheet && records.length > 0
@@ -115,7 +115,7 @@ export function StudentCardPrintSheets({
             <span className="print:hidden card-sheet-badge">
               {pairMode
                 ? 'Feuille A4 · recto / verso'
-                : `Feuille A4 · ${metrics.perSheet} cartes/feuille · ${filled} face(s)`}
+                : `Feuille A4 · ${metrics.rows} lignes (${metrics.perSheet} cartes/feuille) · ${filled} face(s)`}
             </span>
             <div
               className={`card-grid${pairMode ? ' card-grid-pair' : ''}`}
