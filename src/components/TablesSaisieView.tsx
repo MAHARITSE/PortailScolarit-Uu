@@ -10,6 +10,7 @@ import {
 import { triggerWindowPrint } from '../utils/mobileViewport';
 import {
   AlertTriangle,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ImagePlus,
@@ -26,11 +27,15 @@ import {
 } from 'lucide-react';
 import { resolveAssetUrl } from '../services/assetUrl';
 import {
+  DEFAULT_PRIMARY_LOGO_URL,
+  PRIMARY_LOGO_UPDATED_EVENT,
   ReassignableEntityKey,
   ReferentialReassignmentTarget,
   deleteReferentialWithReassignment,
   getDependencyInfo,
   getNextId,
+  getPrimaryLogoUrl,
+  savePrimaryLogoUrl,
   suggestNextAnneeLabel,
 } from '../services/database';
 import { ScolariteDatabase, TableEntityKey } from '../types/scolarite';
@@ -40,6 +45,8 @@ interface TablesSaisieViewProps {
   onUpdateDb: (nextDb: ScolariteDatabase, toastMessage?: string) => void;
   onOpenCreateYear?: () => void;
 }
+
+type TablesSaisieTabKey = ReassignableEntityKey | 'logoPrincipal';
 
 const TABLE_TABS: { key: ReassignableEntityKey; label: string }[] = [
   { key: 'annees', label: 'Années' },
@@ -75,7 +82,7 @@ const ENTITY_SINGULAR_LABELS: Record<ReassignableEntityKey, string> = {
 };
 
 const PAGE_SIZE = 50;
-const DEFAULT_FACULTE_LOGO = '/assets/logo-uu.jpg';
+const DEFAULT_FACULTE_LOGO = DEFAULT_PRIMARY_LOGO_URL;
 
 /** Resize uploaded logo client-side to <= 240x240 WebP (preserving transparency) to protect localStorage quota */
 async function compressLogoFile(file: File): Promise<string> {
@@ -123,10 +130,93 @@ export function TablesSaisieView({
   onUpdateDb,
   onOpenCreateYear,
 }: TablesSaisieViewProps) {
-  const [activeTable, setActiveTable] =
-    useState<ReassignableEntityKey>('annees');
+  const [activeTab, setActiveTab] = useState<TablesSaisieTabKey>('annees');
+  const activeTable: ReassignableEntityKey =
+    activeTab === 'logoPrincipal' ? 'annees' : activeTab;
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+
+  // Logo principal de l'établissement (partagé entre le portail, les certificats et les cartes)
+  const [primaryLogoUrl, setPrimaryLogoUrl] = useState<string>(() =>
+    getPrimaryLogoUrl()
+  );
+  const [primaryLogoFileName, setPrimaryLogoFileName] = useState<string>('');
+  const [primaryLogoUploading, setPrimaryLogoUploading] = useState(false);
+  const [primaryLogoError, setPrimaryLogoError] = useState<string | null>(null);
+  const [primaryLogoSavedNotice, setPrimaryLogoSavedNotice] = useState<
+    string | null
+  >(null);
+  const [isDraggingPrimaryLogo, setIsDraggingPrimaryLogo] = useState(false);
+  const primaryLogoInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const syncLogo = () => setPrimaryLogoUrl(getPrimaryLogoUrl());
+    window.addEventListener(PRIMARY_LOGO_UPDATED_EVENT, syncLogo);
+    return () => window.removeEventListener(PRIMARY_LOGO_UPDATED_EVENT, syncLogo);
+  }, []);
+
+  const applyPrimaryLogoFile = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setPrimaryLogoError(
+        'Veuillez sélectionner un fichier image (PNG, JPG, WebP ou SVG).'
+      );
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setPrimaryLogoError("L'image ne doit pas dépasser 5 Mo.");
+      return;
+    }
+    setPrimaryLogoUploading(true);
+    setPrimaryLogoError(null);
+    try {
+      const compressed = await compressLogoFile(file);
+      savePrimaryLogoUrl(compressed);
+      setPrimaryLogoUrl(compressed);
+      setPrimaryLogoFileName(file.name);
+      setPrimaryLogoSavedNotice(
+        'Logo principal enregistré et appliqué au portail, aux certificats et aux cartes.'
+      );
+    } catch {
+      setPrimaryLogoError("Impossible de charger l'image sélectionnée.");
+    } finally {
+      setPrimaryLogoUploading(false);
+    }
+  };
+
+  const handlePrimaryLogoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await applyPrimaryLogoFile(file);
+  };
+
+  const handlePrimaryLogoDrop = async (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingPrimaryLogo(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    await applyPrimaryLogoFile(file);
+  };
+
+  const handleResetPrimaryLogo = () => {
+    savePrimaryLogoUrl(DEFAULT_PRIMARY_LOGO_URL);
+    setPrimaryLogoUrl(DEFAULT_PRIMARY_LOGO_URL);
+    setPrimaryLogoFileName('');
+    setPrimaryLogoError(null);
+    setPrimaryLogoSavedNotice(
+      'Logo principal réinitialisé sur le logo institutionnel par défaut.'
+    );
+  };
+
+  const handleRemovePrimaryLogo = () => {
+    savePrimaryLogoUrl('');
+    setPrimaryLogoUrl('');
+    setPrimaryLogoFileName('');
+    setPrimaryLogoError(null);
+    setPrimaryLogoSavedNotice(
+      'Logo principal retiré des certificats et cartes.'
+    );
+  };
 
   const [editingRecord, setEditingRecord] = useState<Record<
     string,
@@ -170,7 +260,7 @@ export function TablesSaisieView({
   useEffect(() => {
     setPage(1);
     setSearch('');
-  }, [activeTable]);
+  }, [activeTab]);
 
   useEffect(() => {
     setPage(1);
@@ -571,12 +661,12 @@ export function TablesSaisieView({
       <div className="no-print bg-white border border-slate-200/90 rounded-lg p-3 sm:p-4 space-y-3">
         <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {TABLE_TABS.map((t) => {
-            const active = activeTable === t.key;
+            const active = activeTab === t.key;
             return (
               <div key={t.key} className="inline-flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setActiveTable(t.key)}
+                  onClick={() => setActiveTab(t.key)}
                   className={`whitespace-nowrap px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 border transition-colors ${
                     active
                       ? 'bg-slate-900 text-white border-slate-900'
@@ -597,43 +687,207 @@ export function TablesSaisieView({
               </div>
             );
           })}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="relative flex-1 min-w-[200px] max-w-md">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={`Filtrer dans ${activeTable}...`}
-              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5 w-full sm:w-auto">
+          <div className="inline-flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => triggerWindowPrint()}
-              className="flex-1 sm:flex-none justify-center px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+              onClick={() => setActiveTab('logoPrincipal')}
+              className={`whitespace-nowrap px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 border transition-colors ${
+                activeTab === 'logoPrincipal'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
             >
-              <Printer className="w-3.5 h-3.5" />
-              Imprimer
-            </button>
-            <button
-              type="button"
-              onClick={openCreate}
-              className="flex-1 sm:flex-none justify-center px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Ajouter
+              <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+              <span>Logo principal</span>
             </button>
           </div>
         </div>
+
+        {activeTab !== 'logoPrincipal' && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={`Filtrer dans ${activeTable}...`}
+                className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => triggerWindowPrint()}
+                className="flex-1 sm:flex-none justify-center px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Imprimer
+              </button>
+              <button
+                type="button"
+                onClick={openCreate}
+                className="flex-1 sm:flex-none justify-center px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Ajouter
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Table Data */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      {activeTab === 'logoPrincipal' ? (
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50/70">
+            <h2 className="text-sm font-semibold text-slate-900">
+              Logo principal de l&apos;établissement
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Définissez ici le logo officiel principal utilisé sur le portail,
+              les certificats de scolarité et les cartes d&apos;étudiant.
+            </p>
+          </div>
+
+          <div className="p-4 sm:p-6 space-y-4">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingPrimaryLogo(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                setIsDraggingPrimaryLogo(false);
+              }}
+              onDrop={handlePrimaryLogoDrop}
+              className={`rounded-lg border-2 border-dashed p-5 transition-colors ${
+                isDraggingPrimaryLogo
+                  ? 'border-blue-500 bg-blue-50/70'
+                  : 'border-slate-200 bg-slate-50/60 hover:border-slate-300'
+              }`}
+            >
+              <input
+                ref={primaryLogoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePrimaryLogoUpload}
+                className="hidden"
+              />
+              <div className="flex flex-col sm:flex-row items-center gap-5">
+                <button
+                  type="button"
+                  onClick={() => primaryLogoInputRef.current?.click()}
+                  disabled={primaryLogoUploading}
+                  title="Cliquer pour choisir le logo principal"
+                  className="group relative h-24 w-24 shrink-0 rounded-lg border border-slate-200 bg-white shadow-xs flex items-center justify-center overflow-hidden hover:border-blue-400 transition-colors"
+                >
+                  {primaryLogoUploading ? (
+                    <Loader2 className="w-6 h-6 text-blue-600 animate-spin" />
+                  ) : primaryLogoUrl ? (
+                    <>
+                      <img
+                        src={resolveAssetUrl(primaryLogoUrl)}
+                        alt="Logo principal de l'établissement"
+                        className="h-full w-full object-contain p-1.5"
+                      />
+                      <span className="absolute inset-0 bg-slate-900/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                        <Upload className="w-5 h-5 text-white" />
+                      </span>
+                    </>
+                  ) : (
+                    <ImagePlus className="w-8 h-8 text-slate-300 group-hover:text-blue-500 transition-colors" />
+                  )}
+                </button>
+
+                <div className="flex-1 min-w-0 space-y-2.5 text-center sm:text-left">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-800 truncate">
+                      {primaryLogoFileName
+                        ? `Fichier sélectionné : ${primaryLogoFileName}`
+                        : primaryLogoUrl
+                          ? primaryLogoUrl === DEFAULT_PRIMARY_LOGO_URL
+                            ? 'Logo institutionnel par défaut'
+                            : 'Logo principal personnalisé configuré'
+                          : 'Aucun logo principal défini'}
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Glissez-déposez une image ici ou cliquez sur le bouton
+                      ci-dessous (PNG, JPG, WebP, SVG · optimisé automatiquement
+                      à 240 px max).
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                    <button
+                      type="button"
+                      disabled={primaryLogoUploading}
+                      onClick={() => primaryLogoInputRef.current?.click()}
+                      className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      {primaryLogoUrl ? 'Changer le logo' : 'Ajouter un logo'}
+                    </button>
+
+                    {primaryLogoUrl !== DEFAULT_PRIMARY_LOGO_URL && (
+                      <button
+                        type="button"
+                        disabled={primaryLogoUploading}
+                        onClick={handleResetPrimaryLogo}
+                        className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-md inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Par défaut
+                      </button>
+                    )}
+
+                    {Boolean(primaryLogoUrl) && (
+                      <button
+                        type="button"
+                        disabled={primaryLogoUploading}
+                        onClick={handleRemovePrimaryLogo}
+                        className="px-2.5 py-1.5 text-xs font-medium text-red-700 bg-white hover:bg-red-50 border border-red-200 rounded-md inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Supprimer
+                      </button>
+                    )}
+                  </div>
+
+                  {primaryLogoError && (
+                    <p className="text-[11px] text-red-600 font-medium">
+                      {primaryLogoError}
+                    </p>
+                  )}
+                  {primaryLogoSavedNotice && !primaryLogoError && (
+                    <p className="text-[11px] text-emerald-700 font-medium inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{primaryLogoSavedNotice}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+              <span className="font-medium text-slate-700">
+                Synchronisé automatiquement avec :
+              </span>
+              <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
+                Portail (menu latéral)
+              </span>
+              <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
+                Certificat de scolarité
+              </span>
+              <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
+                Carte d&apos;étudiant
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Table Data */
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="px-3.5 sm:px-5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2 text-xs text-slate-500 bg-slate-50/70">
           <span className="truncate">
             Table <strong className="text-slate-900">{activeTable}</strong> —{' '}
@@ -832,7 +1086,8 @@ export function TablesSaisieView({
             </div>
           </div>
         )}
-      </div>
+        </div>
+      )}
 
       {/* Add / Edit Record Modal */}
       {editingRecord && (

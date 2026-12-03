@@ -27,6 +27,8 @@ import { TablesSaisieView } from './components/TablesSaisieView';
 import { ToastContainer, ToastItem } from './components/Toast';
 import { isWindowPrinting, useIsMobileScreen } from './utils/mobileViewport';
 import {
+  DEFAULT_PRIMARY_LOGO_URL,
+  PRIMARY_LOGO_UPDATED_EVENT,
   SERVER_HEARTBEAT_TIMEOUT_MS,
   SERVER_MONITOR_INTERVAL_MS,
   WampMySqlServerInfo,
@@ -37,6 +39,7 @@ import {
   detectSingleStudentPhotoChange,
   fetchWampBootstrap,
   getLatestAnneeLabel,
+  getPrimaryLogoUrl,
   hydrateWampSettings,
   isWampMySqlMode,
   loadActiveAnnee,
@@ -128,6 +131,15 @@ export default function App() {
   const [sidebarVisible, setSidebarVisible] = useState<boolean>(() =>
     loadSidebarVisible()
   );
+  const [primaryLogoUrl, setPrimaryLogoUrl] = useState<string>(() =>
+    getPrimaryLogoUrl()
+  );
+  useEffect(() => {
+    const syncPrimaryLogo = () => setPrimaryLogoUrl(getPrimaryLogoUrl());
+    window.addEventListener(PRIMARY_LOGO_UPDATED_EVENT, syncPrimaryLogo);
+    return () =>
+      window.removeEventListener(PRIMARY_LOGO_UPDATED_EVENT, syncPrimaryLogo);
+  }, []);
   const [pendingQuickFilter, setPendingQuickFilter] =
     useState<QuickFilterMode>('all');
   const [newYearModalOpen, setNewYearModalOpen] = useState<boolean>(false);
@@ -517,7 +529,7 @@ export default function App() {
           {/* Brand Block */}
           <div className="px-4 py-3.5 border-b border-slate-200/80 flex items-center gap-3">
             <img
-              src={resolveAssetUrl('/assets/logo-uu.jpg')}
+              src={resolveAssetUrl(primaryLogoUrl || DEFAULT_PRIMARY_LOGO_URL)}
               alt="Logo Université de Toliara"
               referrerPolicy="no-referrer"
               className="w-9 h-9 object-contain shrink-0 rounded border border-slate-200 bg-white p-0.5"

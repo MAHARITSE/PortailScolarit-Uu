@@ -289,6 +289,7 @@ export function hydrateWampSettings(settings: WampBootstrapSettings): void {
         DOC_TEMPLATES_KEY,
         JSON.stringify(settings.documentTemplates)
       );
+      emitPrimaryLogoUpdated(getPrimaryLogoUrl());
     }
   } catch {
     // ignore preference cache errors
@@ -1876,6 +1877,7 @@ export const DEFAULT_DOCUMENT_TEMPLATES: DocumentTemplates = {
     },
     card: {
       ...baseDocumentTemplate('carte').card,
+      primaryLogoSizeMm: 7,
       showFacultyLogo: false,
       facultyLogoSizeMm: 7,
     },
@@ -2176,6 +2178,58 @@ export function loadDocumentTemplates(): DocumentTemplates {
   }
 }
 
+export const DEFAULT_PRIMARY_LOGO_URL = '/assets/logo-uu.jpg';
+export const PRIMARY_LOGO_UPDATED_EVENT =
+  'portail-scolarite:primary-logo-updated';
+
+function emitPrimaryLogoUpdated(logoUrl: string): void {
+  if (typeof window === 'undefined' || typeof CustomEvent === 'undefined') {
+    return;
+  }
+  try {
+    window.dispatchEvent(
+      new CustomEvent<string>(PRIMARY_LOGO_UPDATED_EVENT, { detail: logoUrl })
+    );
+  } catch {
+    // ignore in non-DOM environments
+  }
+}
+
+export function getPrimaryLogoUrl(templates?: DocumentTemplates): string {
+  const current = templates ?? loadDocumentTemplates();
+  const certLogo = (current.certificat?.header?.logoUrl ?? '').trim();
+  const cardLogo = (current.carte?.header?.logoUrl ?? '').trim();
+  return certLogo || cardLogo;
+}
+
+export function savePrimaryLogoUrl(logoUrl: string): DocumentTemplates {
+  const clean = logoUrl.trim();
+  const current = loadDocumentTemplates();
+  const updatedAt = new Date().toISOString();
+  const next: DocumentTemplates = {
+    certificat: {
+      ...current.certificat,
+      updatedAt,
+      header: {
+        ...current.certificat.header,
+        logoUrl: clean,
+        showLogo: clean ? true : current.certificat.header.showLogo,
+      },
+    },
+    carte: {
+      ...current.carte,
+      updatedAt,
+      header: {
+        ...current.carte.header,
+        logoUrl: clean,
+        showLogo: clean ? true : current.carte.header.showLogo,
+      },
+    },
+  };
+  saveDocumentTemplates(next);
+  return next;
+}
+
 export function saveDocumentTemplates(templates: DocumentTemplates): void {
   try {
     if (typeof localStorage !== 'undefined') {
@@ -2184,6 +2238,7 @@ export function saveDocumentTemplates(templates: DocumentTemplates): void {
   } catch {
     // ignore preference persistence errors
   }
+  emitPrimaryLogoUpdated(getPrimaryLogoUrl(templates));
   if (isWampMySqlMode()) {
     scheduleWampSettingSave('document_templates', templates, 450);
   }

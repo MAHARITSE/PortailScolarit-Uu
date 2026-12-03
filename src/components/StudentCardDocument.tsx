@@ -898,6 +898,17 @@ export function StudentCardDocument({
   const headerYearOffset = getZoneOffset('headerYear');
   const headerYearSize = getZoneSize('headerYear');
 
+  const primaryLogoSizeMm = Math.min(
+    14,
+    Math.max(4, card.primaryLogoSizeMm ?? 7)
+  );
+  const primaryLogoSelected =
+    isStudioInteractive &&
+    pageSelection?.kind === 'cardZone' &&
+    pageSelection.zone === 'primaryLogo';
+  const primaryLogoOffset = getZoneOffset('primaryLogo');
+  const primaryLogoSize = getZoneSize('primaryLogo');
+
   const facultyLogoSrc = resolveAssetUrl(
     resolveCardFacultyLogo(record, header)
   );
@@ -926,12 +937,57 @@ export function StudentCardDocument({
       style={headerBandStyle}
     >
       {header.showLogo && header.logoUrl && (
-        <img
-          src={resolveAssetUrl(header.logoUrl)}
-          alt="Logo"
-          referrerPolicy="no-referrer"
-          className="w-[7mm] h-[7mm] object-contain rounded-[1mm] bg-white/90 p-[0.4mm] shrink-0"
-        />
+        <div
+          onClick={(e) => {
+            if (!isStudioInteractive) return;
+            e.stopPropagation();
+            onSelectZone?.('header');
+            onSelectPageElement?.({ kind: 'cardZone', zone: 'primaryLogo' });
+          }}
+          onPointerDown={(e) => {
+            if (!primaryLogoSelected || !onUpdateCardZonePosition) return;
+            startCardDrag(
+              e,
+              'cardZone:primaryLogo',
+              primaryLogoOffset.x,
+              primaryLogoOffset.y,
+              (x, y) => onUpdateCardZonePosition('primaryLogo', x, y),
+              false
+            );
+          }}
+          style={{
+            width: primaryLogoSize.width
+              ? `${primaryLogoSize.width}px`
+              : `${primaryLogoSizeMm}mm`,
+            height: primaryLogoSize.height
+              ? `${primaryLogoSize.height}px`
+              : `${primaryLogoSizeMm}mm`,
+            ...zonePositionStyle(
+              primaryLogoOffset,
+              primaryLogoSelected,
+              primaryLogoSize
+            ),
+          }}
+          className={`shrink-0 rounded-[1mm] bg-white/90 p-[0.4mm] flex items-center justify-center ${
+            primaryLogoSelected
+              ? 'ring-1 ring-emerald-300 cursor-grab active:cursor-grabbing'
+              : isStudioInteractive
+                ? 'hover:outline hover:outline-1 hover:outline-emerald-300/80 cursor-pointer'
+                : ''
+          }`}
+        >
+          {primaryLogoSelected &&
+            renderDragHandle('primaryLogo', primaryLogoOffset, {
+              minWidth: 16,
+              minHeight: 16,
+            })}
+          <img
+            src={resolveAssetUrl(header.logoUrl)}
+            alt="Logo"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-contain pointer-events-none select-none"
+          />
+        </div>
       )}
       <div className="min-w-0 flex-1 space-y-[0.15mm]">
         {frontTitleLines.map((line, idx) =>
